@@ -29,7 +29,7 @@ import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
 final class ColonyGame extends ApplicationAdapter {
-    private static final int MIN_UI_WIDTH = 1200, MIN_UI_HEIGHT = 720;
+    static final int MIN_UI_WIDTH = 1200, MIN_UI_HEIGHT = 720;
     private static final int HEADER_HEIGHT = 70, TOOLBAR_HEIGHT = 72, SIDEBAR_WIDTH = 308;
     private static final int MENU_WIDTH = 430, DISPLAY_OPTIONS_HEIGHT = 74;
 
@@ -86,6 +86,7 @@ final class ColonyGame extends ApplicationAdapter {
     private boolean dirty, paused, grid, closingApp;
     private int speed = 1, rotation;
     private float accumulator;
+    private float displayScale = 1f;
     private Tool tool = Tool.INSPECT;
     private Stockpile stockFilter = Stockpile.WOOD;
     private FoodPlot.Kind planting = FoodPlot.Kind.VEGETABLE;
@@ -119,7 +120,22 @@ final class ColonyGame extends ApplicationAdapter {
         scenery.tile = 37;
         illustration = illustration();
         Gdx.input.setInputProcessor(new InputMultiplexer(stage, controls));
+        watchDisplayScale();
         home();
+    }
+
+    private void watchDisplayScale() {
+        if (!Main.usesPixelCoordinates()) return;
+        var window = ((Lwjgl3Graphics) Gdx.graphics).getWindow();
+        long handle = window.getWindowHandle();
+        float[] contentScale = new float[1];
+        GLFW.glfwGetWindowContentScale(handle, contentScale, null);
+        displayScale = Math.max(1f, contentScale[0]);
+        GLFW.glfwSetWindowContentScaleCallback(handle, (changedWindow, xScale, yScale) ->
+                Gdx.app.postRunnable(() -> {
+                    displayScale = Math.max(1f, xScale);
+                    updateViewport(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
+                }));
     }
 
     private WorldSnapshot illustration() {
@@ -1141,18 +1157,26 @@ final class ColonyGame extends ApplicationAdapter {
                 window.setPosition(windowedX, windowedY);
             });
         }
-        float widthScale = MIN_UI_WIDTH / (float) width;
-        float heightScale = MIN_UI_HEIGHT / (float) height;
-        viewport.setUnitsPerPixel(Math.max(1f, Math.max(widthScale, heightScale)));
+        updateViewport(width, height);
+        updateDisplayOptions();
+    }
+
+    private void updateViewport(int width, int height) {
+        if (width <= 0 || height <= 0) return;
+        float fitScale = Math.min(width / (float) MIN_UI_WIDTH, height / (float) MIN_UI_HEIGHT);
+        viewport.setUnitsPerPixel(1f / Math.min(displayScale, fitScale));
         viewport.update(width, height, true);
         controls.lastPan = null;
         dragStart = null;
         layoutScreen();
-        updateDisplayOptions();
     }
 
     @Override
     public void dispose() {
+        if (Main.usesPixelCoordinates()) {
+            var window = ((Lwjgl3Graphics) Gdx.graphics).getWindow();
+            GLFW.glfwSetWindowContentScaleCallback(window.getWindowHandle(), null).free();
+        }
         stage.dispose();
         ui.dispose();
         art.dispose();
