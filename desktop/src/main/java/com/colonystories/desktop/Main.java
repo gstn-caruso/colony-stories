@@ -1,7 +1,11 @@
 package com.colonystories.desktop;
 
+import static com.colonystories.desktop.ColonyGame.MIN_UI_HEIGHT;
+import static com.colonystories.desktop.ColonyGame.MIN_UI_WIDTH;
+
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3ApplicationConfiguration;
+import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Graphics.Lwjgl3Monitor;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3WindowAdapter;
 import org.lwjgl.glfw.GLFW;
 
@@ -17,7 +21,7 @@ public final class Main {
         var game = new ColonyGame(saves, useXWayland);
         var config = new Lwjgl3ApplicationConfiguration();
         config.setTitle("Colony Stories");
-        config.setWindowedMode(1200, 720);
+        configureWindowSize(config);
         config.setWindowSizeLimits(840, 504, -1, -1);
         config.disableAudio(true);
         config.useVsync(true);
@@ -30,6 +34,29 @@ public final class Main {
                     }
                 });
         new Lwjgl3Application(game, config);
+    }
+
+    private static void configureWindowSize(Lwjgl3ApplicationConfiguration config) {
+        var monitor = (Lwjgl3Monitor) Lwjgl3ApplicationConfiguration.getPrimaryMonitor();
+        float scale = 1f;
+        if (usesPixelCoordinates()) {
+            float[] contentScale = new float[1];
+            int[] workWidth = new int[1];
+            int[] workHeight = new int[1];
+            GLFW.glfwGetMonitorContentScale(monitor.getMonitorHandle(), contentScale, null);
+            GLFW.glfwGetMonitorWorkarea(monitor.getMonitorHandle(), null, null, workWidth, workHeight);
+            // Leave room for the window frame when fitting the initial size to the desktop.
+            float availableScale = .95f * Math.min(
+                    workWidth[0] / (float) MIN_UI_WIDTH, workHeight[0] / (float) MIN_UI_HEIGHT);
+            scale = Math.min(Math.max(1f, contentScale[0]), availableScale);
+        }
+        config.setWindowedMode(Math.round(MIN_UI_WIDTH * scale), Math.round(MIN_UI_HEIGHT * scale));
+    }
+
+    static boolean usesPixelCoordinates() {
+        // Wayland and macOS already scale the framebuffer relative to the window coordinates.
+        int platform = GLFW.glfwGetPlatform();
+        return platform == GLFW.GLFW_PLATFORM_X11 || platform == GLFW.GLFW_PLATFORM_WIN32;
     }
 
     private static boolean configureWindowPlatform() {

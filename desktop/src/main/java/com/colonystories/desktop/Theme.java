@@ -25,6 +25,7 @@ final class Theme implements Disposable {
             GOLD = "d9b477",
             WHITE = "f3efe4",
             INK = "221c15";
+    private static final int FONT_RASTER_SCALE = 2;
     final BitmapFont body, button, small, heading, title;
     private final PixelArt art;
 
@@ -40,11 +41,13 @@ final class Theme implements Disposable {
     private BitmapFont font(String file, int size) {
         var generator = new FreeTypeFontGenerator(Gdx.files.classpath("fonts/" + file + ".ttf"));
         var p = new FreeTypeFontGenerator.FreeTypeFontParameter();
-        p.size = size;
+        p.size = size * FONT_RASTER_SCALE;
         p.characters = FreeTypeFontGenerator.DEFAULT_CHARS + "áéíóúüñÁÉÍÓÚÜÑ¿¡·×–";
         p.minFilter = com.badlogic.gdx.graphics.Texture.TextureFilter.Linear;
         p.magFilter = p.minFilter;
         BitmapFont result = generator.generateFont(p);
+        result.getData().setScale(1f / FONT_RASTER_SCALE);
+        result.setUseIntegerPositions(false);
         generator.dispose();
         return result;
     }
