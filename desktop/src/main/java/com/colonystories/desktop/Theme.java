@@ -103,14 +103,14 @@ final class Theme implements Disposable {
         String color = active ? GOLD : WHITE;
         Image image = new Image(art.commands.get(icon));
         image.setColor(Color.valueOf(color));
-        result.pad(0, 12, 0, 12);
-        result.add(image).size(22).padRight(8);
+        result.pad(0, 8, 0, 8);
+        result.add(image).size(18).padRight(5);
         result.add(label(text, button, color)).left().expandX();
         if (key != null) {
             Label shortcut = label(key, small, active ? GOLD : SOFT);
             shortcut.setAlignment(Align.center);
             shortcut.getStyle().background = fill(DARK);
-            result.add(shortcut).size(22).padLeft(8);
+            result.add(shortcut).size(18).padLeft(5);
         }
         onClick(result, action);
         return result;

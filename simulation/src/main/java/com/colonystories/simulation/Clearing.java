@@ -2,12 +2,19 @@ package com.colonystories.simulation;
 
 import com.colonystories.simulation.ColonySnapshot.*;
 
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 
 final class Clearing {
+    private static final int BUSH_RATIONS = 4;
+    private static final List<Cell> STARTING_BUSHES = List.of(new Cell(29, 27), new Cell(31, 27),
+            new Cell(31, 26), new Cell(32, 28), new Cell(34, 28), new Cell(34, 26));
+
     private Clearing() {}
 
     static WorldSnapshot generate(String name, long seed) {
@@ -48,6 +55,9 @@ final class Clearing {
                 List.of(
                         new Colonist(1, "Alba", new Cell(31, 32), Role.FREE, 0, Job.IDLE),
                         new Colonist(2, "Bruno", new Cell(33, 32), Role.FREE, 0, Job.IDLE));
+        Map<Cell, Bush> bushes = new TreeMap<>();
+        for (Cell cell : STARTING_BUSHES) bushes.put(cell, new Bush(false, BUSH_RATIONS));
+        var supplies = Map.of(new Cell(32, 32), new ItemStack(Resource.FOOD, people.size()));
         return new WorldSnapshot(
                 name,
                 0,
@@ -57,6 +67,43 @@ final class Clearing {
                 1,
                 map.snapshot(),
                 List.of(),
-                new ColonySnapshot(trees, Map.of(), Set.of(), List.of(), people));
+                new ColonySnapshot(trees, bushes, supplies, Map.of(), List.of(), people));
+    }
+
+    static ColonySnapshot supplyLegacyColony(MapSnapshot map, ColonySnapshot colony) {
+        Set<Cell> walls = new HashSet<>();
+        Set<Cell> occupied = new HashSet<>(colony.piles().keySet());
+        occupied.addAll(colony.stockpiles().keySet());
+        for (Building building : colony.buildings()) {
+            var layout = building.layout();
+            if (building.complete()) walls.addAll(layout.walls());
+            occupied.addAll(layout.footprint());
+            occupied.add(layout.approach());
+        }
+        for (Colonist person : colony.colonists()) {
+            if (person.job().destination() != null) occupied.add(person.job().destination());
+        }
+        Cell camp = colony.colonists().getFirst().position();
+        Routes access = new Routes(map.width(), map.height(), camp, cell ->
+                map.contains(cell.x(), cell.y()) && map.terrainAt(cell.x(), cell.y()).walkable()
+                        && !walls.contains(cell) && !colony.trees().containsKey(cell));
+        List<Cell> clear = new ArrayList<>();
+        for (int y = 0; y < map.height(); y++) {
+            for (int x = 0; x < map.width(); x++) {
+                Cell cell = new Cell(x, y);
+                if (!occupied.contains(cell) && access.distance(cell) >= 0) clear.add(cell);
+            }
+        }
+        if (clear.isEmpty()) return colony;
+        clear.sort(Comparator.comparingInt(access::distance).thenComparing(Comparator.naturalOrder()));
+        Cell supplies = clear.removeFirst();
+        Map<Cell, ItemStack> piles = new TreeMap<>(colony.piles());
+        piles.put(supplies, new ItemStack(Resource.FOOD, colony.colonists().size()));
+        Map<Cell, Bush> bushes = new TreeMap<>();
+        clear.sort(Comparator.comparingInt(cell -> Math.abs(access.distance(cell) - 5)));
+        clear.stream().limit(STARTING_BUSHES.size())
+                .forEach(cell -> bushes.put(cell, new Bush(false, BUSH_RATIONS)));
+        return new ColonySnapshot(colony.trees(), bushes, piles, colony.stockpiles(),
+                colony.buildings(), colony.colonists(), colony.foodPlots());
     }
 }

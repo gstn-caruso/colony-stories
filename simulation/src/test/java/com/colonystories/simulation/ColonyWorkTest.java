@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
+import java.util.TreeMap;
 
 class ColonyWorkTest {
     private static final Cell OUTDOOR = new Cell(2, 4);
@@ -37,7 +37,8 @@ class ColonyWorkTest {
         ColonySnapshot settled = colony.snapshot();
         assertTrue(settled.buildings().getFirst().complete());
         assertEquals(initialTrees - 2, settled.trees().size());
-        assertEquals(Map.of(stockpile, 2 * TREE_WOOD - BuildingType.CABIN.wood), settled.piles());
+        assertEquals(2 * TREE_WOOD - BuildingType.CABIN.wood, settled.unitsAt(stockpile, Resource.WOOD));
+        assertEquals(1, settled.piles().values().stream().filter(pile -> pile.resource() == Resource.WOOD).count());
         assertTrue(settled.colonists().stream().allMatch(p -> p.role() == Role.FREE));
     }
 
@@ -92,7 +93,7 @@ class ColonyWorkTest {
         var picker = person(1, Role.HAUL)
                 .assign(new Job(Action.PICK_UP, 0, source, OUTDOOR, 4));
         var carrier = person(2, Role.HAUL).carry(
-                3, new Job(Action.DELIVER, 0, null, OUTDOOR, 3));
+                Resource.WOOD, 3, new Job(Action.DELIVER, 0, null, OUTDOOR, 3));
         Map<Cell, Integer> piles = Map.of(source, 4, OUTDOOR, 2);
         WorldState world = flat(List.of(), piles, List.of(picker, carrier));
         Colony colony = world.colony();
@@ -101,14 +102,14 @@ class ColonyWorkTest {
         assertFalse(colony.removeStockpile(OUTDOOR));
         ColonySnapshot after = colony.snapshot();
         assertTrue(after.stockpiles().isEmpty());
-        assertEquals(piles, after.piles());
+        assertEquals(woodPiles(piles), after.piles());
         assertEquals(3, after.colonists().getLast().cargo());
         assertTrue(after.colonists().stream().allMatch(p -> p.job().action() == Action.IDLE));
 
         Cell newStockpile = new Cell(5, 4);
         assertTrue(colony.addStockpile(newStockpile));
         world.advanceTicks(60);
-        assertEquals(Map.of(newStockpile, 9), colony.snapshot().piles());
+        assertEquals(woodPiles(Map.of(newStockpile, 9)), colony.snapshot().piles());
     }
 
     @Test
@@ -130,7 +131,7 @@ class ColonyWorkTest {
         assertEquals(
                 12,
                 layout.inside().stream()
-                        .mapToInt(c -> colony.snapshot().piles().getOrDefault(c, 0))
+                        .mapToInt(c -> colony.snapshot().unitsAt(c, Resource.WOOD))
                         .sum());
         assertFalse(colony.snapshot().piles().containsKey(OUTDOOR));
 
@@ -143,7 +144,7 @@ class ColonyWorkTest {
         world.advanceTicks(60);
         assertTrue(colony.snapshot().buildings().getLast().complete());
         assertEquals(
-                4, colony.snapshot().piles().values().stream().mapToInt(Integer::intValue).sum());
+                4, colony.snapshot().piles().values().stream().mapToInt(ItemStack::units).sum());
     }
 
     @Test
@@ -168,7 +169,7 @@ class ColonyWorkTest {
         assertEquals(5, site.delivered());
         assertTrue(colony.snapshot().piles().isEmpty());
         assertTrue(colony.cancel(siteId));
-        assertEquals(Map.of(site.layout().door(), 5), colony.snapshot().piles());
+        assertEquals(woodPiles(Map.of(site.layout().door(), 5)), colony.snapshot().piles());
     }
 
     @Test
@@ -220,9 +221,16 @@ class ColonyWorkTest {
             Map<Cell, Integer> piles,
             List<Colonist> settlers,
             Map<Cell, Tree> trees) {
-        var colony = new ColonySnapshot(trees, piles, Set.of(OUTDOOR), buildings, settlers);
+        var colony = new ColonySnapshot(trees, Map.of(), woodPiles(piles),
+                Map.of(OUTDOOR, Stockpile.WOOD), buildings, settlers);
         var terrain = new MapSnapshot(18, 14, Collections.nCopies(18 * 14, Terrain.GRASS));
         return WorldState.restore(
                 new WorldSnapshot("Prueba", 0, 5, 42, 42, 1, terrain, List.of(), colony));
+    }
+
+    private static Map<Cell, ItemStack> woodPiles(Map<Cell, Integer> piles) {
+        Map<Cell, ItemStack> typed = new TreeMap<>();
+        piles.forEach((cell, units) -> typed.put(cell, new ItemStack(Resource.WOOD, units)));
+        return typed;
     }
 }

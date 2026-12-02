@@ -5,7 +5,8 @@ import java.util.List;
 
 public enum BuildingType {
     CABIN("Cabaña", 4, 3, 8, 32),
-    DEPOT("Depósito", 5, 4, 12, 48);
+    DEPOT("Depósito", 5, 4, 12, 48),
+    COOP("Gallinero", 4, 3, 6, 24);
 
     public final String label;
     public final int width, height, wood, work;
