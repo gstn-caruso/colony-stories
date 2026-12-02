@@ -1,0 +1,16 @@
+plugins {
+    id 'application'
+}
+
+dependencies {
+    implementation project(':simulation')
+    implementation project(':persistence')
+}
+
+application {
+    mainClass = 'com.colonystories.headless.Main'
+}
+
+tasks.named('run') {
+    workingDir rootProject.projectDir
+}

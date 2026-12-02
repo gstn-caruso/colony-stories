@@ -1,0 +1,389 @@
+# Plan de desarrollo
+
+Esta hoja de ruta conserva los hitos del diseño inicial. La primera entrega
+jugable ya incluye el mapa de 64 × 64, dos colonos, tala, transporte, cabaña,
+depósito, reparaciones y guardado H2 desde el escritorio. El alcance entregado,
+los controles y las pruebas se describen en el [README](README.md).
+
+## Punto de cierre de M0
+
+- Implementados `simulation`, `persistence` y `headless` con Gradle Wrapper.
+- Versiones: JDK 25, Gradle 9.7.1, H2 2.5.252 y JUnit 6.1.3 para pruebas.
+- Se guarda terreno, dimensiones, nombre, reloj, IDs, semilla, estado del azar
+  y órdenes técnicas pendientes, conservando su secuencia de aplicación.
+- El esquema inicial H2 versión 1 usa `world_metadata`, `map_cells` y `pending_commands`.
+- Se verificaron instantáneas independientes, reproducción, continuidad después
+  de cargar, reemplazo completo, rollback y rechazo de partidas inconsistentes.
+- El repositorio actual es síncrono; la cola de guardado en segundo plano queda
+  pendiente para M4. La captura ya produce una copia independiente del mundo.
+- Los comandos para ejecutar y probar están en el [README](README.md#verificación-y-módulos).
+
+Siguiente hito previsto al cierre de M0: M1, ciudadanos con roles y órdenes. No comenzar narrativa ni LLM.
+
+## Objetivo del producto
+
+Construir un juego de gestión de colonias 2D. El MVP valida órdenes, trabajo por
+roles, necesidades básicas y animales con comportamiento instintivo. La visión
+posterior incorpora simulación social y generación de historias.
+
+La prioridad inicial será un circuito sencillo y controlable en una colonia
+pequeña. La cantidad máxima de habitantes se decidirá con mediciones; todavía
+no hay una promesa de rendimiento ni una meta de miles de personajes detallados.
+
+## Iteraciones
+
+- **Iteración 1 — MVP (M0–M6):** reglas sencillas; ciudadanos que siguen órdenes
+  o tareas de su rol; animales que actúan por instinto. Sin generación narrativa.
+- **Iteración 2 — Post-MVP:** incorporar recuerdos, relaciones y la base narrativa,
+  junto con un LLM para redactar crónicas y proponer tramas a partir del mundo.
+
+El uso del LLM queda planificado para la segunda iteración. Su implementación
+comienza después de completar y validar el MVP en M6.
+
+## Alcance del MVP
+
+- Un mapa local 2D cenital, finito, en grilla cuadrada y con un solo nivel;
+  tamaño inicial propuesto de 128 × 128 casillas y aproximadamente 10–20 ciudadanos.
+- Terreno, agua, pisos, árboles, rocas, plantas comestibles y pilas de objetos.
+- Paredes, puertas, camas, planos de construcción y habitaciones identificables.
+- Almacenes como zonas de acopio con filtros y prioridad.
+- Órdenes explícitas y roles iniciales de transportista, constructor y recolector.
+- Hambre, cansancio y estado de salud básico, con reglas por umbrales.
+- Movimiento en cuatro direcciones, recolección, transporte, comida, descanso,
+  construcción y desmontaje.
+- Inventarios y reservas de recursos y lugares.
+- Una especie animal con reglas de instinto: alimentarse, huir, descansar y deambular.
+- Pausa, controles de velocidad, inspección de órdenes, roles y estados, y guardado/carga.
+
+Quedan para futuras iteraciones el combate complejo, el mundo regional,
+multijugador, sociedades de miles de habitantes, modding ejecutable y gráficos 3D.
+También quedan para ampliaciones posteriores los techos, niveles verticales,
+fluidos, clima, temperatura y crecimiento de vegetación.
+También quedan fuera del MVP personalidad, recuerdos sociales, relaciones,
+selección por utilidad, director narrativo, incidentes con fines de trama,
+crónicas y generación de historias, incluso mediante plantillas. El registro
+operativo de órdenes, errores y acciones sirve para inspección y diagnóstico.
+La narrativa y la integración del LLM pertenecen a la segunda iteración.
+
+## Mapa y mundo del MVP
+
+El mapa separa terreno, pisos, estructuras u obstáculos, objetos sueltos, agentes,
+zonas y designaciones. Una casilla admite elementos compatibles de varias capas.
+Las paredes bloquean; las puertas condicionan el acceso; los recursos se recogen,
+transportan y consumen físicamente. Los planos crean trabajos y solo se convierten
+en estructuras cuando llegan los materiales y se completa el trabajo necesario.
+
+La especificación de capas, entidades, reglas, interfaz y escenario de aceptación
+está en [Mapa 2D, objetos y construcción](docs/MAPA_Y_CONSTRUCCION.md).
+
+## Decisiones de base
+
+1. Java 25 y Gradle 9.7.1 fijados. libGDX se incorporará y versionará en M3.
+2. Simulación independiente de gráficos, audio, reloj real y sistema de archivos.
+3. POO con composición. Introducir estructuras orientadas a datos donde el perfil
+   de ejecución muestre un costo relevante.
+4. Un orden explícito de actualización y un único hilo que modifica el mundo al inicio.
+5. Guardados H2 embebidos por instantánea completa, con un archivo por partida y una
+   transacción por guardado. El mundo activo permanece en memoria; el MVP conserva
+   solo el diagnóstico operativo necesario y no se reconstruye reproduciendo eventos.
+6. Contenido definido como datos; validación de referencias al cargarlo.
+7. Control sencillo: órdenes explícitas por encima de tareas del rol, pausas por
+   necesidades críticas definidas mediante reglas y animales con prioridades de especie.
+
+## Persistencia con H2
+
+H2 2.5.252 queda elegido para las partidas del MVP, mediante su controlador JDBC
+embebido. Cada partida o ranura usa un archivo, por ejemplo
+`saves/partida-001.mv.db`. Las actualizaciones por tick
+operan sobre las estructuras Java en memoria; la base almacena instantáneas.
+
+Flujo objetivo de guardado; el paso a un escritor de fondo sigue pendiente en M4:
+
+1. Capturar una instantánea consistente al terminar un tick, copiando también los
+   arrays y las colecciones mutables que seguirá usando el mundo activo.
+2. Entregarla a un único escritor en segundo plano, con una cola acotada.
+3. Escribir toda la instantánea en una transacción, usando sentencias preparadas
+   y operaciones por lotes. Confirmar el guardado solo después de `COMMIT`.
+4. Ante fallo previo a la confirmación, revertir la transacción y conservar el
+   último estado confirmado. Los guardados iniciales fallidos no se ofrecen como válidos.
+
+El adaptador inicial abre conexiones embebidas con `WRITE_DELAY=0` al guardar y
+las cierra al terminar cada operación. La copia o exportación se coordina después
+de cerrar el guardado; la simulación no depende de una base abierta permanentemente.
+H2 confirma instrucciones DDL implícitamente: la creación del esquema se realiza
+antes de la transacción de datos. Las futuras migraciones requieren tratamiento
+explícito; hoy se rechazan versiones de esquema o contenido incompatibles.
+
+Esquema objetivo del MVP; la implementación actual solo contiene las tres tablas
+indicadas en el punto de cierre:
+
+| Tablas | Estado |
+| --- | --- |
+| `world_metadata` | Versión de esquema y contenido, tick, próximo ID y estados aleatorios |
+| `map_cells` | Índice de casilla y terreno; pisos pendientes de M2 |
+| `pending_commands` | Órdenes técnicas programadas; las órdenes de ciudadanos se agregan en M1 |
+| `structures`, `natural_resources` | Huellas, orientación, puertas y recursos restantes |
+| `item_stacks` | Tipo, cantidad y ubicación única |
+| `citizens`, `animals` | Estado de agentes, roles, necesidades e instintos |
+| `orders`, `action_plans` | Instrucciones pendientes, acción actual y continuidad |
+| `jobs`, `reservations` | Asignaciones, cantidades y capacidad comprometida |
+| `construction_sites` | Planos, materiales entregados y progreso |
+| `stockpile_zones` y sus casillas y filtros | Acopios físicos y prioridades |
+
+Para el mapa inicial se usan filas por casilla. Los bloques binarios se evaluarán
+solo si las mediciones justifican cambiar esa representación. El esquema usa
+claves foráneas y restricciones `CHECK` de H2; esas reglas complementan la
+validación del dominio al guardar y cargar.
+Las migraciones de esquema se versionan y ejecutan de forma controlada.
+
+**Acceso desde Java:** `com.h2database:h2:2.5.252` es la dependencia de producción
+del adaptador y contiene el motor embebido y su controlador JDBC. El acceso queda
+encapsulado tras `SaveRepository` y `H2SaveRepository` en `persistence`;
+`simulation` solo produce o restaura instantáneas y no importa JDBC ni H2.
+Se usa JDBC directo; no se incorporan servidor, Spring ni ORM.
+
+Referencias: [H2 embebido](https://www.h2database.com/html/features.html#database_url),
+[JDBC DriverManager](https://docs.oracle.com/en/java/javase/21/docs/api/java.sql/java/sql/DriverManager.html)
+y [configuración H2](https://www.h2database.com/html/commands.html#set_write_delay).
+
+## M0 — Base ejecutable sin ventana
+
+- [x] Crear Gradle Wrapper y fijar las versiones del JDK y del build.
+- [x] Crear los módulos `simulation` y `headless`.
+- [x] Definir IDs, reloj lógico, catálogo inicial de terrenos y estado del mundo.
+- [x] Incorporar `WorldMap` con dimensiones, coordenadas y terreno; crear un mapa
+      pequeño de prueba definido a mano, sin depender del renderizado.
+- [x] Incorporar un generador aleatorio con estado explícito y guardable.
+- [x] Crear órdenes técnicas con validación y una secuencia estable de ejecución.
+- [x] Ejecutar un escenario pequeño durante una cantidad configurable de ticks.
+
+Aceptación: el proyecto compila, ejecuta un escenario sin entorno gráfico y dos
+ejecuciones con el mismo estado inicial, versión, semilla y órdenes producen
+el mismo estado lógico final. Documentar los comandos reales de build y ejecución.
+
+## M1 — Órdenes y roles de ciudadanos
+
+- [ ] Crear dos ciudadanos con posición, inventario, rol y cola de órdenes.
+- [ ] Definir roles mediante tipos de trabajo permitidos y prioridades fijas.
+- [ ] Ejecutar primero una orden explícita válida; en su ausencia, reclamar una
+      tarea permitida por el rol; si no hay ninguna, esperar.
+- [ ] Introducir un trabajo de transporte, una pila de recursos y reservas por cantidad.
+- [ ] Ejecutar acciones con finalización, fallo e interrupción explícitos.
+- [ ] Permitir cancelar órdenes y cambiar el rol liberando las reservas afectadas.
+- [ ] Mostrar orden, rol, tarea, estado y motivo de bloqueo en el diagnóstico.
+
+Aceptación: una orden explícita válida tiene precedencia sobre una tarea del rol;
+un ciudadano solo reclama automáticamente trabajos permitidos por su rol. Dos
+ciudadanos que intentan transportar el mismo recurso no lo duplican. Cancelar
+libera las reservas. Una orden imposible informa su bloqueo sin inventar un objetivo.
+
+## M2 — Mapa, recursos y construcción
+
+### M2.1 — Terreno, ocupación y rutas
+
+- [ ] Completar el mapa por capas: terreno, pisos, estructuras, objetos, zonas y planos.
+- [ ] Definir suelo edificable, costos de terreno y agua no transitable.
+- [ ] Generar un mapa sencillo por semilla con zona inicial y recursos accesibles.
+- [ ] Implementar A* en cuatro direcciones, con presupuesto de trabajo y resultado inaccesible.
+- [ ] Revalidar pasos y actualizar rutas al construir, desmontar o cambiar una puerta.
+- [ ] Aplicar capacidades distintas: ciudadanos abren puertas; animales solo cruzan abiertas.
+
+### M2.2 — Objetos, extracción y acopios
+
+- [ ] Modelar pilas por tipo, cantidad, límite y ubicación única; dividir y combinar sin pérdidas.
+- [ ] Completar el transporte con reservas de origen y capacidad en destino.
+- [ ] Definir zonas de acopio por área, con filtros y prioridad; sin duplicar objetos en otro inventario.
+- [ ] Crear trabajos de recolección de árboles, rocas y plantas para el rol recolector.
+- [ ] Confirmar extracción y devolución solo cuando exista lugar para sus productos.
+
+### M2.3 — Obras, estructuras y habitaciones
+
+- [ ] Separar asignación del trabajo, reservas y plan de acciones del agente.
+- [ ] Colocar planos validados por terreno, límites, huella y orientación.
+- [ ] Construir paredes, puertas, pisos y camas con entrega de materiales y trabajo.
+- [ ] Reservar puntos de interacción alcanzables; verificar que el cierre de obra no ocupe agentes ni objetos.
+- [ ] Cancelar obras y desmontar estructuras conservando los materiales correspondientes.
+- [ ] Identificar habitaciones delimitadas por paredes y puertas y distinguir el exterior.
+
+### M2.4 — Necesidades básicas
+
+- [ ] Añadir hambre, cansancio y salud básica con reglas sencillas de estado.
+- [ ] Comer y descansar por umbrales; pausar y reanudar órdenes según la regla
+      explícita de necesidades críticas, utilizando comida o cama reservadas.
+
+Aceptación: se puede extraer madera y piedra, acopiarlas y construir un recinto
+con puerta, piso y cama. La obra consume una sola vez los materiales y no crea
+solapamientos inválidos. Las paredes, el agua y las puertas afectan correctamente
+las rutas. Bloqueos, cancelaciones y desmontajes conservan recursos y liberan
+reservas. El escenario completo está en la especificación del mapa.
+
+## M3 — Primera interacción gráfica
+
+- [ ] Crear el módulo `desktop` con libGDX.
+- [ ] Dibujar por capas terreno, pisos, estructuras, pilas, planos, zonas y agentes
+      con recursos gráficos provisionales y grilla opcional.
+- [ ] Añadir cámara con desplazamiento y zoom, selección de casillas y entidades.
+- [ ] Previsualizar huellas, rotar muebles y explicar las ubicaciones inválidas.
+- [ ] Trazar paredes y pintar pisos, recolección y zonas de acopio por área.
+- [ ] Dar órdenes de movimiento, transporte, construcción, desmontaje y puertas.
+- [ ] Asignar roles y consultar, cancelar o reemplazar órdenes de ciudadanos.
+- [ ] Implementar pausa y velocidades sin cambiar las reglas del mundo.
+- [ ] Inspeccionar necesidades, rol, orden, tarea y acción actual.
+- [ ] Inspeccionar capas de casilla, cantidades, filtros, materiales entregados y progreso de obra.
+- [ ] Mostrar qué instrucción o regla explica una acción y los motivos de bloqueo.
+
+Aceptación: se puede organizar y observar la colonia desde una ventana. La misma
+secuencia de órdenes aplicada a la simulación con ventana y sin ventana produce
+el mismo estado lógico al alcanzar el mismo tick.
+
+## M4 — Contenido y persistencia
+
+- [x] Crear el módulo `persistence`, dependiente de `simulation`.
+- [x] Definir `SaveRepository` y el adaptador H2 embebido, con versión fijada.
+- [x] Definir instantáneas inmutables iniciales y metadatos de esquema y contenido.
+- [ ] Verificar los paquetes finales en las plataformas de escritorio objetivo.
+- [ ] Capturar copias independientes en un límite de tick y guardarlas mediante
+      un único escritor en segundo plano, sin consultar el mundo mutable durante la escritura.
+- [ ] Guardar reloj, IDs, entidades, roles, colas de órdenes, trabajos, reservas,
+      planes, necesidades y todos los estados aleatorios.
+- [ ] Guardar mapa modificado, dimensiones, semilla, pisos, estructuras, puertas,
+      pilas, zonas y obras en curso; reconstruir y validar índices derivados.
+- [x] Guardar las órdenes técnicas pendientes y su secuencia.
+- [ ] Extender el guardado a las colas de órdenes y tareas de ciudadanos de M1–M2.
+- [ ] Cargar contenido declarativo con IDs y errores comprensibles.
+- [x] Crear el esquema H2 inicial con claves foráneas y restricciones de terreno y metadatos.
+- [ ] Agregar restricciones de cantidades, ubicación y referencias de las nuevas entidades.
+- [x] Escribir instantáneas completas del estado inicial en una transacción, con sentencias preparadas
+      y lotes; confirmar éxito después del commit y cerrar la conexión.
+- [x] Verificar que un fallo durante la escritura conserva el último guardado confirmado.
+- [x] Rechazar versiones de esquema o contenido incompatibles antes de reemplazar datos.
+- [ ] Implementar migraciones cuando existan nuevas versiones compatibles y definir su política.
+
+Aceptación: avanzar hasta T, guardar/cargar y continuar hasta T+N equivale a
+avanzar sin interrupción hasta T+N. Verificar también una partida guardada durante
+un transporte o una construcción. Forzar un fallo antes del commit conserva el
+último estado confirmado. Una referencia inválida impide cargar con un diagnóstico
+útil y sin modificar una partida activa. El guardado no mezcla entidades de ticks
+distintos y no accede a las estructuras mutables del mundo desde el escritor.
+
+## M5 — Animales por instinto
+
+- [ ] Definir una especie con alimento, umbrales de necesidades y radio de percepción.
+- [ ] Incorporar un controlador animal separado del controlador de ciudadanos.
+- [ ] Resolver instintos con prioridades fijas: peligro cercano → huir; hambre →
+      buscar alimento; cansancio → descansar; en otro caso, deambular o esperar.
+- [ ] Reutilizar movimiento y navegación con objetivos alcanzables y reintentos acotados.
+- [ ] Respetar paredes, agua y puertas cerradas al buscar alimento o huir.
+- [ ] Consumir alimento sin cantidades negativas ni interferir con reservas ajenas.
+- [ ] Mostrar la regla de instinto y el estado actual en el inspector.
+- [ ] Incorporar especie, instintos y acción en curso al guardado y verificar su continuidad.
+
+Aceptación: un animal actúa según los estímulos y umbrales de su especie,
+sin recibir roles ni órdenes de trabajo. La huida tiene precedencia sobre
+alimentarse cuando detecta peligro. Un destino inaccesible no bloquea su estado
+indefinidamente. Guardar y cargar conserva la continuidad de su comportamiento.
+
+## M6 — Cierre del MVP y medición
+
+- [ ] Integrar órdenes, roles, comida, transporte, construcción, descanso y animales.
+- [ ] Completar el escenario del mapa: extraer, acopiar, construir un recinto,
+      atravesar su puerta, bloquear un paso y continuar después de guardar/cargar.
+- [ ] Ajustar una colonia inicial de 10–20 ciudadanos, animales y un mapa representativo.
+- [ ] Crear escenarios de carga con poblaciones crecientes.
+- [ ] Medir tiempo por sistema, costo de rutas, asignaciones de memoria y tamaño de guardado.
+- [ ] Definir presupuestos de tiempo a partir del hardware de referencia registrado.
+- [ ] Optimizar únicamente los cuellos de botella observados y repetir las mediciones afectadas.
+- [ ] Empaquetar una distribución de escritorio y documentar cómo ejecutarla.
+
+Aceptación: una sesión permite dar órdenes, asignar roles, construir, sostener a
+los ciudadanos y observar animales por instinto. El MVP funciona sin sistemas de
+generación de historias. El informe de rendimiento indica hardware, escenario,
+población, duración y métricas, sin extrapolar resultados a escalas que no se probaron.
+
+## Iteración 2 — Narrativa con LLM (post-MVP)
+
+Dependencia de entrada: M0–M6 completados y MVP validado. Esta iteración incorpora
+el LLM como escritor y director narrativo; la simulación conserva la autoridad
+sobre hechos, recursos, decisiones de los agentes y consecuencias.
+
+Alcance previsto:
+
+- [ ] Incorporar primero la base social y narrativa: hechos relevantes, recuerdos
+      con duración, relaciones dirigidas y condiciones de escena. Estos sistemas
+      se implementan aquí y no son requisitos de los hitos del MVP.
+- [ ] Incorporar un adaptador `narrative-ai` independiente del núcleo y del proveedor.
+- [ ] Seleccionar contexto acotado: hechos confirmados, participantes, relaciones,
+      recuerdos relevantes y asuntos pendientes.
+- [ ] Generar crónicas basadas en los hechos y conservar sus referencias de origen.
+- [ ] Incorporar `StoryArc` con participantes, hechos de origen, conflicto, etapa,
+      escenas posibles, condiciones de avance, abandono y vencimiento.
+- [ ] Solicitar propuestas estructuradas de escenas y continuaciones que utilicen
+      mecánicas implementadas, con desenlaces abiertos a agentes y jugador.
+- [ ] Validar propuestas y volver a comprobar sus condiciones contra el mundo
+      actual antes de convertirlas en órdenes programadas.
+- [ ] Ejecutar consultas ocasionales y asíncronas, con límites de tiempo, frecuencia
+      y consumo; mantener reglas y plantillas disponibles ante fallo o desconexión.
+- [ ] Guardar el estado de los arcos, las propuestas aceptadas y las órdenes
+      resultantes con su tick de aplicación, evitando duplicarlas al cargar.
+- [ ] Comparar el mismo escenario con y sin LLM: coherencia, variedad, influencia
+      real de las decisiones, latencia y costo o consumo de recursos.
+
+Los diálogos, cartas y pensamientos contextualizados podrán ampliar esta iteración
+después de validar crónicas y tramas. Deben respetar el conocimiento de cada
+personaje y distinguir hechos de sospechas. No se prevé consultar al LLM por
+ciudadano y por tick. Las órdenes, los roles y las reglas de instinto continúan
+siendo la base de ejecución; una propuesta narrativa respeta esas prioridades.
+
+Aceptación: el escenario de Ana y Bruno produce una crónica consistente y un arco
+personal que admite distintas resoluciones según las acciones del mundo. Las
+propuestas inválidas o desactualizadas se descartan sin alterar el estado. Una
+respuesta tardía, un fallo o la ausencia del LLM no bloquean la partida. Guardar,
+cargar y reproducir una secuencia ya aceptada conserva sus efectos sin volver
+a generar las mismas propuestas. La revisión de la prosa verifica fidelidad a
+los hechos; el formato estructurado por sí solo no garantiza esa fidelidad.
+
+## Estrategia de verificación
+
+Las pruebas deben verificar reglas y resultados, con énfasis en:
+
+- Conservación de recursos y exclusión de reservas incompatibles.
+- Liberación de reservas ante fallo, cancelación, muerte o destrucción del destino.
+- Ausencia de estados imposibles, como inventarios negativos o trabajos con dos propietarios.
+- Reproducción de escenarios bajo la misma versión y orden de ejecución.
+- Continuidad al guardar y cargar acciones en curso.
+- Precedencia de órdenes sobre tareas del rol y respeto de los trabajos permitidos.
+- Pausa y reanudación por necesidades críticas según reglas explícitas.
+- Prioridades de instinto y continuidad de estados de los animales.
+- Compatibilidad de capas y huellas de varias casillas dentro de los límites del mapa.
+- Rutas y acceso distintos para ciudadanos y animales ante paredes y puertas.
+- Conservación de recursos al extraer, apilar, entregar, cancelar y desmontar.
+- Continuidad de mapa, obras y puertas al guardar y cargar.
+- Guardados H2 consistentes, reversión ante fallo y carga de versiones compatibles.
+
+La revisión manual del MVP cubre cámara, legibilidad, selección, asignación de
+roles, órdenes y explicación de estados. La segunda iteración agrega pruebas de
+recuerdos, relaciones, propuestas narrativas y revisión de la crónica. El plan
+documental actual no requiere pruebas automatizadas.
+
+## Decisiones por resolver durante el desarrollo
+
+- Frecuencia base de ticks y frecuencias de cada sistema: medir en M0–M2.
+- Umbrales de hambre y cansancio, prioridades de roles e instintos: ajustar en M1–M5.
+- Formato del contenido declarativo y ampliaciones y migraciones del esquema H2: resolver en M4.
+- Cola acotada de guardado en segundo plano y validación de paquetes por plataforma: M4.
+- Tamaño de mapa, costos de terreno y presupuestos de búsqueda: medir en M2 y M6.
+- Estilo visual e interfaz definitiva: después de validar el circuito de M3.
+- Escala final y nivel de detalle social por habitante: después de M6.
+- Modelo local o API, proveedor, límites de contexto y presupuesto del LLM:
+  decidir al iniciar la segunda iteración, con mediciones sobre escenarios del MVP.
+- Personalidad, relaciones, efectos y decaimiento de recuerdos: segunda iteración.
+
+## Próxima tarea concreta
+
+Implementar M1 sobre la base actual: ciudadanos, roles de transportista,
+constructor y recolector, cola de órdenes, trabajo de transporte y reservas.
+Extender la instantánea y el esquema H2 para ese estado, verificando que guardar
+y cargar a mitad de una orden conserve su ejecución. Mantener las tareas
+posteriores de M2–M6 y la escritura en segundo plano como pendientes explícitos.
+La generación narrativa y la integración del LLM quedan reservadas para la
+segunda iteración post-MVP.

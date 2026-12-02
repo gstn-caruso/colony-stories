@@ -1,0 +1,498 @@
+package com.colonystories.simulation;
+
+import static com.colonystories.simulation.ColonySnapshot.*;
+
+import com.colonystories.simulation.BuildingType.Layout;
+import com.colonystories.simulation.ColonySnapshot.*;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.function.LongSupplier;
+
+/** Player designations and the physical work cycle. Only the simulation thread writes here. */
+public final class Colony {
+    private static final List<Role> CLAIM_ORDER = List.of(Role.GATHER, Role.HAUL, Role.FREE);
+    private final WorldMap map;
+    private final int width, height;
+    private final LongSupplier allocateId;
+    private final TreeMap<Cell, Tree> trees;
+    private final TreeMap<Cell, Integer> piles;
+    private final TreeSet<Cell> stockpiles;
+    private final TreeMap<Long, Building> buildings = new TreeMap<>();
+    private final TreeMap<Long, Colonist> people = new TreeMap<>();
+    private final Map<Long, Layout> layouts = new HashMap<>();
+    private final Set<Cell> walls = new HashSet<>();
+    private final Map<Cell, Routes> routes = new HashMap<>();
+
+    Colony(WorldMap map, int width, int height, ColonySnapshot state, LongSupplier allocateId) {
+        this.map = map;
+        this.width = width;
+        this.height = height;
+        this.allocateId = allocateId;
+        trees = new TreeMap<>(state.trees());
+        piles = new TreeMap<>(state.piles());
+        stockpiles = new TreeSet<>(state.stockpiles());
+        for (Building site : state.buildings()) {
+            buildings.put(site.id(), site);
+            Layout layout = site.layout();
+            layouts.put(site.id(), layout);
+            if (site.complete()) walls.addAll(layout.walls());
+        }
+        for (Colonist person : state.colonists()) people.put(person.id(), person);
+    }
+
+    public ColonySnapshot snapshot() {
+        return new ColonySnapshot(
+                trees,
+                piles,
+                stockpiles,
+                List.copyOf(buildings.values()),
+                List.copyOf(people.values()));
+    }
+
+    public boolean assign(long id, Role role) {
+        Colonist person = people.get(id);
+        if (person == null || person.role() == role) return false;
+        people.put(
+                id,
+                new Colonist(id, person.name(), person.position(), role, person.cargo(), Job.IDLE));
+        return true;
+    }
+
+    public boolean markTree(Cell cell, boolean marked) {
+        Tree tree = trees.get(cell);
+        if (tree == null || tree.marked() == marked) return false;
+        trees.put(cell, new Tree(marked, tree.progress()));
+        if (!marked) {
+            people.replaceAll(
+                    (id, person) ->
+                            person.job().action() == Action.CHOP
+                                            && cell.equals(person.job().source())
+                                    ? person.assign(Job.IDLE)
+                                    : person);
+        }
+        return true;
+    }
+
+    public boolean addStockpile(Cell cell) {
+        return walkable(cell)
+                && buildingAt(cell) == null
+                && storageSpace(cell, 0) >= 0
+                && stockpiles.add(cell);
+    }
+
+    public Building buildingAt(Cell cell) {
+        for (Building site : buildings.values()) {
+            if (layouts.get(site.id()).footprint().contains(cell)) return site;
+        }
+        return null;
+    }
+
+    public record Placement(Cell problem, String reason) {
+        public boolean valid() {
+            return problem == null;
+        }
+    }
+
+    public Placement preview(BuildingType type, Cell origin, int rotation) {
+        Layout proposal = type.layout(origin, rotation);
+        for (Cell cell : proposal.footprint()) {
+            if (!map.contains(cell.x(), cell.y())) return new Placement(cell, "Fuera del mapa");
+            if (!map.terrainAt(cell.x(), cell.y()).walkable())
+                return new Placement(cell, "Hay agua");
+            if (trees.containsKey(cell)) return new Placement(cell, "Primero talá el árbol");
+            if (buildingAt(cell) != null) return new Placement(cell, "Hay otra obra o edificio");
+            if (stockpiles.contains(cell) || piles.containsKey(cell))
+                return new Placement(cell, "Espacio de acopio o madera");
+            for (Colonist person : people.values()) {
+                if (person.position().equals(cell)) return new Placement(cell, "Hay un colono");
+            }
+        }
+        Set<Cell> plannedWalls = new HashSet<>(proposal.walls());
+        for (Layout layout : layouts.values()) plannedWalls.addAll(layout.walls());
+        Cell approach = proposal.approach();
+        Routes future =
+                new Routes(width, height, approach, c -> walkable(c) && !plannedWalls.contains(c));
+        for (Colonist person : people.values()) {
+            boolean canReach = future.distance(person.position()) >= 0;
+            if (!canReach && plannedWalls.contains(person.position())) {
+                // A colonist crossing an older blueprint can step off its future wall.
+                canReach =
+                        person.position().neighbors().stream()
+                                .anyMatch(c -> future.distance(c) >= 0);
+            }
+            if (!canReach) return new Placement(approach, "Entrada inaccesible");
+        }
+        for (Layout layout : layouts.values()) {
+            if (future.distance(layout.approach()) < 0
+                    || proposal.footprint().contains(layout.approach())) {
+                return new Placement(layout.approach(), "Bloquea otra entrada");
+            }
+            if (layout.footprint().contains(approach))
+                return new Placement(approach, "Entrada ocupada");
+        }
+        return new Placement(null, "");
+    }
+
+    public long place(BuildingType type, Cell origin, int rotation) {
+        Placement check = preview(type, origin, rotation);
+        if (!check.valid()) throw new IllegalArgumentException(check.reason());
+        long id = allocateId.getAsLong();
+        Building site = new Building(id, type, origin, rotation, false, 0, 0, FULL_CONDITION);
+        buildings.put(id, site);
+        layouts.put(id, site.layout());
+        // Cargo stays with its carrier when a new construction takes priority over storage.
+        people.replaceAll(
+                (key, p) ->
+                        p.job().buildingId() == 0 && p.job().units() > 0 ? p.assign(Job.IDLE) : p);
+        return id;
+    }
+
+    public boolean cancel(long id) {
+        Building site = buildings.get(id);
+        if (site == null || site.complete()) return false;
+        buildings.remove(id);
+        Layout layout = layouts.remove(id);
+        if (site.delivered() > 0) piles.merge(layout.door(), site.delivered(), Integer::sum);
+        people.replaceAll((key, p) -> p.job().buildingId() == id ? p.assign(Job.IDLE) : p);
+        return true;
+    }
+
+    public boolean walkable(Cell cell) {
+        return map.contains(cell.x(), cell.y())
+                && map.terrainAt(cell.x(), cell.y()).walkable()
+                && !trees.containsKey(cell)
+                && !walls.contains(cell);
+    }
+
+    void navigationChanged() {
+        routes.clear();
+    }
+
+    private Routes routesFrom(Cell cell) {
+        if (routes.size() >= 24) routes.clear();
+        return routes.computeIfAbsent(
+                cell, start -> new Routes(width, height, start, this::walkable));
+    }
+
+    void tick() {
+        wearOccupiedBuildings();
+        // Let specialists reserve work before generalists look for uncovered jobs.
+        for (Role role : CLAIM_ORDER) {
+            for (Colonist person : people.values()) {
+                Action current = person.job().action();
+                if (person.role() == role
+                        && (current == Action.IDLE || current == Action.SHELTER)) {
+                    people.put(person.id(), person.assign(chooseJob(person)));
+                }
+            }
+        }
+        people.replaceAll((id, person) -> execute(person));
+    }
+
+    private void wearOccupiedBuildings() {
+        for (Building site : buildings.values()) {
+            if (!site.complete() || site.condition() == 0) continue;
+            int uses = 0;
+            for (Colonist person : people.values()) {
+                if (layouts.get(site.id()).footprint().contains(person.position())) uses++;
+            }
+            if (uses > 0) buildings.put(site.id(), site.wear(uses));
+        }
+    }
+
+    private Job chooseJob(Colonist person) {
+        Routes access = routesFrom(person.position());
+        if (person.role() != Role.GATHER) {
+            for (boolean repairs : List.of(true, false)) {
+                for (Building site : buildings.values()) {
+                    if (site.complete() != repairs || (repairs && !site.needsRepair())) continue;
+                    Job job = siteJob(person, access, site);
+                    if (job != null) return job;
+                }
+            }
+        }
+        Job chop = null;
+        if (person.role() != Role.HAUL && person.cargo() == 0) {
+            chop = chopJob(person, access);
+            if (chop != null
+                    && (person.role() == Role.GATHER || anotherColonistIsHauling(person))) {
+                return chop;
+            }
+        }
+        if (person.role() != Role.GATHER) {
+            Job store = storageJob(person, access);
+            if (store != null) return store;
+        }
+        if (chop != null) return chop;
+
+        Building underfoot = buildingAt(person.position());
+        if (underfoot != null
+                && !underfoot.complete()
+                && layouts.get(underfoot.id()).walls().contains(person.position())) {
+            return new Job(Action.MOVE, 0, null, layouts.get(underfoot.id()).door(), 0);
+        }
+        if (person.cargo() > 0) return putDownCargo(person, access);
+        for (Building site : buildings.values()) {
+            if (!site.complete() || site.type() != BuildingType.CABIN) continue;
+            Cell stand = availableStand(person, access, site);
+            if (stand != null) return new Job(Action.SHELTER, site.id(), null, stand, 0);
+        }
+        return Job.IDLE;
+    }
+
+    private boolean anotherColonistIsHauling(Colonist person) {
+        for (Colonist other : people.values()) {
+            if (other.id() != person.id() && other.job().units() > 0) return true;
+        }
+        return false;
+    }
+
+    private Job chopJob(Colonist person, Routes access) {
+        Cell target = null, stand = null;
+        int nearest = Integer.MAX_VALUE;
+        for (var entry : trees.entrySet()) {
+            Cell tree = entry.getKey();
+            if (!entry.getValue().marked()
+                    || people.values().stream()
+                            .anyMatch(
+                                    p ->
+                                            p.id() != person.id()
+                                                    && p.job().action() == Action.CHOP
+                                                    && tree.equals(p.job().source()))) continue;
+            for (Cell adjacent : tree.neighbors()) {
+                int distance = access.distance(adjacent);
+                if (distance >= 0 && distance < nearest && !reservedStand(person, adjacent)) {
+                    target = tree;
+                    stand = adjacent;
+                    nearest = distance;
+                }
+            }
+        }
+        return target == null ? null : new Job(Action.CHOP, 0, target, stand, 0);
+    }
+
+    private Cell availableStand(Colonist person, Routes access, Building site) {
+        Cell best = null;
+        int nearest = Integer.MAX_VALUE;
+        for (Cell cell : layouts.get(site.id()).inside()) {
+            int distance = access.distance(cell);
+            if (distance >= 0 && distance < nearest && !reservedStand(person, cell)) {
+                best = cell;
+                nearest = distance;
+            }
+        }
+        return best;
+    }
+
+    private boolean reservedStand(Colonist owner, Cell cell) {
+        for (Colonist other : people.values()) {
+            if (other.id() != owner.id() && cell.equals(other.job().destination())) return true;
+        }
+        return false;
+    }
+
+    private Job siteJob(Colonist person, Routes access, Building site) {
+        Cell stand = availableStand(person, access, site);
+        if (stand == null) return null;
+        if (person.role() == Role.FREE && site.progress() < site.suppliedWork()) {
+            return new Job(Action.WORK, site.id(), null, stand, 0);
+        }
+        int missing = site.cost() - site.delivered();
+        for (Colonist other : people.values()) {
+            if (other.id() != person.id() && other.job().buildingId() == site.id())
+                missing -= other.job().units();
+        }
+        return transferJob(person, access, stand, site.id(), missing, 3);
+    }
+
+    private int storageRank(Cell cell) {
+        Building site = buildingAt(cell);
+        if (site != null
+                && site.complete()
+                && site.type() == BuildingType.DEPOT
+                && layouts.get(site.id()).inside().contains(cell)) return 2;
+        return stockpiles.contains(cell) ? 1 : 0;
+    }
+
+    private Job storageJob(Colonist person, Routes access) {
+        List<Cell> destinations = new ArrayList<>();
+        for (Building site : buildings.values()) {
+            if (site.complete() && site.type() == BuildingType.DEPOT)
+                destinations.addAll(layouts.get(site.id()).inside());
+        }
+        destinations.addAll(stockpiles);
+        for (Cell cell : destinations) {
+            if (access.distance(cell) < 0) continue;
+            Job job =
+                    transferJob(
+                            person,
+                            access,
+                            cell,
+                            0,
+                            storageSpace(cell, person.id()),
+                            storageRank(cell));
+            if (job != null) return job;
+        }
+        return null;
+    }
+
+    private int storageSpace(Cell cell, long owner) {
+        int space = STACK_LIMIT - piles.getOrDefault(cell, 0);
+        for (Colonist other : people.values()) {
+            Job job = other.job();
+            if (other.id() != owner && job.buildingId() == 0 && cell.equals(job.destination()))
+                space -= job.units();
+        }
+        return space;
+    }
+
+    private Job putDownCargo(Colonist person, Routes access) {
+        Cell position = person.position();
+        if (storageRank(position) == 0 || storageSpace(position, person.id()) >= person.cargo()) {
+            return new Job(Action.DELIVER, 0, null, position, person.cargo());
+        }
+        // A reassignment inside a full store must respect space promised to other carriers.
+        Cell best = null;
+        int nearest = Integer.MAX_VALUE;
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                Cell cell = new Cell(x, y);
+                int distance = access.distance(cell);
+                if (distance >= 0
+                        && distance < nearest
+                        && buildingAt(cell) == null
+                        && !stockpiles.contains(cell)) {
+                    best = cell;
+                    nearest = distance;
+                }
+            }
+        }
+        return best == null ? Job.IDLE : new Job(Action.DELIVER, 0, null, best, person.cargo());
+    }
+
+    private Job transferJob(
+            Colonist person, Routes access, Cell dest, long site, int requested, int rank) {
+        if (requested <= 0) return null;
+        if (person.cargo() > 0)
+            return new Job(Action.DELIVER, site, null, dest, Math.min(requested, person.cargo()));
+        int nearest = Integer.MAX_VALUE;
+        Job best = null;
+        for (var pile : piles.entrySet()) {
+            Cell cell = pile.getKey();
+            int distance = access.distance(cell);
+            if (distance < 0 || distance >= nearest || storageRank(cell) >= rank) continue;
+            int available = pile.getValue();
+            for (Colonist other : people.values()) {
+                if (other.job().action() == Action.PICK_UP && other.job().source().equals(cell))
+                    available -= other.job().units();
+            }
+            int units = Math.min(CARRY_LIMIT, Math.min(requested, available));
+            if (units > 0) {
+                nearest = distance;
+                best = new Job(Action.PICK_UP, site, cell, dest, units);
+            }
+        }
+        return best;
+    }
+
+    private Colonist execute(Colonist person) {
+        Job job = person.job();
+        if (job.action() == Action.IDLE) return person;
+        if (!person.position().equals(job.nextGoal())) {
+            Cell step = routesFrom(person.position()).step(job.nextGoal());
+            return step == null ? person.assign(Job.IDLE) : person.move(step);
+        }
+        return switch (job.action()) {
+            case SHELTER -> person;
+            case CHOP -> {
+                Tree tree = trees.get(job.source());
+                if (tree.progress() + 1 < CHOP_TICKS) {
+                    trees.put(job.source(), new Tree(true, tree.progress() + 1));
+                    yield person;
+                }
+                trees.remove(job.source());
+                piles.merge(job.source(), TREE_WOOD, Integer::sum);
+                navigationChanged();
+                yield person.assign(Job.IDLE);
+            }
+            case PICK_UP -> {
+                int remaining = piles.get(job.source()) - job.units();
+                if (remaining == 0) piles.remove(job.source());
+                else piles.put(job.source(), remaining);
+                yield person.carry(
+                        job.units(),
+                        new Job(
+                                Action.DELIVER,
+                                job.buildingId(),
+                                null,
+                                job.destination(),
+                                job.units()));
+            }
+            case DELIVER -> {
+                if (job.buildingId() == 0)
+                    piles.merge(job.destination(), job.units(), Integer::sum);
+                else buildings.compute(job.buildingId(), (id, site) -> site.receive(job.units()));
+                yield person.carry(person.cargo() - job.units(), Job.IDLE);
+            }
+            case WORK -> work(person);
+            case MOVE, IDLE -> person.assign(Job.IDLE);
+        };
+    }
+
+    private Colonist work(Colonist person) {
+        Building site = buildings.get(person.job().buildingId());
+        if (site.progress() >= site.suppliedWork()) return person.assign(Job.IDLE);
+        if (!site.complete() && site.progress() + 1 == site.workNeeded()) {
+            Layout layout = layouts.get(site.id());
+            if (people.values().stream().anyMatch(p -> layout.walls().contains(p.position())))
+                return person;
+            walls.addAll(layout.walls());
+            navigationChanged();
+        }
+        Building next = site.work();
+        buildings.put(site.id(), next);
+        return next.progress() >= next.suppliedWork() ? person.assign(Job.IDLE) : person;
+    }
+
+    public String activity(Colonist person) {
+        Job job = person.job();
+        Building site = buildings.get(job.buildingId());
+        String target =
+                site == null ? "acopio" : site.type().label.toLowerCase(java.util.Locale.ROOT);
+        return switch (job.action()) {
+            case CHOP ->
+                    person.position().equals(job.destination())
+                            ? "Talando un árbol"
+                            : "Caminando al árbol";
+            case PICK_UP -> "Buscando " + job.units() + " de madera";
+            case DELIVER -> "Llevando " + job.units() + " de madera · " + target;
+            case WORK -> (site.complete() ? "Reparando " : "Construyendo ") + target;
+            case MOVE -> "Despejando la obra";
+            case SHELTER ->
+                    person.position().equals(job.destination())
+                            ? "En la cabaña · " + waiting(person)
+                            : "Volviendo a la cabaña";
+            case IDLE -> waiting(person);
+        };
+    }
+
+    private String waiting(Colonist person) {
+        if (person.role() == Role.GATHER) return "Espera un árbol marcado y accesible";
+        for (Building site : buildings.values()) {
+            if ((!site.complete() || site.needsRepair()) && site.cost() > site.delivered()) {
+                int missing = site.cost() - site.delivered();
+                return (missing == 1 ? "Falta " : "Faltan ") + missing + " de madera";
+            }
+        }
+        return person.role() == Role.HAUL
+                ? "Espera madera o espacio de acopio"
+                : "Espera una tarea disponible";
+    }
+}

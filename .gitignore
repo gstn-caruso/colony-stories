@@ -1,0 +1,22 @@
+# Java / Gradle
+.gradle/
+build/
+*.class
+hs_err_pid*
+replay_pid*
+
+# Estado local de IDE
+.idea/
+*.iml
+.classpath
+.project
+.settings/
+
+# Datos de ejecución y mediciones locales
+/saves/
+/logs/
+/profiles/
+
+# Sistema operativo
+.DS_Store
+Thumbs.db

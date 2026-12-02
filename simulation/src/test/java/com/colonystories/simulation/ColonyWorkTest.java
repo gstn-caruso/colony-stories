@@ -1,0 +1,181 @@
+package com.colonystories.simulation;
+
+import static com.colonystories.simulation.ColonySnapshot.*;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import com.colonystories.simulation.ColonySnapshot.*;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+class ColonyWorkTest {
+    private static final Cell OUTDOOR = new Cell(2, 4);
+    private static final Cell DEPOT = new Cell(8, 6);
+
+    @Test
+    void twoFreeColonistsFellMarkedTreesBuildTheCabinAndStoreTheSurplus() {
+        WorldState world = WorldState.newColony("Trabajo compartido", 42);
+        Colony colony = world.colony();
+        int initialTrees = colony.snapshot().trees().size();
+        colony.markTree(new Cell(26, 32), true);
+        colony.markTree(new Cell(26, 34), true);
+        Cell stockpile = new Cell(31, 29);
+        assertTrue(colony.addStockpile(stockpile));
+        colony.place(BuildingType.CABIN, new Cell(28, 33), 0);
+
+        world.advanceTicks(1);
+        var workers = colony.snapshot().colonists();
+        assertTrue(workers.stream().allMatch(p -> p.job().action() == Action.CHOP));
+        assertNotEquals(workers.getFirst().job().source(), workers.getLast().job().source());
+
+        world.advanceTicks(250);
+        ColonySnapshot settled = colony.snapshot();
+        assertTrue(settled.buildings().getFirst().complete());
+        assertEquals(initialTrees - 2, settled.trees().size());
+        assertEquals(Map.of(stockpile, 2 * TREE_WOOD - BuildingType.CABIN.wood), settled.piles());
+        assertTrue(settled.colonists().stream().allMatch(p -> p.role() == Role.FREE));
+    }
+
+    @Test
+    void theSpecialistClaimsWorkFirstAndTheFreeColonistCoversTheOtherJob() {
+        Cell looseWood = new Cell(3, 4);
+        Cell tree = new Cell(4, 3);
+        for (Role specialist : List.of(Role.HAUL, Role.GATHER)) {
+            var settlers = List.of(person(1, Role.FREE), person(2, specialist));
+            var world =
+                    flat(
+                            List.of(),
+                            Map.of(looseWood, TREE_WOOD),
+                            settlers,
+                            Map.of(tree, new Tree(true, 0)));
+            world.advanceTicks(1);
+            var workers = world.colony().snapshot().colonists();
+            assertEquals(
+                    specialist == Role.HAUL ? Action.PICK_UP : Action.CHOP,
+                    workers.getLast().job().action());
+            assertEquals(
+                    specialist == Role.HAUL ? Action.CHOP : Action.PICK_UP,
+                    workers.getFirst().job().action());
+        }
+    }
+
+    @Test
+    void aRotatedDepotReceivesOutdoorWoodThroughItsDoorAndSuppliesTheNextPlan() {
+        Building depot = new Building(3, BuildingType.DEPOT, DEPOT, 1, true, 0, 0, FULL_CONDITION);
+        var settlers = List.of(person(1, Role.HAUL), person(2, Role.GATHER));
+        WorldState world = flat(List.of(depot), Map.of(OUTDOOR, 12), settlers);
+        Colony colony = world.colony();
+        var layout = depot.layout();
+        boolean enteredWithWood = false;
+        for (int i = 0; i < 150; i++) {
+            world.advanceTicks(1);
+            Colonist carrier = colony.snapshot().colonists().getFirst();
+            assertFalse(layout.walls().contains(carrier.position()));
+            if (carrier.cargo() > 0 && carrier.position().equals(layout.door()))
+                enteredWithWood = true;
+        }
+        assertTrue(enteredWithWood);
+        assertEquals(
+                12,
+                layout.inside().stream()
+                        .mapToInt(c -> colony.snapshot().piles().getOrDefault(c, 0))
+                        .sum());
+        assertFalse(colony.snapshot().piles().containsKey(OUTDOOR));
+
+        colony.place(BuildingType.CABIN, new Cell(4, 2), 2);
+        world.advanceTicks(150);
+        Building cabin = colony.snapshot().buildings().getLast();
+        assertEquals(cabin.cost(), cabin.delivered());
+        assertEquals(0, cabin.progress());
+        colony.assign(2, Role.FREE);
+        world.advanceTicks(60);
+        assertTrue(colony.snapshot().buildings().getLast().complete());
+        assertEquals(
+                4, colony.snapshot().piles().values().stream().mapToInt(Integer::intValue).sum());
+    }
+
+    @Test
+    void sharedPickupReservesOnlyAvailableUnitsAndRoleChangeReleasesTheUncollectedShare() {
+        var settlers = List.of(person(1, Role.FREE), person(2, Role.FREE));
+        var world = flat(List.of(), Map.of(OUTDOOR, 5), settlers);
+        Colony colony = world.colony();
+        long siteId = colony.place(BuildingType.CABIN, new Cell(4, 7), 0);
+        world.advanceTicks(1);
+        var working = colony.snapshot().colonists();
+        assertTrue(
+                working.stream()
+                        .allMatch(
+                                p ->
+                                        p.job().action() == Action.PICK_UP
+                                                && p.job().source().equals(OUTDOOR)));
+        assertEquals(5, working.stream().mapToInt(p -> p.job().units()).sum());
+        colony.assign(1, Role.GATHER);
+        world.advanceTicks(100);
+        Building site = colony.snapshot().buildings().getFirst();
+        assertEquals(siteId, site.id());
+        assertEquals(5, site.delivered());
+        assertTrue(colony.snapshot().piles().isEmpty());
+        assertTrue(colony.cancel(siteId));
+        assertEquals(Map.of(site.layout().door(), 5), colony.snapshot().piles());
+    }
+
+    @Test
+    void repairsWithAvailableMaterialsTakePriorityAndUnfundedRepairsAllowConstruction() {
+        Building firstPlan =
+                new Building(3, BuildingType.CABIN, new Cell(3, 7), 0, false, 8, 0, FULL_CONDITION);
+        Building damaged = new Building(4, BuildingType.DEPOT, DEPOT, 2, true, 0, 0, 7400);
+        var settlers = List.of(person(1, Role.FREE), person(2, Role.GATHER));
+        var funded = flat(List.of(firstPlan, damaged), Map.of(OUTDOOR, 2), settlers);
+        funded.advanceTicks(1);
+        assertEquals(
+                damaged.id(), funded.colony().snapshot().colonists().getFirst().job().buildingId());
+        var unfunded = flat(List.of(firstPlan, damaged), Map.of(), settlers);
+        unfunded.advanceTicks(1);
+        assertEquals(
+                firstPlan.id(),
+                unfunded.colony().snapshot().colonists().getFirst().job().buildingId());
+    }
+
+    @Test
+    void previewIdentifiesTheWaterAtTheEntranceBeforeAnyPlanOrIdIsCommitted() {
+        WorldState world =
+                flat(List.of(), Map.of(), List.of(person(1, Role.FREE), person(2, Role.FREE)));
+        Cell origin = new Cell(6, 6);
+        Cell approach = BuildingType.CABIN.layout(origin, 0).approach();
+        world.schedule(1, new WorldCommand.SetTerrain(approach.x(), approach.y(), Terrain.WATER));
+        world.advanceTicks(1);
+        WorldSnapshot before = world.snapshot();
+        Colony colony = world.colony();
+        assertEquals(approach, colony.preview(BuildingType.CABIN, origin, 0).problem());
+        assertThrows(
+                IllegalArgumentException.class, () -> colony.place(BuildingType.CABIN, origin, 0));
+        assertEquals(before, world.snapshot());
+        assertTrue(colony.preview(BuildingType.CABIN, origin, 1).valid());
+        assertEquals(approach, colony.preview(BuildingType.DEPOT, approach, 3).problem());
+    }
+
+    private static Colonist person(long id, Role role) {
+        return new Colonist(id, "Colono " + id, new Cell((int) id, 1), role, 0, Job.IDLE);
+    }
+
+    private static WorldState flat(
+            List<Building> buildings, Map<Cell, Integer> piles, List<Colonist> settlers) {
+        return flat(buildings, piles, settlers, Map.of());
+    }
+
+    private static WorldState flat(
+            List<Building> buildings,
+            Map<Cell, Integer> piles,
+            List<Colonist> settlers,
+            Map<Cell, Tree> trees) {
+        var colony = new ColonySnapshot(trees, piles, Set.of(OUTDOOR), buildings, settlers);
+        var terrain = new MapSnapshot(18, 14, Collections.nCopies(18 * 14, Terrain.GRASS));
+        return WorldState.restore(
+                new WorldSnapshot("Prueba", 0, 5, 42, 42, 1, terrain, List.of(), colony));
+    }
+}
