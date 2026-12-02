@@ -878,7 +878,7 @@ final class ColonyGame extends ApplicationAdapter {
             repository.save(saveFile, view);
             dirty = false;
             return true;
-        } catch (SaveException error) {
+        } catch (SaveException | IllegalArgumentException error) {
             say(error.getMessage());
             return false;
         }
