@@ -11,16 +11,30 @@ import java.util.HashMap;
 import java.util.Map;
 
 final class MapPainter {
-    static final int MAP_RIGHT = 892, MAP_BOTTOM = 72, MAP_TOP = 650;
     float centerX = 32.5f, centerY = 32.5f, tile = 36;
+    private float right, bottom, top;
     private float focusX, focusY;
     private final PixelArt art;
     private final BitmapFont small;
+    private final boolean scenery;
     private final Map<String, Color> colors = new HashMap<>();
 
-    MapPainter(PixelArt art, BitmapFont small) {
+    MapPainter(PixelArt art, BitmapFont small, boolean scenery) {
         this.art = art;
         this.small = small;
+        this.scenery = scenery;
+    }
+
+    void layout(float right, float bottom, float top) {
+        this.right = right;
+        this.bottom = bottom;
+        this.top = top;
+        focusX = right / 2 + (scenery ? 75 : 0);
+        focusY = (bottom + top) / 2 + (scenery ? 6 : 0);
+    }
+
+    boolean contains(float x, float y) {
+        return x >= 0 && x < right && y >= bottom && y < top;
     }
 
     void reset() {
@@ -73,14 +87,9 @@ final class MapPainter {
     void draw(
             Batch b,
             WorldSnapshot world,
-            boolean menu,
             boolean grid,
             long selectedId,
             Cell selectedCell) {
-        focusX = menu ? 675 : MAP_RIGHT / 2f;
-        focusY = menu ? 366 : (MAP_TOP + MAP_BOTTOM) / 2f;
-        float right = menu ? 1200 : MAP_RIGHT;
-        float bottom = menu ? 0 : MAP_BOTTOM, top = menu ? 720 : MAP_TOP;
         Cell min = cell(-tile, bottom - 2 * tile), max = cell(right + tile, top + tile);
         ColonySnapshot colony = world.colony();
         MapSnapshot map = world.map();
@@ -133,7 +142,7 @@ final class MapPainter {
                 Integer pile = colony.piles().get(c);
                 if (pile != null) {
                     sprite(b, art.logs, x(c) + tile * .05f, y(c), tile * .9f, tile * .72f);
-                    if (!menu && tile >= 30) {
+                    if (!scenery && tile >= 30) {
                         small.setColor(Color.WHITE);
                         rect(b, x(c) + tile - 17, y(c), 18, 16, "2f4034df");
                         small.draw(b, pile.toString(), x(c) + tile - 16, y(c) + 14);
@@ -222,16 +231,18 @@ final class MapPainter {
         b.setColor(Color.WHITE);
     }
 
-    void selection(Batch b, Cell a, Cell end) {
+    void selection(Batch b, Cell a, Cell end, MapSnapshot bounds, boolean clearing) {
+        String tint = clearing ? "d991744d" : "e7dba04d";
+        String edge = clearing ? "f0af98" : "ede7ad";
         for (int row = Math.max(0, Math.min(a.y(), end.y()));
-                row <= Math.min(63, Math.max(a.y(), end.y()));
+                row <= Math.min(bounds.height() - 1, Math.max(a.y(), end.y()));
                 row++) {
             for (int col = Math.max(0, Math.min(a.x(), end.x()));
-                    col <= Math.min(63, Math.max(a.x(), end.x()));
+                    col <= Math.min(bounds.width() - 1, Math.max(a.x(), end.x()));
                     col++) {
                 Cell c = new Cell(col, row);
-                rect(b, x(c), y(c), tile, tile, "e7dba04d");
-                outline(b, c, "ede7ad", 1);
+                rect(b, x(c), y(c), tile, tile, tint);
+                outline(b, c, edge, 1);
             }
         }
         b.setColor(Color.WHITE);

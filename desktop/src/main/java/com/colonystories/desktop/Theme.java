@@ -2,25 +2,29 @@ package com.colonystories.desktop;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator;
 import com.badlogic.gdx.scenes.scene2d.Actor;
 import com.badlogic.gdx.scenes.scene2d.ui.*;
+import com.badlogic.gdx.scenes.scene2d.utils.BaseDrawable;
 import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
 import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
 import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
+import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.Disposable;
 
 import java.util.List;
 
 final class Theme implements Disposable {
-    static final String DARK = "243b34",
-            PANEL = "2d453b",
-            ROW = "385246",
-            SOFT = "adc2a8",
-            GOLD = "e9be75",
-            WHITE = "f4efd9",
-            INK = "24392f";
+    static final String DARK = "20241f",
+            PANEL = "292e27",
+            ROW = "333a31",
+            LINE = "494d40",
+            SOFT = "b9beb0",
+            GOLD = "d9b477",
+            WHITE = "f3efe4",
+            INK = "221c15";
     final BitmapFont body, button, small, heading, title;
     private final PixelArt art;
 
@@ -49,6 +53,18 @@ final class Theme implements Disposable {
         return new TextureRegionDrawable(art.pixel).tint(Color.valueOf(color));
     }
 
+    private Drawable frame(String color, String edge) {
+        Drawable border = fill(edge);
+        Drawable face = fill(color);
+        return new BaseDrawable() {
+            @Override
+            public void draw(Batch batch, float x, float y, float width, float height) {
+                border.draw(batch, x, y, width, height);
+                face.draw(batch, x + 1, y + 1, width - 2, height - 2);
+            }
+        };
+    }
+
     Label label(String text, BitmapFont font, String color) {
         return new Label(text, new Label.LabelStyle(font, Color.valueOf(color)));
     }
@@ -59,29 +75,72 @@ final class Theme implements Disposable {
         return t;
     }
 
+    Table hudPanel(String color) {
+        Table table = new Table();
+        table.setBackground(frame(color, LINE));
+        return table;
+    }
+
     TextButton button(String text, boolean accent, Runnable action) {
         var style = new TextButton.TextButtonStyle();
-        style.up = fill(accent ? GOLD : ROW);
-        style.over = fill(accent ? "f3d597" : "496355");
-        style.down = fill(accent ? "d4ad69" : "54715e");
+        style.up = frame(accent ? GOLD : ROW, accent ? "efcc94" : LINE);
+        style.over = frame(accent ? "e8c995" : "414a3c", accent ? "f4d9aa" : "6d7461");
+        style.down = frame(accent ? "c7a069" : "47503f", accent ? GOLD : "85886e");
         style.font = button;
         style.fontColor = Color.valueOf(accent ? INK : WHITE);
         TextButton result = new TextButton(text, style);
         result.pad(5, 12, 5, 12);
-        result.addListener(
+        onClick(result, action);
+        return result;
+    }
+
+    Button command(
+            String text, PixelArt.CommandIcon icon, String key, boolean active, Runnable action) {
+        Button result = new Button(new Button.ButtonStyle(
+                frame(active ? "42392b" : ROW, active ? GOLD : LINE),
+                frame("514633", GOLD),
+                frame(active ? "514633" : "414a3c", active ? GOLD : "6d7461")));
+        String color = active ? GOLD : WHITE;
+        Image image = new Image(art.commands.get(icon));
+        image.setColor(Color.valueOf(color));
+        result.pad(0, 12, 0, 12);
+        result.add(image).size(22).padRight(8);
+        result.add(label(text, button, color)).left().expandX();
+        if (key != null) {
+            Label shortcut = label(key, small, active ? GOLD : SOFT);
+            shortcut.setAlignment(Align.center);
+            shortcut.getStyle().background = fill(DARK);
+            result.add(shortcut).size(22).padLeft(8);
+        }
+        onClick(result, action);
+        return result;
+    }
+
+    private void onClick(Button target, Runnable action) {
+        target.addListener(
                 new ChangeListener() {
                     @Override
                     public void changed(ChangeEvent e, Actor actor) {
                         action.run();
                     }
                 });
+    }
+
+    TextButton displayOption(String text, Runnable action) {
+        TextButton result = button(text, false, action);
+        var style = result.getStyle();
+        style.checked = fill(GOLD);
+        style.checkedOver = fill("f3d597");
+        style.checkedFontColor = Color.valueOf(INK);
+        style.checkedOverFontColor = style.checkedFontColor;
+        result.setProgrammaticChangeEvents(false);
         return result;
     }
 
     TextField field(String text) {
         var style =
                 new TextField.TextFieldStyle(
-                        body, Color.valueOf(WHITE), fill(GOLD), fill("64836b"), fill("3a5347"));
+                        body, Color.valueOf(WHITE), fill(GOLD), fill("66563d"), frame(ROW, LINE));
         style.background.setLeftWidth(12);
         style.background.setRightWidth(12);
         return new TextField(text, style);

@@ -87,6 +87,18 @@ public final class Colony {
                 && stockpiles.add(cell);
     }
 
+    public boolean removeStockpile(Cell cell) {
+        if (!stockpiles.remove(cell)) return false;
+        people.replaceAll(
+                (id, person) -> {
+                    Job job = person.job();
+                    return job.buildingId() == 0 && job.units() > 0 && cell.equals(job.destination())
+                            ? person.assign(Job.IDLE)
+                            : person;
+                });
+        return true;
+    }
+
     public Building buildingAt(Cell cell) {
         for (Building site : buildings.values()) {
             if (layouts.get(site.id()).footprint().contains(cell)) return site;

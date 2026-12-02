@@ -7,6 +7,7 @@ import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.utils.Disposable;
 import com.colonystories.simulation.Terrain;
 
+import java.util.EnumMap;
 import java.util.Random;
 
 /**
@@ -14,12 +15,17 @@ import java.util.Random;
  * palette.
  */
 final class PixelArt implements Disposable {
+    enum CommandIcon {
+        INSPECT, CHOP, STOCK, BUILD, CLEAR, GRID
+    }
+
     private final Pixmap atlas = new Pixmap(512, 256, Pixmap.Format.RGBA8888);
     private final Texture texture = new Texture(atlas);
     private int nextX, nextY, rowHeight;
     final TextureRegion[][] ground = new TextureRegion[Terrain.values().length][8];
     final TextureRegion[] forest = new TextureRegion[4];
     final TextureRegion[] settlers = new TextureRegion[2];
+    final EnumMap<CommandIcon, TextureRegion> commands = new EnumMap<>(CommandIcon.class);
     final TextureRegion logs, wall, floor, door, berth, emblem, pixel;
 
     PixelArt() {
@@ -39,6 +45,7 @@ final class PixelArt implements Disposable {
         door = entrance();
         berth = bed();
         emblem = forest[0];
+        for (CommandIcon icon : CommandIcon.values()) commands.put(icon, commandIcon(icon));
         Canvas canvas = new Canvas(1, 1);
         canvas.box(0, 0, 1, 1, "ffffff");
         pixel = finish(canvas);
@@ -57,6 +64,11 @@ final class PixelArt implements Disposable {
         void box(int x, int y, int w, int h, String rgb) {
             map.setColor(Color.valueOf(rgb));
             map.fillRectangle(x, y, w, h);
+        }
+
+        void line(int... points) {
+            for (int i = 2; i < points.length; i += 2)
+                map.drawLine(points[i - 2], points[i - 1], points[i], points[i + 1]);
         }
 
         void oval(int x, int y, int w, int h, String color) {
@@ -86,20 +98,67 @@ final class PixelArt implements Disposable {
         }
     }
 
+    private TextureRegion commandIcon(CommandIcon icon) {
+        Canvas c = new Canvas(22, 22);
+        c.map.setColor(Color.WHITE);
+        switch (icon) {
+            case INSPECT -> {
+                c.map.drawCircle(9, 9, 5);
+                c.line(13, 13, 18, 18);
+                c.line(14, 13, 19, 18);
+            }
+            case CHOP -> {
+                c.line(5, 18, 16, 5, 19, 7, 8, 20, 5, 18);
+                c.line(16, 5, 12, 3, 8, 4, 5, 8, 7, 12, 11, 11);
+            }
+            case STOCK -> {
+                c.line(3, 6, 11, 3, 19, 6, 19, 15, 11, 19, 3, 15, 3, 6, 11, 10, 19, 6);
+                c.line(11, 10, 11, 19);
+            }
+            case BUILD -> {
+                c.line(3, 10, 11, 3, 19, 10);
+                c.line(5, 9, 5, 18, 17, 18, 17, 9);
+                c.line(9, 18, 9, 13, 13, 13, 13, 18);
+            }
+            case CLEAR -> {
+                c.line(3, 13, 13, 3, 19, 9, 10, 18, 8, 18, 3, 13);
+                c.line(8, 8, 14, 14);
+                c.line(10, 18, 20, 18);
+            }
+            case GRID -> {
+                c.map.drawRectangle(3, 3, 16, 16);
+                c.line(10, 3, 10, 18);
+                c.line(3, 10, 18, 10);
+            }
+        }
+        return finish(c);
+    }
+
     private TextureRegion finish(Canvas canvas) {
-        int width = canvas.map.getWidth();
-        int height = canvas.map.getHeight();
-        if (nextX + width > atlas.getWidth()) {
+        Pixmap sprite = canvas.map;
+        int width = sprite.getWidth(), height = sprite.getHeight();
+        int packedWidth = width + 2, packedHeight = height + 2;
+        if (nextX + packedWidth > atlas.getWidth()) {
             nextY += rowHeight;
             nextX = 0;
             rowHeight = 0;
         }
-        if (nextY + height > atlas.getHeight()) throw new IllegalStateException("Atlas lleno");
-        atlas.drawPixmap(canvas.map, nextX, nextY);
-        canvas.map.dispose();
-        TextureRegion region = new TextureRegion(texture, nextX, nextY, width, height);
-        nextX += width;
-        rowHeight = Math.max(rowHeight, height);
+        if (nextY + packedHeight > atlas.getHeight()) throw new IllegalStateException("Atlas lleno");
+        int x = nextX + 1, y = nextY + 1;
+        atlas.drawPixmap(sprite, x, y);
+        // Repeat edge texels so scaled viewports cannot sample neighboring sprites.
+        atlas.drawPixmap(sprite, x, y - 1, 0, 0, width, 1);
+        atlas.drawPixmap(sprite, x, y + height, 0, height - 1, width, 1);
+        atlas.drawPixmap(sprite, x - 1, y, 0, 0, 1, height);
+        atlas.drawPixmap(sprite, x + width, y, width - 1, 0, 1, height);
+        atlas.drawPixel(x - 1, y - 1, sprite.getPixel(0, 0));
+        atlas.drawPixel(x + width, y - 1, sprite.getPixel(width - 1, 0));
+        atlas.drawPixel(x - 1, y + height, sprite.getPixel(0, height - 1));
+        atlas.drawPixel(x + width, y + height, sprite.getPixel(width - 1, height - 1));
+        sprite.dispose();
+        TextureRegion region = new TextureRegion(texture, x, y, width, height);
+        nextX += packedWidth;
+        rowHeight = Math.max(rowHeight, packedHeight);
         return region;
     }
 

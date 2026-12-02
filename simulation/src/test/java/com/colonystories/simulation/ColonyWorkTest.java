@@ -65,6 +65,53 @@ class ColonyWorkTest {
     }
 
     @Test
+    void unmarkingAnActiveFellingJobKeepsTheTreeAndItsProgress() {
+        Cell treeCell = new Cell(4, 3);
+        Cell stand = new Cell(4, 2);
+        int progress = CHOP_TICKS - 1;
+        var worker = new Colonist(
+                1, "Colono 1", stand, Role.GATHER, 0,
+                new Job(Action.CHOP, 0, treeCell, stand, 0));
+        WorldState world = flat(
+                List.of(), Map.of(), List.of(worker, person(2, Role.HAUL)),
+                Map.of(treeCell, new Tree(true, progress)));
+        Colony colony = world.colony();
+
+        assertTrue(colony.markTree(treeCell, false));
+        assertFalse(colony.markTree(treeCell, false));
+        world.advanceTicks(CHOP_TICKS);
+        ColonySnapshot after = colony.snapshot();
+        assertEquals(new Tree(false, progress), after.trees().get(treeCell));
+        assertTrue(after.piles().isEmpty());
+        assertEquals(Action.IDLE, after.colonists().getFirst().job().action());
+    }
+
+    @Test
+    void removingAStockpileReleasesIncomingJobsAndPreservesWood() {
+        Cell source = new Cell(4, 1);
+        var picker = person(1, Role.HAUL)
+                .assign(new Job(Action.PICK_UP, 0, source, OUTDOOR, 4));
+        var carrier = person(2, Role.HAUL).carry(
+                3, new Job(Action.DELIVER, 0, null, OUTDOOR, 3));
+        Map<Cell, Integer> piles = Map.of(source, 4, OUTDOOR, 2);
+        WorldState world = flat(List.of(), piles, List.of(picker, carrier));
+        Colony colony = world.colony();
+
+        assertTrue(colony.removeStockpile(OUTDOOR));
+        assertFalse(colony.removeStockpile(OUTDOOR));
+        ColonySnapshot after = colony.snapshot();
+        assertTrue(after.stockpiles().isEmpty());
+        assertEquals(piles, after.piles());
+        assertEquals(3, after.colonists().getLast().cargo());
+        assertTrue(after.colonists().stream().allMatch(p -> p.job().action() == Action.IDLE));
+
+        Cell newStockpile = new Cell(5, 4);
+        assertTrue(colony.addStockpile(newStockpile));
+        world.advanceTicks(60);
+        assertEquals(Map.of(newStockpile, 9), colony.snapshot().piles());
+    }
+
+    @Test
     void aRotatedDepotReceivesOutdoorWoodThroughItsDoorAndSuppliesTheNextPlan() {
         Building depot = new Building(3, BuildingType.DEPOT, DEPOT, 1, true, 0, 0, FULL_CONDITION);
         var settlers = List.of(person(1, Role.HAUL), person(2, Role.GATHER));

@@ -16,8 +16,9 @@ Central en la primera ejecución. Desde la raíz del proyecto:
 
 1. En **Nueva partida**, elegí el nombre y la semilla. La colonia abre en pausa
    en un mapa de 64 × 64 casillas.
-2. Usá **Marcar tala** sobre varios árboles y **Dibujar acopio** sobre terreno
-   libre. Ambas herramientas admiten clic o selección de un rectángulo por arrastre.
+2. Usá **Marcar tala** sobre varios árboles y **Acopio** sobre terreno libre.
+   Podés marcar o, con **Quitar marcas**, limpiar una casilla o un rectángulo.
+   La madera ya depositada queda en el suelo.
 3. Desde **Construir**, elegí **Cabaña** y colocá el plano en el claro. La entrada
    se indica en amarillo. La tecla **R** gira el plano.
 4. Dejá a ambos **Sin oficio fijo** y pulsá **Reanudar**. Se reparten la tala,
@@ -35,9 +36,14 @@ Central en la primera ejecución. Desde la raíz del proyecto:
 | Arrastre con botón central o derecho | Desplazar el mapa |
 | Rueda | Cambiar el zoom |
 | 1 a 4 | Inspeccionar, marcar tala, dibujar acopio o construir |
+| 5 | Quitar marcas de tala o acopio con clic izquierdo o arrastrando |
 | Espacio | Pausar o reanudar |
 | Botón de velocidad | Alternar entre 1×, 2× y 4× |
+| F11 | Alternar entre ventana y pantalla completa |
 | Esc o Menú | Abrir la pausa para guardar o salir |
+
+También podés elegir el modo de pantalla desde el menú principal o el de pausa.
+Al redimensionar la ventana, el mapa aprovecha el espacio entre los paneles.
 
 Cada árbol da 6 unidades de madera. La cabaña cuesta 8 y tiene dos plazas. El
 depósito cuesta 12 y ofrece seis casillas interiores de acopio. Un colono carga
