@@ -6,7 +6,12 @@ import com.colonystories.simulation.ColonySnapshot;
 import com.colonystories.simulation.ColonySnapshot.*;
 
 import java.sql.*;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
 
 final class ColonyTables {
     private ColonyTables() {}
@@ -41,6 +46,22 @@ final class ColonyTables {
                   role_name VARCHAR NOT NULL, cargo INTEGER NOT NULL, action_name VARCHAR NOT NULL,
                   building_id BIGINT NOT NULL, source_cell INTEGER, destination_cell INTEGER, units INTEGER NOT NULL)
                 """);
+        // Keep the original fields readable if a write fails after H2 commits the schema changes.
+        sql.execute("ALTER TABLE colony_tiles ADD COLUMN IF NOT EXISTS bush_marked BOOLEAN");
+        sql.execute("ALTER TABLE colony_tiles ADD COLUMN IF NOT EXISTS bush_units INTEGER");
+        sql.execute("ALTER TABLE colony_tiles ADD COLUMN IF NOT EXISTS stack_kind VARCHAR");
+        sql.execute("ALTER TABLE colony_tiles ADD COLUMN IF NOT EXISTS stack_units INTEGER");
+        sql.execute("ALTER TABLE colony_tiles ADD COLUMN IF NOT EXISTS stock_filter VARCHAR");
+        sql.execute("ALTER TABLE colonists ADD COLUMN IF NOT EXISTS cargo_kind VARCHAR");
+        sql.execute("ALTER TABLE colonists ADD COLUMN IF NOT EXISTS job_kind VARCHAR");
+        sql.execute("ALTER TABLE colonists ADD COLUMN IF NOT EXISTS hunger INTEGER");
+        sql.execute("ALTER TABLE colonists ADD COLUMN IF NOT EXISTS health INTEGER");
+        sql.execute("""
+                CREATE TABLE IF NOT EXISTS paused_jobs (
+                  colonist_id BIGINT PRIMARY KEY REFERENCES colonists(id) ON DELETE CASCADE,
+                  action_name VARCHAR NOT NULL, building_id BIGINT NOT NULL, source_cell INTEGER,
+                  destination_cell INTEGER, units INTEGER NOT NULL, resource_kind VARCHAR)
+                """);
     }
 
     static void write(Connection db, ColonySnapshot colony, int width) throws SQLException {
@@ -51,19 +72,26 @@ final class ColonyTables {
         try (PreparedStatement row =
                 db.prepareStatement(
                         """
-                        INSERT INTO colony_tiles(world_id, cell, marked, chopping, wood, stockpile)
-                        VALUES (1, ?, ?, ?, ?, ?)
+                        INSERT INTO colony_tiles(world_id, cell, marked, chopping, wood, stockpile,
+                                                 bush_marked, bush_units, stack_kind, stack_units, stock_filter)
+                        VALUES (1, ?, ?, ?, 0, FALSE, ?, ?, ?, ?, ?)
                         """)) {
             Set<Cell> cells = new TreeSet<>(colony.trees().keySet());
+            cells.addAll(colony.bushes().keySet());
             cells.addAll(colony.piles().keySet());
-            cells.addAll(colony.stockpiles());
+            cells.addAll(colony.stockpiles().keySet());
             for (Cell cell : cells) {
                 Tree tree = colony.trees().get(cell);
+                Bush bush = colony.bushes().get(cell);
+                ItemStack stack = colony.piles().get(cell);
                 row.setInt(1, index(cell, width));
                 row.setObject(2, tree == null ? null : tree.marked());
                 row.setObject(3, tree == null ? null : tree.progress());
-                row.setInt(4, colony.piles().getOrDefault(cell, 0));
-                row.setBoolean(5, colony.stockpiles().contains(cell));
+                row.setObject(4, bush == null ? null : bush.marked());
+                row.setObject(5, bush == null ? null : bush.units());
+                row.setString(6, stack == null ? null : stack.resource().name());
+                row.setObject(7, stack == null ? null : stack.units());
+                row.setString(8, name(colony.stockpiles().get(cell)));
                 row.addBatch();
             }
             row.executeBatch();
@@ -91,45 +119,80 @@ final class ColonyTables {
                 db.prepareStatement(
                         """
                         INSERT INTO colonists(world_id,id,person_name,position,role_name,cargo,action_name,
-                                              building_id,source_cell,destination_cell,units)
-                        VALUES (1,?,?,?,?,?,?,?,?,?,?)
+                                              building_id,source_cell,destination_cell,units,job_kind,
+                                              cargo_kind,hunger,health)
+                        VALUES (1,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                         """)) {
             for (Colonist person : colony.colonists()) {
-                Job job = person.job();
                 row.setLong(1, person.id());
                 row.setString(2, person.name());
                 row.setInt(3, index(person.position(), width));
                 row.setString(4, person.role().name());
                 row.setInt(5, person.cargo());
-                row.setString(6, job.action().name());
-                row.setLong(7, job.buildingId());
-                row.setObject(8, job.source() == null ? null : index(job.source(), width));
-                row.setObject(
-                        9, job.destination() == null ? null : index(job.destination(), width));
-                row.setInt(10, job.units());
+                writeJob(row, 6, person.job(), width);
+                row.setString(12, name(person.cargoType()));
+                row.setInt(13, person.hunger());
+                row.setInt(14, person.health());
+                row.addBatch();
+            }
+            row.executeBatch();
+        }
+        try (PreparedStatement row = db.prepareStatement("""
+                INSERT INTO paused_jobs(colonist_id,action_name,building_id,source_cell,destination_cell,
+                                        units,resource_kind) VALUES (?,?,?,?,?,?,?)
+                """)) {
+            for (Colonist person : colony.colonists()) {
+                if (person.pausedJob().equals(Job.IDLE)) continue;
+                row.setLong(1, person.id());
+                writeJob(row, 2, person.pausedJob(), width);
                 row.addBatch();
             }
             row.executeBatch();
         }
     }
 
-    static ColonySnapshot read(Connection db, int width, int height) throws SQLException {
+    private static void writeJob(PreparedStatement row, int start, Job job, int width) throws SQLException {
+        row.setString(start, job.action().name());
+        row.setLong(start + 1, job.buildingId());
+        row.setObject(start + 2, job.source() == null ? null : index(job.source(), width));
+        row.setObject(start + 3, job.destination() == null ? null : index(job.destination(), width));
+        row.setInt(start + 4, job.units());
+        row.setString(start + 5, name(job.resource()));
+    }
+
+    static ColonySnapshot read(Connection db, int width, int height, boolean legacy) throws SQLException {
         try (Statement sql = db.createStatement();
                 ResultSet rows = sql.executeQuery("SELECT world_id FROM colony")) {
             if (!rows.next()) return null;
         }
         Map<Cell, Tree> trees = new TreeMap<>();
-        Map<Cell, Integer> piles = new TreeMap<>();
-        Set<Cell> zones = new TreeSet<>();
+        Map<Cell, Bush> bushes = new TreeMap<>();
+        Map<Cell, ItemStack> piles = new TreeMap<>();
+        Map<Cell, Stockpile> zones = new TreeMap<>();
         try (Statement sql = db.createStatement();
                 ResultSet rows = sql.executeQuery("SELECT * FROM colony_tiles")) {
             while (rows.next()) {
                 Cell cell = cell(rows, "cell", width, height);
                 Boolean marked = rows.getObject("marked", Boolean.class);
                 if (marked != null) trees.put(cell, new Tree(marked, rows.getInt("chopping")));
-                int wood = rows.getInt("wood");
-                if (wood != 0) piles.put(cell, wood);
-                if (rows.getBoolean("stockpile")) zones.add(cell);
+                if (legacy) {
+                    int wood = rows.getInt("wood");
+                    if (wood != 0) piles.put(cell, new ItemStack(Resource.WOOD, wood));
+                    if (rows.getBoolean("stockpile")) zones.put(cell, Stockpile.WOOD);
+                    continue;
+                }
+                Boolean bushMarked = rows.getObject("bush_marked", Boolean.class);
+                Integer bushUnits = rows.getObject("bush_units", Integer.class);
+                if ((bushMarked == null) != (bushUnits == null))
+                    throw new SaveException("Datos de arbusto incompletos");
+                if (bushMarked != null) bushes.put(cell, new Bush(bushMarked, bushUnits));
+                Resource kind = resource(rows.getString("stack_kind"));
+                Integer stackUnits = rows.getObject("stack_units", Integer.class);
+                if ((kind == null) != (stackUnits == null))
+                    throw new SaveException("Datos de pila incompletos");
+                if (kind != null) piles.put(cell, new ItemStack(kind, stackUnits));
+                String filter = rows.getString("stock_filter");
+                if (filter != null) zones.put(cell, Stockpile.valueOf(filter));
             }
         }
         List<Building> buildings = new ArrayList<>();
@@ -148,28 +211,60 @@ final class ColonyTables {
                                 rows.getInt("condition_points")));
             }
         }
+        Map<Long, Job> paused = new TreeMap<>();
+        if (!legacy) {
+            try (Statement sql = db.createStatement();
+                    ResultSet rows = sql.executeQuery("SELECT * FROM paused_jobs")) {
+                while (rows.next()) {
+                    paused.put(rows.getLong("colonist_id"),
+                            readJob(rows, width, height, resource(rows.getString("resource_kind"))));
+                }
+            }
+        }
         List<Colonist> people = new ArrayList<>();
         try (Statement sql = db.createStatement();
                 ResultSet rows = sql.executeQuery("SELECT * FROM colonists ORDER BY id")) {
             while (rows.next()) {
-                Job job =
-                        new Job(
-                                Action.valueOf(rows.getString("action_name")),
-                                rows.getLong("building_id"),
-                                cell(rows, "source_cell", width, height),
-                                cell(rows, "destination_cell", width, height),
-                                rows.getInt("units"));
+                Job job = readJob(rows, width, height, legacy
+                        ? (rows.getInt("units") == 0 ? null : Resource.WOOD)
+                        : resource(rows.getString("job_kind")));
+                long id = rows.getLong("id");
+                int cargo = rows.getInt("cargo");
                 people.add(
                         new Colonist(
-                                rows.getLong("id"),
+                                id,
                                 rows.getString("person_name"),
                                 cell(rows, "position", width, height),
                                 Role.valueOf(rows.getString("role_name")),
-                                rows.getInt("cargo"),
-                                job));
+                                legacy ? (cargo == 0 ? null : Resource.WOOD) : resource(rows.getString("cargo_kind")),
+                                cargo,
+                                job,
+                                legacy ? 0 : requiredInt(rows, "hunger"),
+                                legacy ? ColonySnapshot.MAX_HEALTH : requiredInt(rows, "health"),
+                                paused.getOrDefault(id, Job.IDLE)));
             }
         }
-        return new ColonySnapshot(trees, piles, zones, buildings, people);
+        return new ColonySnapshot(trees, bushes, piles, zones, buildings, people);
+    }
+
+    private static Job readJob(ResultSet row, int width, int height, Resource resource) throws SQLException {
+        return new Job(Action.valueOf(row.getString("action_name")), row.getLong("building_id"),
+                cell(row, "source_cell", width, height), cell(row, "destination_cell", width, height),
+                row.getInt("units"), resource);
+    }
+
+    private static String name(Enum<?> value) {
+        return value == null ? null : value.name();
+    }
+
+    private static Resource resource(String name) {
+        return name == null ? null : Resource.valueOf(name);
+    }
+
+    private static int requiredInt(ResultSet rows, String column) throws SQLException {
+        int value = rows.getInt(column);
+        if (rows.wasNull()) throw new SaveException("Falta el dato " + column);
+        return value;
     }
 
     private static int index(Cell cell, int width) {

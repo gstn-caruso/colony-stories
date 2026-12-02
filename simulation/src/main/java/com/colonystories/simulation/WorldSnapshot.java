@@ -42,4 +42,11 @@ public record WorldSnapshot(
             }
         }
     }
+
+    /** Supplies for a colony saved before food and hunger existed. */
+    public WorldSnapshot withLegacyFoodSupplies() {
+        if (colony == null) return this;
+        return new WorldSnapshot(name, tick, nextEntityId, generationSeed, randomState,
+                nextCommandSequence, map, pendingCommands, Clearing.supplyLegacyColony(map, colony));
+    }
 }

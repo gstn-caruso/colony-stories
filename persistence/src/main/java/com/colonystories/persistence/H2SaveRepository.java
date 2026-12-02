@@ -20,7 +20,7 @@ import java.util.Objects;
 
 /** Adaptador JDBC sin servidor, ORM ni conexiones compartidas con el mundo activo. */
 public final class H2SaveRepository implements SaveRepository {
-    private static final int SCHEMA_VERSION = 2;
+    private static final int SCHEMA_VERSION = 3;
     private static final int CONTENT_VERSION = 1;
     private static final String FILE_SUFFIX = ".mv.db";
 
@@ -73,7 +73,8 @@ public final class H2SaveRepository implements SaveRepository {
                 if (!row.next()) {
                     throw new SaveException("El archivo no contiene una partida confirmada");
                 }
-                verifyVersions(row.getInt("schema_version"), row.getInt("content_version"));
+                int schema = row.getInt("schema_version");
+                verifyVersions(schema, row.getInt("content_version"));
                 WorldSnapshot snapshot = new WorldSnapshot(
                         row.getString("world_name"),
                         row.getLong("world_tick"),
@@ -83,9 +84,10 @@ public final class H2SaveRepository implements SaveRepository {
                         row.getLong("next_command_sequence"),
                         readMap(connection, row.getInt("map_width"), row.getInt("map_height")),
                         readCommands(connection),
-                        row.getInt("schema_version") == 1 ? null : ColonyTables.read(connection,
-                                row.getInt("map_width"), row.getInt("map_height")));
+                        schema == 1 ? null : ColonyTables.read(connection,
+                                row.getInt("map_width"), row.getInt("map_height"), schema == 2));
                 if (snapshot.colony() != null) snapshot.colony().validate(snapshot.map(), snapshot.nextEntityId());
+                if (schema == 2) snapshot = snapshot.withLegacyFoodSupplies();
                 connection.commit();
                 return snapshot;
             }
@@ -106,7 +108,7 @@ public final class H2SaveRepository implements SaveRepository {
                 try (Connection db = open(validatePath(file), true); Statement sql = db.createStatement();
                      ResultSet row = sql.executeQuery("""
                              SELECT world_name, saved_at FROM world_metadata JOIN colony ON singleton = world_id
-                             WHERE schema_version = 2 AND content_version = 1
+                             WHERE schema_version IN (2, 3) AND content_version = 1
                              """)) {
                     if (row.next()) result.add(new SavedColony(file, row.getString(1), row.getTimestamp(2).toInstant()));
                 } catch (SQLException | IllegalArgumentException ignored) {
@@ -155,7 +157,7 @@ public final class H2SaveRepository implements SaveRepository {
     }
 
     private static void verifyVersions(int schema, int content) {
-        if ((schema != 1 && schema != SCHEMA_VERSION) || content != CONTENT_VERSION) {
+        if (schema < 1 || schema > SCHEMA_VERSION || content != CONTENT_VERSION) {
             throw new SaveException("Versión incompatible de partida: esquema " + schema
                     + ", contenido " + content + "; esperados " + SCHEMA_VERSION + "/" + CONTENT_VERSION);
         }

@@ -47,7 +47,8 @@ final class ColonyGame extends ApplicationAdapter {
         CHOP("Marcar tala", CommandIcon.CHOP, Input.Keys.NUM_2),
         STOCK("Acopio", CommandIcon.STOCK, Input.Keys.NUM_3),
         BUILD("Construir", CommandIcon.BUILD, Input.Keys.NUM_4),
-        CLEAR("Quitar marcas", CommandIcon.CLEAR, Input.Keys.NUM_5);
+        CLEAR("Quitar marcas", CommandIcon.CLEAR, Input.Keys.NUM_5),
+        HARVEST("Recolectar", CommandIcon.HARVEST, Input.Keys.NUM_6);
 
         final String label;
         final CommandIcon icon;
@@ -60,7 +61,7 @@ final class ColonyGame extends ApplicationAdapter {
         }
 
         boolean selectsArea() {
-            return this == CHOP || this == STOCK || this == CLEAR;
+            return this == CHOP || this == HARVEST || this == STOCK || this == CLEAR;
         }
     }
 
@@ -83,10 +84,11 @@ final class ColonyGame extends ApplicationAdapter {
     private int speed = 1, rotation;
     private float accumulator;
     private Tool tool = Tool.INSPECT;
+    private Stockpile stockFilter = Stockpile.WOOD;
     private BuildingType blueprint = BuildingType.CABIN;
     private long personId, buildingId;
     private Cell selected, hover, dragStart;
-    private Label clock, wood, cargo, details, notice;
+    private Label clock, wood, food, cargo, details, notice;
     private TextButton play;
     private TextButton windowedOption, fullscreenOption;
     private Table menu, displayOptions, header, side, bar;
@@ -135,8 +137,10 @@ final class ColonyGame extends ApplicationAdapter {
         var colony =
                 new ColonySnapshot(
                         trees,
-                        Map.of(new Cell(40, 29), 7, new Cell(41, 29), 4),
-                        java.util.Set.of(),
+                        Map.of(),
+                        Map.of(new Cell(40, 29), new ItemStack(Resource.WOOD, 7),
+                                new Cell(41, 29), new ItemStack(Resource.WOOD, 4)),
+                        Map.of(),
                         List.of(cabin, depot),
                         people);
         return new WorldSnapshot(
@@ -387,6 +391,7 @@ final class ColonyGame extends ApplicationAdapter {
         speed = 1;
         accumulator = 0;
         tool = Tool.INSPECT;
+        stockFilter = Stockpile.WOOD;
         personId = buildingId = 0;
         selected = hover = null;
         rotation = 0;
@@ -394,7 +399,7 @@ final class ColonyGame extends ApplicationAdapter {
         map.reset();
         feedback =
                 fresh
-                        ? "Marcá árboles, colocá un plano y pulsá Reanudar. Los colonos se reparten las tareas."
+                        ? "Marcá árboles para construir y arbustos para comer. Pulsá Reanudar para empezar."
                         : "Partida recuperada en pausa.";
         refreshView();
         hud();
@@ -418,6 +423,8 @@ final class ColonyGame extends ApplicationAdapter {
         resources.pad(3, 12, 4, 11);
         resources.add(new Image(art.logs)).size(28, 22).padRight(10);
         wood = resource(resources, "Madera en pilas");
+        resources.add(new Image(art.berries)).size(23, 19).padRight(5);
+        food = resource(resources, "Raciones");
         cargo = resource(resources, "En tránsito");
         header.add(resources).left().expandX().height(48);
         clock = ui.label("", ui.small, SOFT);
@@ -459,7 +466,7 @@ final class ColonyGame extends ApplicationAdapter {
         bar.pad(12);
         for (Tool item : Tool.values()) {
             if (item != Tool.CLEAR)
-                bar.add(commandButton(item)).width(176).height(44).padRight(7);
+                bar.add(commandButton(item)).height(44).padRight(6);
         }
         bar.add().expandX();
         bar.add(
@@ -472,7 +479,7 @@ final class ColonyGame extends ApplicationAdapter {
                                     grid = !grid;
                                     hud();
                                 }))
-                .width(104)
+                .width(92)
                 .height(44);
         layoutScreen();
         updateHud();
@@ -496,6 +503,7 @@ final class ColonyGame extends ApplicationAdapter {
         String title;
         if (tool == Tool.BUILD) title = "Construir";
         else if (tool == Tool.CHOP) title = "Tala de árboles";
+        else if (tool == Tool.HARVEST) title = "Recolectar bayas";
         else if (tool == Tool.STOCK) title = "Acopio exterior";
         else if (tool == Tool.CLEAR) title = tool.label;
         else if (personId != 0) title = currentPerson().name();
@@ -506,7 +514,7 @@ final class ColonyGame extends ApplicationAdapter {
         if (personId != 0) {
             // Keep role controls stationary when the colonist starts a different activity.
             details.setAlignment(Align.topLeft);
-            side.add(details).height(92).row();
+            side.add(details).height(126).row();
         } else {
             side.add(details).row();
         }
@@ -529,6 +537,15 @@ final class ColonyGame extends ApplicationAdapter {
                     .height(36)
                     .padTop(7)
                     .row();
+        } else if (tool == Tool.STOCK) {
+            Table filters = new Table();
+            for (Stockpile filter : Stockpile.values()) {
+                filters.add(ui.button(filter.label, filter == stockFilter, () -> {
+                    stockFilter = filter;
+                    hud();
+                })).uniformX().growX().height(34).padRight(4);
+            }
+            side.add(filters).padTop(9).row();
         } else if (personId != 0) {
             side.add(ui.label("Oficio asignado", ui.small, SOFT)).padTop(13).padBottom(3).row();
             for (Role role : Role.values()) {
@@ -557,6 +574,8 @@ final class ColonyGame extends ApplicationAdapter {
                                                     "Plano cancelado. La madera entregada quedó en"
                                                         + " el terreno.";
                                             hud();
+                                        } else {
+                                            say("No hay espacio para devolver la madera.");
                                         }
                                     }))
                     .height(36)
@@ -568,9 +587,14 @@ final class ColonyGame extends ApplicationAdapter {
     private void updateHud() {
         clock.setText((paused ? "En pausa" : "En marcha") + "   ·   Tick " + view.tick());
         play.setText(paused ? "Reanudar" : "Pausar");
-        int ground = view.colony().piles().values().stream().mapToInt(Integer::intValue).sum();
+        var piles = view.colony().piles().values();
+        int ground = piles.stream().filter(pile -> pile.resource() == Resource.WOOD)
+                .mapToInt(ItemStack::units).sum();
+        int rations = piles.stream().filter(pile -> pile.resource() == Resource.FOOD)
+                .mapToInt(ItemStack::units).sum();
         int carried = view.colony().colonists().stream().mapToInt(Colonist::cargo).sum();
         wood.setText(ground);
+        food.setText(rations);
         cargo.setText(carried);
         details.setText(inspectorText());
         if (notice != null)
@@ -584,7 +608,7 @@ final class ColonyGame extends ApplicationAdapter {
         if (tool == Tool.BUILD)
             return (blueprint == BuildingType.CABIN
                             ? "Refugio con dos plazas."
-                            : "Las casillas interiores guardan madera.")
+                            : "Las casillas interiores guardan madera y comida.")
                     + "\nMadera necesaria: "
                     + blueprint.wood
                     + ".\nEl borde amarillo señala la entrada.";
@@ -592,21 +616,22 @@ final class ColonyGame extends ApplicationAdapter {
             return "Hacé clic en un árbol o arrastrá para marcar varios. Cada árbol talado deja "
                     + TREE_WOOD
                     + " de madera.";
+        if (tool == Tool.HARVEST)
+            return "Hacé clic en un arbusto o arrastrá para marcar varios. "
+                    + "Las bayas cosechadas quedan en una pila de comida.";
         if (tool == Tool.STOCK)
-            return "Arrastrá sobre terreno libre. Cada casilla admite "
-                    + STACK_LIMIT
-                    + " de madera.";
+            return "Elegí qué guardar y pintá las casillas. Cada una admite una pila de hasta "
+                    + STACK_LIMIT + " unidades.";
         if (tool == Tool.CLEAR)
-            return "Hacé clic o arrastrá para quitar marcas de tala y de acopio. "
-                    + "La madera que ya está en el suelo queda en su lugar.";
+            return "Hacé clic o arrastrá para quitar marcas de tala, recolección y acopio. "
+                    + "Las pilas quedan en su lugar.";
         if (personId != 0) {
             Colonist p = currentPerson();
             return world.colony().activity(p)
-                    + "\nCarga: "
-                    + p.cargo()
-                    + " / "
-                    + CARRY_LIMIT
-                    + " de madera";
+                    + "\nHambre: " + p.hunger() * 100 / MAX_HUNGER + " %"
+                    + "   Salud: " + p.health() + " %"
+                    + (p.cargo() == 0 ? "\nSin carga" : "\nCarga: " + p.cargo() + " / "
+                            + CARRY_LIMIT + " de " + p.cargoType().label);
         }
         if (buildingId != 0) {
             Building b = currentBuilding();
@@ -630,9 +655,10 @@ final class ColonyGame extends ApplicationAdapter {
             } else {
                 int stored =
                         inside.stream()
-                                .mapToInt(c -> view.colony().piles().getOrDefault(c, 0))
+                                .mapToInt(c -> view.colony().unitsAt(c, Resource.WOOD))
                                 .sum();
-                use = "Madera en depósito: " + stored + " / " + inside.size() * STACK_LIMIT;
+                int rations = inside.stream().mapToInt(c -> view.colony().unitsAt(c, Resource.FOOD)).sum();
+                use = "Madera: " + stored + "   Raciones: " + rations;
             }
             return use
                     + "\nEstado: "
@@ -659,6 +685,9 @@ final class ColonyGame extends ApplicationAdapter {
                         + tree.progress()
                         + " / "
                         + CHOP_TICKS;
+            var bush = colony.bushes().get(selected);
+            if (bush != null) return "Arbusto" + (bush.marked() ? " marcado" : "")
+                    + "\nRaciones por recolectar: " + bush.units();
             String terrain =
                     switch (view.map().terrainAt(selected.x(), selected.y())) {
                         case WATER -> "Agua";
@@ -667,14 +696,15 @@ final class ColonyGame extends ApplicationAdapter {
                         case SAND -> "Arena";
                         case STONE -> "Piedra";
                     };
+            Stockpile filter = colony.stockpiles().get(selected);
+            ItemStack pile = colony.piles().get(selected);
             return terrain
                     + "  ·  "
                     + selected.x()
                     + ", "
                     + selected.y()
-                    + (colony.stockpiles().contains(selected) ? "\nZona de acopio" : "")
-                    + "\nMadera: "
-                    + colony.piles().getOrDefault(selected, 0);
+                    + (filter == null ? "" : "\nAcopio: " + filter.label)
+                    + (pile == null ? "" : "\nPila: " + pile.units() + " de " + pile.resource().label);
         }
         return "Seleccioná un colono, un edificio o una casilla.\n\n"
                    + "Flechas o WASD para mover la cámara. Rueda del ratón para acercar.";
@@ -856,8 +886,8 @@ final class ColonyGame extends ApplicationAdapter {
                 changed();
                 feedback = "Plano colocado.";
             }
-            case CHOP, STOCK, CLEAR -> {
-                int trees = 0, stockpiles = 0;
+            case CHOP, HARVEST, STOCK, CLEAR -> {
+                int trees = 0, bushes = 0, stockpiles = 0;
                 for (int y = Math.max(0, Math.min(from.y(), to.y()));
                         y <= Math.max(from.y(), to.y()) && y < view.map().height();
                         y++) {
@@ -865,16 +895,21 @@ final class ColonyGame extends ApplicationAdapter {
                             x <= Math.max(from.x(), to.x()) && x < view.map().width();
                             x++) {
                         Cell cell = new Cell(x, y);
-                        if (tool != Tool.STOCK && colony.markTree(cell, tool == Tool.CHOP)) trees++;
-                        if (tool == Tool.STOCK && colony.addStockpile(cell)) stockpiles++;
+                        if ((tool == Tool.CHOP || tool == Tool.CLEAR)
+                                && colony.markTree(cell, tool == Tool.CHOP)) trees++;
+                        if ((tool == Tool.HARVEST || tool == Tool.CLEAR)
+                                && colony.markBush(cell, tool == Tool.HARVEST)) bushes++;
+                        if (tool == Tool.STOCK && colony.addStockpile(cell, stockFilter)) stockpiles++;
                         if (tool == Tool.CLEAR && colony.removeStockpile(cell)) stockpiles++;
                     }
                 }
-                if (trees > 0 || stockpiles > 0) changed();
+                if (trees > 0 || bushes > 0 || stockpiles > 0) changed();
                 feedback = switch (tool) {
                     case CHOP -> "Árboles marcados: " + trees;
-                    case STOCK -> "Casillas de acopio agregadas: " + stockpiles;
+                    case HARVEST -> "Arbustos marcados: " + bushes;
+                    case STOCK -> "Casillas de acopio actualizadas: " + stockpiles;
                     case CLEAR -> "Marcas de tala quitadas: " + trees
+                            + "\nMarcas de recolección quitadas: " + bushes
                             + "\nCasillas de acopio quitadas: " + stockpiles;
                     default -> throw new IllegalStateException("La herramienta no marca áreas.");
                 };

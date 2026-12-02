@@ -64,7 +64,7 @@ class PlayableColonyTest {
                 () ->
                         inside.stream()
                                         .mapToInt(
-                                                c -> resumed.snapshot().piles().getOrDefault(c, 0))
+                                                c -> resumed.snapshot().unitsAt(c, Resource.WOOD))
                                         .sum()
                                 == 16);
         assertEquals(Role.HAUL, resumed.snapshot().colonists().getFirst().role());
@@ -157,9 +157,63 @@ class PlayableColonyTest {
         assertEquals(TREE_WOOD, remainingWood(colony.snapshot()));
     }
 
+    @Test
+    void savingOnTheWayToEatPreservesTheRationAndThePausedWork() {
+        WorldState world = WorldState.newColony("Primera cosecha", 42);
+        Colony colony = world.colony();
+        Cell bush = new Cell(29, 27);
+        Cell foodStockpile = new Cell(38, 34);
+        assertTrue(colony.markBush(bush, true));
+        assertTrue(colony.addStockpile(foodStockpile, Stockpile.FOOD));
+        world.advanceTicks(HUNGER_CRITICAL - 2);
+        assertEquals(6, colony.snapshot().unitsAt(foodStockpile, Resource.FOOD));
+        assertTrue(colony.assign(1, Role.GATHER));
+        assertTrue(colony.assign(2, Role.GATHER));
+        Cell tree = new Cell(26, 34);
+        assertTrue(colony.markTree(tree, true));
+        world.advanceTicks(1);
+        Job felling = colony.snapshot().colonists().getFirst().job();
+        assertEquals(Action.CHOP, felling.action());
+        world.advanceTicks(1);
+        var eating = colony.snapshot().colonists().getFirst();
+        assertEquals(Action.EAT, eating.job().action());
+        assertEquals(felling, eating.pausedJob());
+        Path file = directory.resolve("hambre.mv.db");
+
+        saves.save(file, world.snapshot());
+        WorldState restored = WorldState.restore(saves.load(file));
+
+        assertEquals(world.snapshot(), restored.snapshot());
+        restored.advanceTicks(100);
+        world.advanceTicks(100);
+        assertEquals(world.snapshot(), restored.snapshot());
+        assertFalse(restored.snapshot().colony().trees().containsKey(tree));
+        assertEquals(4, restored.snapshot().colony().unitsAt(foodStockpile, Resource.FOOD));
+    }
+
+    @Test
+    void savingDuringFoodTransportPreservesTheCargoTypeAndDestination() {
+        WorldState world = WorldState.newColony("Raciones en tránsito", 42);
+        Cell foodStockpile = new Cell(38, 34);
+        assertTrue(world.colony().addStockpile(foodStockpile, Stockpile.FOOD));
+        until(world, () -> world.colony().snapshot().colonists().stream()
+                .anyMatch(person -> person.cargoType() == Resource.FOOD));
+        Path file = directory.resolve("raciones.mv.db");
+
+        saves.save(file, world.snapshot());
+        WorldState restored = WorldState.restore(saves.load(file));
+
+        assertEquals(world.snapshot(), restored.snapshot());
+        restored.advanceTicks(30);
+        assertEquals(2, restored.snapshot().colony().unitsAt(foodStockpile, Resource.FOOD));
+        assertEquals(0, remainingWood(restored.snapshot().colony()));
+    }
+
     private static int remainingWood(ColonySnapshot state) {
-        return state.piles().values().stream().mapToInt(Integer::intValue).sum()
-                + state.colonists().stream().mapToInt(Colonist::cargo).sum()
+        return state.piles().values().stream()
+                .filter(pile -> pile.resource() == Resource.WOOD).mapToInt(ItemStack::units).sum()
+                + state.colonists().stream().filter(p -> p.cargoType() == Resource.WOOD)
+                        .mapToInt(Colonist::cargo).sum()
                 + state.buildings().stream().mapToInt(Building::delivered).sum();
     }
 

@@ -6,6 +6,7 @@ import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.utils.Disposable;
 import com.colonystories.simulation.Terrain;
+import com.colonystories.simulation.ColonySnapshot.Resource;
 
 import java.util.EnumMap;
 import java.util.Random;
@@ -16,7 +17,7 @@ import java.util.Random;
  */
 final class PixelArt implements Disposable {
     enum CommandIcon {
-        INSPECT, CHOP, STOCK, BUILD, CLEAR, GRID
+        INSPECT, CHOP, STOCK, BUILD, CLEAR, HARVEST, GRID
     }
 
     private final Pixmap atlas = new Pixmap(512, 256, Pixmap.Format.RGBA8888);
@@ -26,7 +27,7 @@ final class PixelArt implements Disposable {
     final TextureRegion[] forest = new TextureRegion[4];
     final TextureRegion[] settlers = new TextureRegion[2];
     final EnumMap<CommandIcon, TextureRegion> commands = new EnumMap<>(CommandIcon.class);
-    final TextureRegion logs, wall, floor, door, berth, emblem, pixel;
+    final TextureRegion logs, berries, bush, wall, floor, door, berth, emblem, pixel;
 
     PixelArt() {
         for (Terrain terrain : Terrain.values()) {
@@ -40,6 +41,8 @@ final class PixelArt implements Disposable {
         settlers[0] = settler(false);
         settlers[1] = settler(true);
         logs = wood();
+        berries = berries();
+        bush = bush();
         wall = timber();
         floor = boards();
         door = entrance();
@@ -52,6 +55,10 @@ final class PixelArt implements Disposable {
         texture.draw(atlas, 0, 0);
         texture.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
         atlas.dispose();
+    }
+
+    TextureRegion pile(Resource resource) {
+        return resource == Resource.FOOD ? berries : logs;
     }
 
     private static final class Canvas {
@@ -124,6 +131,12 @@ final class PixelArt implements Disposable {
                 c.line(3, 13, 13, 3, 19, 9, 10, 18, 8, 18, 3, 13);
                 c.line(8, 8, 14, 14);
                 c.line(10, 18, 20, 18);
+            }
+            case HARVEST -> {
+                c.line(11, 10, 12, 4, 16, 3);
+                c.map.drawCircle(8, 12, 4);
+                c.map.drawCircle(15, 13, 3);
+                c.map.drawCircle(11, 17, 3);
             }
             case GRID -> {
                 c.map.drawRectangle(3, 3, 16, 16);
@@ -256,6 +269,31 @@ final class PixelArt implements Disposable {
             c.box(x + 8, y + 1, 3, 4, "dbad6b");
             c.box(x + 9, y + 2, 1, 2, "a67845");
         }
+        return finish(c);
+    }
+
+    private TextureRegion berries() {
+        Canvas c = new Canvas(20, 15);
+        c.oval(1, 9, 18, 6, "41514165");
+        c.oval(2, 5, 8, 7, "692c46");
+        c.oval(10, 5, 8, 7, "802f47");
+        c.oval(6, 1, 9, 8, "a84359");
+        c.box(8, 3, 3, 2, "ed9277");
+        c.box(13, 8, 2, 1, "dc7466");
+        c.box(4, 8, 2, 1, "bc5a63");
+        return finish(c);
+    }
+
+    private TextureRegion bush() {
+        Canvas c = new Canvas(25, 18);
+        c.oval(0, 12, 25, 6, "41514165");
+        c.oval(1, 5, 17, 12, "345039");
+        c.oval(9, 4, 15, 13, "3f6143");
+        c.oval(5, 1, 15, 13, "587b49");
+        c.box(5, 8, 4, 3, "be4e65");
+        c.box(12, 4, 4, 3, "d96571");
+        c.box(17, 10, 4, 3, "cf5965");
+        c.box(11, 12, 3, 2, "d96a71");
         return finish(c);
     }
 
