@@ -93,6 +93,7 @@ final class MapPainter {
         Cell min = cell(-tile, bottom - 2 * tile), max = cell(right + tile, top + tile);
         ColonySnapshot colony = world.colony();
         MapSnapshot map = world.map();
+        WorldCalendar.Reading calendar = world.calendar();
         int x0 = Math.max(0, min.x()), y0 = Math.max(0, min.y());
         int x1 = Math.min(map.width() - 1, max.x()), y1 = Math.min(map.height() - 1, max.y());
         for (int row = y0; row <= y1; row++) {
@@ -146,6 +147,8 @@ final class MapPainter {
                     sprite(b, art.bush, x(c) + tile * .03f, y(c), tile * .94f, tile * .7f);
                     if (bush.marked()) outline(b, c, "ffcf72", 2);
                 }
+                FoodPlot plot = colony.foodPlots().get(c);
+                if (plot != null) drawFoodPlot(b, c, plot, calendar.day().season());
                 ItemStack pile = colony.piles().get(c);
                 if (pile != null) {
                     sprite(b, art.pile(pile.resource()), x(c) + tile * .05f, y(c), tile * .9f, tile * .72f);
@@ -181,8 +184,34 @@ final class MapPainter {
                 }
             }
         }
+        if (!scenery) {
+            float dark = (float) ((1 - calendar.daylight()) * .48);
+            if (calendar.day().rainMm() > 0) dark += .10f;
+            if (dark > 0) {
+                b.setColor(.10f, .15f, .29f, dark);
+                b.draw(art.pixel, 0, bottom, right, top - bottom);
+            }
+        }
         if (selectedCell != null) outline(b, selectedCell, "ffdf93", 2);
         b.setColor(Color.WHITE);
+    }
+
+    private void drawFoodPlot(Batch b, Cell c, FoodPlot plot, WorldCalendar.Season season) {
+        float x = x(c), y = y(c);
+        switch (plot.kind()) {
+            case VEGETABLE -> sprite(b, art.lettuces[plot.units() > 0 ? 1 : 0], x, y, tile, tile);
+            case ORCHARD -> {
+                TextureRegion tree = plot.units() > 0 ? art.fruitingTree : switch (season) {
+                    case WINTER -> art.bareTree;
+                    case SPRING -> art.floweringTree;
+                    default -> art.appleTree;
+                };
+                sprite(b, tree, x, y, tile, tile * 1.35f);
+            }
+            case COOP -> {
+                if (plot.units() > 0) sprite(b, art.eggs, x + tile * .07f, y + tile * .12f, tile * .52f, tile * .43f);
+            }
+        }
     }
 
     private void drawBuilding(Batch b, Building site) {
@@ -221,6 +250,9 @@ final class MapPainter {
                         y(c) + tile * .1f,
                         tile * .7f,
                         tile * .85f);
+        } else if (site.type() == BuildingType.COOP) {
+            for (Cell c : layout.inside())
+                sprite(b, art.hen, x(c) + tile * .38f, y(c) + tile * .42f, tile * .55f, tile * .48f);
         }
         if (site.needsRepair()) outline(b, door, "f9a263", 3);
     }

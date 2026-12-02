@@ -45,6 +45,7 @@ comienza después de completar y validar el MVP en M6.
 - Un mapa local 2D cenital, finito, en grilla cuadrada y con un solo nivel;
   tamaño inicial propuesto de 128 × 128 casillas y aproximadamente 10–20 ciudadanos.
 - Terreno, agua, pisos, árboles, rocas, plantas comestibles y pilas de objetos.
+- Calendario austral con ciclo día y noche, clima diario, huertas, frutales y gallineros.
 - Paredes, puertas, camas, planos de construcción y habitaciones identificables.
 - Almacenes como zonas de acopio con filtros y prioridad.
 - Órdenes explícitas y roles iniciales de transportista, constructor y recolector.
@@ -58,7 +59,7 @@ comienza después de completar y validar el MVP en M6.
 Quedan para futuras iteraciones el combate complejo, el mundo regional,
 multijugador, sociedades de miles de habitantes, modding ejecutable y gráficos 3D.
 También quedan para ampliaciones posteriores los techos, niveles verticales,
-fluidos, clima, temperatura y crecimiento de vegetación.
+fluidos y crecimiento de la vegetación silvestre.
 También quedan fuera del MVP personalidad, recuerdos sociales, relaciones,
 selección por utilidad, director narrativo, incidentes con fines de trama,
 crónicas y generación de historias, incluso mediante plantillas. El registro
@@ -267,6 +268,9 @@ un transporte o una construcción. Forzar un fallo antes del commit conserva el
 distintos y no accede a las estructuras mutables del mundo desde el escritor.
 
 ## M5 — Animales por instinto
+
+El circuito de comida usa gallineros con una pareja de ponedoras y forrajeo local.
+Los siguientes puntos corresponden a los animales con navegación y estado individual.
 
 - [ ] Definir una especie con alimento, umbrales de necesidades y radio de percepción.
 - [ ] Incorporar un controlador animal separado del controlador de ciudadanos.

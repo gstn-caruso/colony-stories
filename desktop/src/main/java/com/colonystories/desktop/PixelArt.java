@@ -17,7 +17,7 @@ import java.util.Random;
  */
 final class PixelArt implements Disposable {
     enum CommandIcon {
-        INSPECT, CHOP, STOCK, BUILD, CLEAR, HARVEST, GRID
+        INSPECT, CHOP, STOCK, BUILD, CLEAR, HARVEST, PLANT, GRID
     }
 
     private final Pixmap atlas = new Pixmap(512, 256, Pixmap.Format.RGBA8888);
@@ -26,8 +26,10 @@ final class PixelArt implements Disposable {
     final TextureRegion[][] ground = new TextureRegion[Terrain.values().length][8];
     final TextureRegion[] forest = new TextureRegion[4];
     final TextureRegion[] settlers = new TextureRegion[2];
+    final TextureRegion[] lettuces = new TextureRegion[2];
     final EnumMap<CommandIcon, TextureRegion> commands = new EnumMap<>(CommandIcon.class);
     final TextureRegion logs, berries, bush, wall, floor, door, berth, emblem, pixel;
+    final TextureRegion appleTree, floweringTree, fruitingTree, bareTree, hen, eggs;
 
     PixelArt() {
         for (Terrain terrain : Terrain.values()) {
@@ -47,6 +49,14 @@ final class PixelArt implements Disposable {
         floor = boards();
         door = entrance();
         berth = bed();
+        lettuces[0] = lettuce(false);
+        lettuces[1] = lettuce(true);
+        appleTree = appleTree(false, false, false);
+        floweringTree = appleTree(true, false, false);
+        fruitingTree = appleTree(false, true, false);
+        bareTree = appleTree(false, false, true);
+        hen = hen();
+        eggs = eggs();
         emblem = forest[0];
         for (CommandIcon icon : CommandIcon.values()) commands.put(icon, commandIcon(icon));
         Canvas canvas = new Canvas(1, 1);
@@ -138,12 +148,78 @@ final class PixelArt implements Disposable {
                 c.map.drawCircle(15, 13, 3);
                 c.map.drawCircle(11, 17, 3);
             }
+            case PLANT -> {
+                c.line(3, 18, 19, 18);
+                c.line(11, 18, 11, 8, 15, 4, 19, 4, 18, 8, 14, 11, 11, 11);
+                c.line(11, 14, 7, 13, 4, 10, 3, 6, 7, 7, 10, 10, 11, 13);
+            }
             case GRID -> {
                 c.map.drawRectangle(3, 3, 16, 16);
                 c.line(10, 3, 10, 18);
                 c.line(3, 10, 18, 10);
             }
         }
+        return finish(c);
+    }
+
+    private TextureRegion lettuce(boolean ripe) {
+        Canvas c = new Canvas(24, 24);
+        c.box(1, 3, 22, 18, "836449");
+        for (int row = 5; row < 20; row += 6) {
+            c.box(2, row + 3, 20, 2, "5b422f");
+            for (int leaf = 5; leaf < 21; leaf += 7) {
+                c.oval(leaf - (ripe ? 2 : 1), row - 1, ripe ? 6 : 4, ripe ? 5 : 3, "426646");
+                c.oval(leaf, row - 1, ripe ? 4 : 2, 3, "b2c570");
+            }
+        }
+        return finish(c);
+    }
+
+    private TextureRegion appleTree(boolean flowering, boolean fruiting, boolean bare) {
+        Canvas c = new Canvas(24, 32);
+        c.oval(4, 26, 17, 5, "2e4339a0");
+        c.box(10, 12, 4, 17, "76503d");
+        c.box(12, 14, 2, 15, "aa7950");
+        c.map.setColor(Color.valueOf("76503d"));
+        c.line(11, 24, 5, 13, 5, 7);
+        c.line(12, 19, 17, 11, 19, 5);
+        c.line(12, 14, 10, 5, 12, 1);
+        if (!bare) {
+            c.oval(1, 5, 16, 17, "47643d");
+            c.oval(9, 6, 14, 15, "4c6a44");
+            c.oval(4, 2, 17, 13, "718a50");
+            c.oval(7, 3, 10, 8, "8f9d5b");
+        }
+        if (flowering || fruiting) {
+            String color = flowering ? "f8d4cc" : "d57457";
+            c.oval(4, 11, 3, 3, color);
+            c.oval(10, 5, 3, 3, color);
+            c.oval(11, 14, 3, 3, color);
+            c.oval(17, 10, 3, 3, color);
+        }
+        return finish(c);
+    }
+
+    private TextureRegion hen() {
+        Canvas c = new Canvas(16, 14);
+        c.oval(1, 10, 13, 3, "2e433990");
+        c.box(6, 9, 1, 4, "d88b51");
+        c.box(9, 9, 1, 4, "d88b51");
+        c.oval(2, 4, 11, 7, "cfb48f");
+        c.oval(8, 2, 6, 6, "f5dfb7");
+        c.oval(4, 5, 6, 4, "e9cc9b");
+        c.box(9, 1, 3, 2, "b95344");
+        c.box(12, 4, 1, 1, "302e29");
+        c.box(14, 5, 2, 1, "eeb65e");
+        return finish(c);
+    }
+
+    private TextureRegion eggs() {
+        Canvas c = new Canvas(16, 13);
+        c.oval(1, 4, 14, 8, "af8858");
+        c.oval(4, 3, 4, 6, "fbdfb1");
+        c.oval(8, 2, 4, 6, "f7e7c9");
+        c.oval(9, 6, 4, 5, "edc6a0");
         return finish(c);
     }
 

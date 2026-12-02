@@ -6,8 +6,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.colonystories.simulation.Cell;
+import com.colonystories.simulation.ColonySnapshot.Action;
 import com.colonystories.simulation.ColonySnapshot.Resource;
 import com.colonystories.simulation.ColonySnapshot.Stockpile;
+import com.colonystories.simulation.FoodPlot;
 import com.colonystories.simulation.MapSnapshot;
 import com.colonystories.simulation.ScheduledCommand;
 import com.colonystories.simulation.Terrain;
@@ -143,7 +145,7 @@ class H2SaveRepositoryTest {
         WorldSnapshot old = soilFixture();
         repository.save(file, old);
         try (Connection db = rawConnection(file); Statement sql = db.createStatement()) {
-            sql.execute("DROP TABLE paused_jobs, colony_tiles, colonists, buildings");
+            sql.execute("DROP TABLE paused_jobs, food_plots, colony_tiles, colonists, buildings");
             sql.execute("DROP TABLE colony");
             sql.executeUpdate("UPDATE world_metadata SET schema_version = 1");
         }
@@ -163,7 +165,7 @@ class H2SaveRepositoryTest {
         Cell stockpile = new Cell(32, 32);
         int stockpileIndex = stockpile.y() * before.map().width() + stockpile.x();
         try (Connection db = rawConnection(file); Statement sql = db.createStatement()) {
-            sql.execute("DROP TABLE paused_jobs");
+            sql.execute("DROP TABLE paused_jobs, food_plots");
             sql.execute("ALTER TABLE colony_tiles DROP COLUMN bush_marked, bush_units, stack_kind, stack_units, stock_filter");
             sql.execute("ALTER TABLE colonists DROP COLUMN cargo_kind, job_kind, hunger, health");
             sql.executeUpdate("UPDATE colony_tiles SET wood = 7, stockpile = TRUE WHERE cell = " + stockpileIndex);
@@ -185,8 +187,48 @@ class H2SaveRepositoryTest {
         try (Connection db = rawConnection(file); Statement sql = db.createStatement();
                 ResultSet rows = sql.executeQuery("SELECT schema_version FROM world_metadata")) {
             assertTrue(rows.next());
-            assertEquals(3, rows.getInt(1));
+            assertEquals(4, rows.getInt(1));
         }
+    }
+
+    @Test
+    void readsVersionThreeWithoutFarmTablesAndContinuesAFarmAfterSaving() throws Exception {
+        Path file = directory.resolve("quinta.mv.db");
+        WorldSnapshot old = WorldState.newColony("Quinta", 42).snapshot();
+        repository.save(file, old);
+        try (Connection db = rawConnection(file); Statement sql = db.createStatement()) {
+            sql.execute("DROP TABLE food_plots");
+            sql.executeUpdate("UPDATE world_metadata SET schema_version = 3");
+        }
+        assertEquals(file, new H2SaveRepository().colonies(directory).getFirst().file());
+        assertEquals(old, repository.load(file));
+
+        WorldState original = WorldState.restore(repository.load(file));
+        Cell lettuce = new Cell(30, 30);
+        Cell orchard = new Cell(30, 31);
+        Cell stock = new Cell(34, 31);
+        assertTrue(original.colony().plant(lettuce, FoodPlot.Kind.VEGETABLE));
+        assertTrue(original.colony().plant(orchard, FoodPlot.Kind.ORCHARD));
+        assertTrue(original.colony().addStockpile(stock, Stockpile.FOOD));
+        WorldSnapshot harvesting = original.snapshot();
+        for (int i = 0; i < 2500 && !harvesting.colony().colonists().stream()
+                .anyMatch(person -> person.job().action() == Action.HARVEST); i++) {
+            original.advanceTicks(1);
+            harvesting = original.snapshot();
+        }
+        assertTrue(harvesting.colony().colonists().stream()
+                .anyMatch(person -> person.job().action() == Action.HARVEST && lettuce.equals(person.job().destination())));
+        assertTrue(harvesting.colony().foodPlots().get(lettuce).units() > 0);
+        repository.save(file, harvesting);
+        WorldSnapshot restored = repository.load(file);
+        assertEquals(harvesting, restored);
+        assertEquals(harvesting.calendar(), restored.calendar());
+
+        WorldState resumed = WorldState.restore(restored);
+        original.advanceTicks(450);
+        resumed.advanceTicks(450);
+        assertEquals(original.snapshot(), resumed.snapshot());
+        assertTrue(resumed.snapshot().colony().unitsAt(stock, Resource.FOOD) > 0);
     }
 
     @Test

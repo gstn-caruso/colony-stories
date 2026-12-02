@@ -20,7 +20,7 @@ import java.util.Objects;
 
 /** Adaptador JDBC sin servidor, ORM ni conexiones compartidas con el mundo activo. */
 public final class H2SaveRepository implements SaveRepository {
-    private static final int SCHEMA_VERSION = 3;
+    private static final int SCHEMA_VERSION = 4;
     private static final int CONTENT_VERSION = 1;
     private static final String FILE_SUFFIX = ".mv.db";
 
@@ -85,7 +85,7 @@ public final class H2SaveRepository implements SaveRepository {
                         readMap(connection, row.getInt("map_width"), row.getInt("map_height")),
                         readCommands(connection),
                         schema == 1 ? null : ColonyTables.read(connection,
-                                row.getInt("map_width"), row.getInt("map_height"), schema == 2));
+                                row.getInt("map_width"), row.getInt("map_height"), schema));
                 if (snapshot.colony() != null) snapshot.colony().validate(snapshot.map(), snapshot.nextEntityId());
                 if (schema == 2) snapshot = snapshot.withLegacyFoodSupplies();
                 connection.commit();
@@ -105,12 +105,16 @@ public final class H2SaveRepository implements SaveRepository {
         try (var files = Files.newDirectoryStream(directory, "*" + FILE_SUFFIX)) {
             for (Path file : files) {
                 if (!Files.isRegularFile(file)) continue;
-                try (Connection db = open(validatePath(file), true); Statement sql = db.createStatement();
-                     ResultSet row = sql.executeQuery("""
+                try (Connection db = open(validatePath(file), true);
+                     PreparedStatement sql = db.prepareStatement("""
                              SELECT world_name, saved_at FROM world_metadata JOIN colony ON singleton = world_id
-                             WHERE schema_version IN (2, 3) AND content_version = 1
+                             WHERE schema_version BETWEEN 2 AND ? AND content_version = ?
                              """)) {
-                    if (row.next()) result.add(new SavedColony(file, row.getString(1), row.getTimestamp(2).toInstant()));
+                    sql.setInt(1, SCHEMA_VERSION);
+                    sql.setInt(2, CONTENT_VERSION);
+                    try (ResultSet row = sql.executeQuery()) {
+                        if (row.next()) result.add(new SavedColony(file, row.getString(1), row.getTimestamp(2).toInstant()));
+                    }
                 } catch (SQLException | IllegalArgumentException ignored) {
                     // An old technical scenario or an unreadable file must not hide the other colonies.
                 }

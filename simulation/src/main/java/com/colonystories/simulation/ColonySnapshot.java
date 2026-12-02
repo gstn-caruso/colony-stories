@@ -16,10 +16,16 @@ public record ColonySnapshot(
         Map<Cell, ItemStack> piles,
         Map<Cell, Stockpile> stockpiles,
         List<Building> buildings,
-        List<Colonist> colonists) {
+        List<Colonist> colonists,
+        Map<Cell, FoodPlot> foodPlots) {
     public static final int TREE_WOOD = 6, CHOP_TICKS = 12, CARRY_LIMIT = 4, STACK_LIMIT = 16;
     public static final int FULL_CONDITION = 10_000, REPAIR_WOOD = 2, REPAIR_WORK = 16;
     public static final int HUNGER_CRITICAL = 360, MAX_HUNGER = 600, MAX_HEALTH = 100;
+
+    public ColonySnapshot(Map<Cell, Tree> trees, Map<Cell, Bush> bushes, Map<Cell, ItemStack> piles,
+            Map<Cell, Stockpile> stockpiles, List<Building> buildings, List<Colonist> colonists) {
+        this(trees, bushes, piles, stockpiles, buildings, colonists, Map.of());
+    }
 
     public ColonySnapshot {
         trees = Collections.unmodifiableMap(new TreeMap<>(trees));
@@ -28,6 +34,7 @@ public record ColonySnapshot(
         stockpiles = Collections.unmodifiableMap(new TreeMap<>(stockpiles));
         buildings = List.copyOf(buildings);
         colonists = List.copyOf(colonists);
+        foodPlots = Collections.unmodifiableMap(new TreeMap<>(foodPlots));
     }
 
     public int unitsAt(Cell cell, Resource resource) {
@@ -41,6 +48,7 @@ public record ColonySnapshot(
         Set<Long> ids = new HashSet<>();
         Set<Cell> occupied = new HashSet<>();
         Map<Long, Building> sites = new HashMap<>();
+        Set<Cell> coops = new HashSet<>();
         for (Cell cell : trees.keySet()) checkCell(map, cell);
         for (Cell cell : bushes.keySet()) {
             checkCell(map, cell);
@@ -51,12 +59,23 @@ public record ColonySnapshot(
         for (Building site : buildings) {
             checkId(ids, site.id(), nextId);
             sites.put(site.id(), site);
+            if (site.complete() && site.type() == BuildingType.COOP) coops.add(site.layout().inside().getFirst());
             for (Cell cell : site.layout().footprint()) {
                 checkCell(map, cell);
                 if (!occupied.add(cell))
                     throw new IllegalArgumentException("Edificios superpuestos");
             }
         }
+        for (var entry : foodPlots.entrySet()) {
+            Cell cell = entry.getKey();
+            checkCell(map, cell);
+            FoodPlot plot = Objects.requireNonNull(entry.getValue());
+            if (trees.containsKey(cell) || bushes.containsKey(cell) || stockpiles.containsKey(cell)
+                    || (plot.kind() == FoodPlot.Kind.COOP ? !coops.remove(cell) : occupied.contains(cell))) {
+                throw new IllegalArgumentException("Parcela superpuesta o gallinero inválido");
+            }
+        }
+        if (!coops.isEmpty()) throw new IllegalArgumentException("Faltan los nidos del gallinero");
 
         Map<Cell, Integer> pickups = new HashMap<>();
         Map<Long, Integer> deliveries = new HashMap<>();
@@ -88,7 +107,9 @@ public record ColonySnapshot(
                 }
                 case HARVEST -> {
                     Bush bush = bushes.get(job.destination());
-                    if (bush == null || !bush.marked() || !harvesting.add(job.destination())) {
+                    FoodPlot plot = foodPlots.get(job.destination());
+                    boolean ready = (bush != null && bush.marked()) || (plot != null && plot.units() > 0);
+                    if (!ready || !harvesting.add(job.destination())) {
                         throw new IllegalArgumentException("Reserva de recolección inválida");
                     }
                 }

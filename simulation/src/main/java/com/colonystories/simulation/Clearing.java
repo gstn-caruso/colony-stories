@@ -104,6 +104,6 @@ final class Clearing {
         clear.stream().limit(STARTING_BUSHES.size())
                 .forEach(cell -> bushes.put(cell, new Bush(false, BUSH_RATIONS)));
         return new ColonySnapshot(colony.trees(), bushes, piles, colony.stockpiles(),
-                colony.buildings(), colony.colonists());
+                colony.buildings(), colony.colonists(), colony.foodPlots());
     }
 }

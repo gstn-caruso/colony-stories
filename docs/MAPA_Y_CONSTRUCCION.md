@@ -2,7 +2,8 @@
 
 Este documento conserva el diseño general de la primera iteración. La entrega
 jugable implementa el claro de 64 × 64, la tala, las pilas físicas, el acopio,
-la cabaña y el depósito. El [README](../README.md) describe sus reglas y controles.
+la cabaña, el depósito, las huertas, los manzanos y el gallinero. El [README](../README.md)
+describe sus reglas y controles.
 La referencia es un mapa de colonia visto desde arriba, organizado en casillas,
 con representación y contenido propios.
 
@@ -18,8 +19,8 @@ con representación y contenido propios.
 - El tamaño de los sprites en píxeles y la interpolación visual no cambian las
   coordenadas, distancias ni reglas del mundo.
 
-No se incorporan en el MVP otros mapas, niveles verticales, terreno deformable,
-simulación de fluidos, clima, temperatura ni generación de historias.
+Otros mapas, niveles verticales, terreno deformable, simulación de fluidos y
+generación de historias quedan para etapas posteriores.
 
 ## Capas de una casilla
 

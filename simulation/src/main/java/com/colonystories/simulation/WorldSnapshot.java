@@ -43,6 +43,10 @@ public record WorldSnapshot(
         }
     }
 
+    public WorldCalendar.Reading calendar() {
+        return WorldCalendar.at(tick, generationSeed);
+    }
+
     /** Supplies for a colony saved before food and hunger existed. */
     public WorldSnapshot withLegacyFoodSupplies() {
         if (colony == null) return this;

@@ -25,6 +25,7 @@ public final class Colony {
     private final TreeMap<Cell, Bush> bushes;
     private final TreeMap<Cell, ItemStack> piles;
     private final TreeMap<Cell, Stockpile> stockpiles;
+    private final TreeMap<Cell, FoodPlot> foodPlots;
     private final TreeMap<Long, Building> buildings = new TreeMap<>();
     private final TreeMap<Long, Colonist> people = new TreeMap<>();
     private final Map<Long, Layout> layouts = new HashMap<>();
@@ -40,6 +41,7 @@ public final class Colony {
         bushes = new TreeMap<>(state.bushes());
         piles = new TreeMap<>(state.piles());
         stockpiles = new TreeMap<>(state.stockpiles());
+        foodPlots = new TreeMap<>(state.foodPlots());
         for (Building site : state.buildings()) {
             buildings.put(site.id(), site);
             Layout layout = site.layout();
@@ -56,7 +58,8 @@ public final class Colony {
                 piles,
                 stockpiles,
                 List.copyOf(buildings.values()),
-                List.copyOf(people.values()));
+                List.copyOf(people.values()),
+                foodPlots);
     }
 
     public boolean assign(long id, Role role) {
@@ -82,13 +85,37 @@ public final class Colony {
         return true;
     }
 
+    public boolean plant(Cell cell, FoodPlot.Kind kind) {
+        java.util.Objects.requireNonNull(kind);
+        if (kind == FoodPlot.Kind.COOP || !fertile(cell) || !walkable(cell)
+                || bushes.containsKey(cell) || foodPlots.containsKey(cell) || buildingAt(cell) != null
+                || stockpiles.containsKey(cell) || piles.containsKey(cell)) return false;
+        foodPlots.put(cell, FoodPlot.start(kind));
+        cancelJobs(job -> isStorageTransferTo(job, cell));
+        return true;
+    }
+
+    public boolean removePlanting(Cell cell) {
+        FoodPlot plot = foodPlots.get(cell);
+        if (plot == null || plot.kind() == FoodPlot.Kind.COOP) return false;
+        foodPlots.remove(cell);
+        cancelJobs(job -> job.action() == Action.HARVEST && cell.equals(job.destination()));
+        return true;
+    }
+
+    private boolean fertile(Cell cell) {
+        if (!map.contains(cell.x(), cell.y())) return false;
+        Terrain terrain = map.terrainAt(cell.x(), cell.y());
+        return terrain == Terrain.SOIL || terrain == Terrain.GRASS;
+    }
+
     public boolean addStockpile(Cell cell) {
         return addStockpile(cell, Stockpile.WOOD);
     }
 
     public boolean addStockpile(Cell cell, Stockpile filter) {
         java.util.Objects.requireNonNull(filter);
-        if (!walkable(cell) || bushes.containsKey(cell) || buildingAt(cell) != null
+        if (!walkable(cell) || bushes.containsKey(cell) || foodPlots.containsKey(cell) || buildingAt(cell) != null
                 || stockpiles.get(cell) == filter) return false;
         stockpiles.put(cell, filter);
         cancelJobs(job -> isStorageTransferTo(job, cell) && !filter.accepts(job.resource()));
@@ -134,6 +161,7 @@ public final class Colony {
                 return new Placement(cell, "Hay agua");
             if (trees.containsKey(cell)) return new Placement(cell, "Primero talá el árbol");
             if (bushes.containsKey(cell)) return new Placement(cell, "Primero recolectá el arbusto");
+            if (foodPlots.containsKey(cell)) return new Placement(cell, "Hay un cultivo");
             if (buildingAt(cell) != null) return new Placement(cell, "Hay otra obra o edificio");
             if (stockpiles.containsKey(cell) || piles.containsKey(cell))
                 return new Placement(cell, "Hay un acopio o una pila de recursos");
@@ -204,7 +232,7 @@ public final class Colony {
                 Cell cell = new Cell(x, y);
                 int distance = access.distance(cell);
                 if (distance >= 0 && distance < nearest && buildingAt(cell) == null
-                        && !bushes.containsKey(cell) && !stockpiles.containsKey(cell)
+                        && !bushes.containsKey(cell) && !stockpiles.containsKey(cell) && !foodPlots.containsKey(cell)
                         && storageSpace(cell, Resource.WOOD, 0) >= units) {
                     destination = cell;
                     nearest = distance;
@@ -231,6 +259,40 @@ public final class Colony {
         if (routes.size() >= 24) routes.clear();
         return routes.computeIfAbsent(
                 cell, start -> new Routes(width, height, start, this::walkable));
+    }
+
+    void finishDay(WorldCalendar.Day day) {
+        for (var entry : foodPlots.entrySet()) {
+            Cell cell = entry.getKey();
+            FoodPlot plot = entry.getValue();
+            boolean pasture = plot.kind() == FoodPlot.Kind.COOP && coopHasPasture(cell);
+            if (plot.kind() != FoodPlot.Kind.COOP && !fertile(cell)) continue;
+            FoodPlot next = plot.nextDay(day, pasture);
+            entry.setValue(next);
+            if (plot.units() > 0 && next.units() == 0) {
+                cancelJobs(job -> job.action() == Action.HARVEST && cell.equals(job.destination()));
+            }
+        }
+    }
+
+    public boolean coopHasPasture(Cell nest) {
+        Building coop = buildingAt(nest);
+        if (coop == null || coop.type() != BuildingType.COOP || !coop.complete() || coop.condition() == 0) {
+            return false;
+        }
+        Cell entry = layouts.get(coop.id()).approach();
+        Routes access = routesFrom(entry);
+        int grass = 0;
+        for (int y = entry.y() - 2; y <= entry.y() + 2; y++) {
+            for (int x = entry.x() - 2; x <= entry.x() + 2; x++) {
+                Cell cell = new Cell(x, y);
+                int distance = access.distance(cell);
+                if (distance >= 0 && distance <= 2 && map.terrainAt(x, y) == Terrain.GRASS
+                        && buildingAt(cell) == null && !foodPlots.containsKey(cell) && !stockpiles.containsKey(cell)
+                        && ++grass == 2) return true;
+            }
+        }
+        return false;
     }
 
     void tick() {
@@ -369,7 +431,25 @@ public final class Colony {
                 nearest = distance;
             }
         }
+        for (var entry : foodPlots.entrySet()) {
+            Cell cell = entry.getKey();
+            int units = entry.getValue().units();
+            if (units == 0) continue;
+            int distance = access.distance(cell);
+            if (distance >= 0 && (distance < nearest || (distance == nearest && cell.compareTo(target) < 0))
+                    && !reservedStand(person, cell) && storageSpace(cell, Resource.FOOD, person.id()) >= units) {
+                target = cell;
+                nearest = distance;
+            }
+        }
         return target == null ? null : new Job(Action.HARVEST, 0, null, target, 0);
+    }
+
+    private int harvestUnits(Cell cell) {
+        Bush bush = bushes.get(cell);
+        if (bush != null && bush.marked()) return bush.units();
+        FoodPlot plot = foodPlots.get(cell);
+        return plot == null ? 0 : plot.units();
     }
 
     private Cell availableStand(Colonist person, Routes access, Building site) {
@@ -476,7 +556,8 @@ public final class Colony {
     private boolean canDrop(Colonist person, Cell cell) {
         Resource resource = person.cargoType();
         boolean compatibleCell = storageRank(cell, resource) > 0
-                || (buildingAt(cell) == null && !stockpiles.containsKey(cell) && !bushes.containsKey(cell));
+                || (buildingAt(cell) == null && !stockpiles.containsKey(cell) && !bushes.containsKey(cell)
+                        && !foodPlots.containsKey(cell));
         return compatibleCell && storageSpace(cell, resource, person.id()) >= person.cargo();
     }
 
@@ -556,10 +637,12 @@ public final class Colony {
                 yield person.assign(Job.IDLE);
             }
             case HARVEST -> {
-                Bush bush = bushes.get(job.destination());
-                if (storageSpace(job.destination(), Resource.FOOD, person.id()) < bush.units()) yield person;
-                addUnits(job.destination(), Resource.FOOD, bush.units());
-                bushes.remove(job.destination());
+                Cell cell = job.destination();
+                int units = harvestUnits(cell);
+                if (units == 0) yield person.assign(Job.IDLE);
+                if (storageSpace(cell, Resource.FOOD, person.id()) < units) yield person;
+                addUnits(cell, Resource.FOOD, units);
+                if (bushes.remove(cell) == null) foodPlots.computeIfPresent(cell, (key, plot) -> plot.afterHarvest());
                 yield person.assign(Job.IDLE);
             }
             case PICK_UP -> {
@@ -609,10 +692,10 @@ public final class Colony {
                     && !reservedStand(person, job.destination())
                     && people.values().stream().noneMatch(other -> other.job().action() == Action.CHOP
                             && job.source().equals(other.job().source()));
-            case HARVEST -> bushes.containsKey(job.destination()) && bushes.get(job.destination()).marked()
+            case HARVEST -> harvestUnits(job.destination()) > 0
                     && !reservedStand(person, job.destination())
                     && storageSpace(job.destination(), Resource.FOOD, person.id())
-                            >= bushes.get(job.destination()).units();
+                            >= harvestUnits(job.destination());
             case PICK_UP -> access.distance(job.source()) >= 0 && person.cargo() == 0
                     && availableUnits(job.source(), job.resource(), person.id()) >= job.units()
                     && hasDeliverySpace(person, job, site);
@@ -648,6 +731,9 @@ public final class Colony {
         }
         Building next = site.work();
         buildings.put(site.id(), next);
+        if (!site.complete() && next.complete() && site.type() == BuildingType.COOP) {
+            foodPlots.put(layouts.get(site.id()).inside().getFirst(), FoodPlot.start(FoodPlot.Kind.COOP));
+        }
         return next.progress() >= next.suppliedWork() ? person.assign(Job.IDLE) : person;
     }
 
@@ -661,7 +747,14 @@ public final class Colony {
                     person.position().equals(job.destination())
                             ? "Talando un árbol"
                             : "Caminando al árbol";
-            case HARVEST -> "Recolectando bayas";
+            case HARVEST -> {
+                FoodPlot plot = foodPlots.get(job.destination());
+                yield plot == null ? "Recolectando bayas" : switch (plot.kind()) {
+                    case VEGETABLE -> "Cosechando lechuga";
+                    case ORCHARD -> "Cosechando manzanas";
+                    case COOP -> "Recogiendo huevos";
+                };
+            }
             case PICK_UP -> "Buscando " + job.units() + " de " + job.resource().label;
             case DELIVER -> "Llevando " + job.units() + " de " + job.resource().label + " · " + target;
             case EAT -> "Yendo a comer";

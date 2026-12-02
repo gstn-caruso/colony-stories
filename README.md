@@ -16,12 +16,12 @@ Central en la primera ejecución. Desde la raíz del proyecto:
 
 1. En **Nueva partida**, elegí el nombre y la semilla. La colonia abre en pausa
    en un mapa de 64 × 64 casillas.
-2. Usá **Marcar tala** sobre varios árboles y **Recolectar** sobre los arbustos
-   de bayas. Desde **Acopio**, elegí **Madera**, **Comida** o **Todo** antes de
-   pintar el suelo. Con **Quitar marcas** podés limpiar una casilla o un
-   rectángulo. Las pilas depositadas quedan en el suelo.
-3. Desde **Construir**, elegí **Cabaña** y colocá el plano en el claro. La entrada
-   se indica en amarillo. La tecla **R** gira el plano.
+2. Usá **Bayas** para marcar arbustos. Desde **Plantar**, dibujá una huerta de
+   lechuga o plantá manzanos injertados en suelo fértil libre. Elegí **Acopio →
+   Comida** y pintá varias casillas cerca de la producción.
+3. Marcá árboles para cortar madera. Desde **Construir**, colocá una cabaña o
+   un gallinero. La entrada se indica en amarillo y **R** gira el plano. Dejá
+   pasto libre cerca de la entrada del gallinero.
 4. Dejá a ambos **Sin oficio fijo** y pulsá **Reanudar**. Se reparten la tala,
    el traslado de madera y la construcción. Cada entrega permite avanzar una
    parte de la obra. Cuando sobra madera, la llevan al acopio.
@@ -39,8 +39,9 @@ Central en la primera ejecución. Desde la raíz del proyecto:
 | 1 a 4 | Inspeccionar, marcar tala, dibujar acopio o construir |
 | 5 | Quitar marcas de tala, recolección o acopio |
 | 6 | Marcar arbustos para recolectar bayas |
+| 7 | Plantar huertas y manzanos |
 | Espacio | Pausar o reanudar |
-| Botón de velocidad | Alternar entre 1×, 2× y 4× |
+| Botón de velocidad | Alternar entre 1×, 2×, 4×, 8×, 16× y 32× |
 | F11 | Alternar entre ventana y pantalla completa |
 | Esc o Menú | Abrir la pausa para guardar o salir |
 
@@ -62,6 +63,30 @@ en una pila accesible, pausa su tarea, come y retoma el trabajo si sigue siendo
 posible. El inspector muestra su hambre, salud y si le falta comida accesible.
 El hambre al máximo reduce la salud hasta que el colono consigue comer.
 
+## Calendario, producción y acopio
+
+La colonia empieza el 1 de septiembre del año 1 a las 08:00. Un día de juego
+dura 120 ticks, unos 24 segundos a velocidad 1×. El calendario gregoriano usa
+estaciones australes. El mapa se oscurece al anochecer y el encabezado muestra
+fecha, hora, estación, temperatura y precipitación del día. El clima diario
+combina la semilla de la partida con las normales de Tandil Aero. [SMN, 1991–2020](https://repositorio.smn.gob.ar/handle/20.500.12160/2506)
+
+- **Lechuga.** Crece con humedad y temperaturas templadas. La sequía y el calor
+  frenan el crecimiento y una helada fuerte lo retrasa. La huerta se vuelve a
+  sembrar al cosechar. [Manual de cultivos del INTA](https://www.argentina.gob.ar/sites/default/files/2023/08/script-tmp-manual_de_cultivos_para_la_huerta_organica_familiar_-.pdf#page=69)
+- **Manzanos.** Los injertos brotan en primavera, maduran durante el verano y
+  pueden dar una cosecha en otoño. Las heladas tardías retrasan el desarrollo.
+  En invierno pierden las hojas y entran en reposo. [Extensión de la Universidad de Minnesota](https://extension.umn.edu/garden-and-home/yard-and-garden/gardening-in-minnesota/growing-apples)
+- **Gallinero.** Cuesta 6 de madera y aloja dos ponedoras adultas. Necesitan
+  pasto libre y accesible cerca de la entrada. Los días largos favorecen la
+  postura y el tiempo extremo la frena. [Extensión de la Universidad de Minnesota](https://extension.umn.edu/agriculture/animals-and-livestock/poultry/raising-chickens-for-eggs)
+
+Los recolectores y los colonos sin oficio fijo recogen la producción madura. La
+cosecha genera pilas físicas de raciones. Los transportistas y los colonos libres
+las retiran en lotes de hasta cuatro y las llevan a un acopio **Comida** o **Todo**,+o a un depósito terminado. Si se llena el acopio, las raciones esperan en el
+suelo. El inspector permite distinguir la producción pendiente de las raciones
+que ya están listas para retirar.
+
 ## Guardar y recuperar
 
 **Menú → Guardar partida** escribe la colonia en su propio archivo H2 dentro de
@@ -69,8 +94,10 @@ El hambre al máximo reduce la salud hasta que el colono consigue comer.
 guardar, descartar o volver al juego. **Recuperar partida** lista las colonias
 por nombre y fecha. **Continuar** abre la más reciente. Ambas opciones restauran
 el juego en pausa, incluso durante una entrega, una reparación o un viaje para
-comer. Las colonias anteriores a la comida reciben una provisión inicial y
-arbustos en casillas accesibles al recuperar la partida.
+comer. También se guardan la humedad, el crecimiento y la cosecha pendiente. La
+fecha y el clima se reconstruyen con el tick y la semilla. Las colonias anteriores
+a la comida reciben una provisión inicial y arbustos en casillas accesibles al
+recuperar la partida.
 
 Para usar otra carpeta de guardados o generar la distribución de escritorio:
 

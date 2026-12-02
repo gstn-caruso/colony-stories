@@ -4,6 +4,7 @@ import com.colonystories.simulation.BuildingType;
 import com.colonystories.simulation.Cell;
 import com.colonystories.simulation.ColonySnapshot;
 import com.colonystories.simulation.ColonySnapshot.*;
+import com.colonystories.simulation.FoodPlot;
 
 import java.sql.*;
 import java.util.ArrayList;
@@ -61,6 +62,12 @@ final class ColonyTables {
                   colonist_id BIGINT PRIMARY KEY REFERENCES colonists(id) ON DELETE CASCADE,
                   action_name VARCHAR NOT NULL, building_id BIGINT NOT NULL, source_cell INTEGER,
                   destination_cell INTEGER, units INTEGER NOT NULL, resource_kind VARCHAR)
+                """);
+        sql.execute("""
+                CREATE TABLE IF NOT EXISTS food_plots (
+                  world_id INTEGER NOT NULL REFERENCES colony(world_id) ON DELETE CASCADE,
+                  cell INTEGER PRIMARY KEY, kind VARCHAR NOT NULL,
+                  growth INTEGER NOT NULL, moisture INTEGER NOT NULL, harvest_units INTEGER NOT NULL)
                 """);
     }
 
@@ -149,6 +156,21 @@ final class ColonyTables {
             }
             row.executeBatch();
         }
+        try (PreparedStatement row = db.prepareStatement("""
+                INSERT INTO food_plots(world_id,cell,kind,growth,moisture,harvest_units)
+                VALUES (1,?,?,?,?,?)
+                """)) {
+            for (var entry : colony.foodPlots().entrySet()) {
+                FoodPlot plot = entry.getValue();
+                row.setInt(1, index(entry.getKey(), width));
+                row.setString(2, plot.kind().name());
+                row.setInt(3, plot.growth());
+                row.setInt(4, plot.moisture());
+                row.setInt(5, plot.units());
+                row.addBatch();
+            }
+            row.executeBatch();
+        }
     }
 
     private static void writeJob(PreparedStatement row, int start, Job job, int width) throws SQLException {
@@ -160,7 +182,8 @@ final class ColonyTables {
         row.setString(start + 5, name(job.resource()));
     }
 
-    static ColonySnapshot read(Connection db, int width, int height, boolean legacy) throws SQLException {
+    static ColonySnapshot read(Connection db, int width, int height, int schema) throws SQLException {
+        boolean legacy = schema == 2;
         try (Statement sql = db.createStatement();
                 ResultSet rows = sql.executeQuery("SELECT world_id FROM colony")) {
             if (!rows.next()) return null;
@@ -244,7 +267,18 @@ final class ColonyTables {
                                 paused.getOrDefault(id, Job.IDLE)));
             }
         }
-        return new ColonySnapshot(trees, bushes, piles, zones, buildings, people);
+        Map<Cell, FoodPlot> foodPlots = new TreeMap<>();
+        if (schema >= 4) {
+            try (Statement sql = db.createStatement();
+                    ResultSet rows = sql.executeQuery("SELECT * FROM food_plots")) {
+                while (rows.next()) {
+                    foodPlots.put(cell(rows, "cell", width, height),
+                            new FoodPlot(FoodPlot.Kind.valueOf(rows.getString("kind")), rows.getInt("growth"),
+                                    rows.getInt("moisture"), rows.getInt("harvest_units")));
+                }
+            }
+        }
+        return new ColonySnapshot(trees, bushes, piles, zones, buildings, people, foodPlots);
     }
 
     private static Job readJob(ResultSet row, int width, int height, Resource resource) throws SQLException {

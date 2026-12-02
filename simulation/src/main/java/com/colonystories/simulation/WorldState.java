@@ -94,7 +94,13 @@ public final class WorldState {
                     if (colony != null) colony.navigationChanged();
                 }
             }
-            if (colony != null) colony.tick();
+            if (colony != null) {
+                long day = WorldCalendar.dayIndex(tick);
+                if (day != WorldCalendar.dayIndex(followingTick)) {
+                    colony.finishDay(WorldCalendar.day(day, generationSeed));
+                }
+                colony.tick();
+            }
             tick = followingTick;
         }
     }
