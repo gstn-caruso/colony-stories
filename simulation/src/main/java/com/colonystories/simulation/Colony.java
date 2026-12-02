@@ -479,12 +479,17 @@ public final class Colony {
         if (person.role() == Role.FREE && site.progress() < site.suppliedWork()) {
             return new Job(Action.WORK, site.id(), null, stand, 0);
         }
+        return transferJob(person, access, stand, site.id(), Resource.WOOD,
+                unreservedWoodNeeded(person, site), 3);
+    }
+
+    private int unreservedWoodNeeded(Colonist person, Building site) {
         int missing = site.cost() - site.delivered();
         for (Colonist other : people.values()) {
             if (other.id() != person.id() && other.job().buildingId() == site.id())
                 missing -= other.job().units();
         }
-        return transferJob(person, access, stand, site.id(), Resource.WOOD, missing, 3);
+        return missing;
     }
 
     private int storageRank(Cell cell, Resource resource) {
@@ -711,12 +716,8 @@ public final class Colony {
 
     private boolean hasDeliverySpace(Colonist person, Job job, Building site) {
         if (site == null) return storageSpace(job.destination(), job.resource(), person.id()) >= job.units();
-        int missing = site.cost() - site.delivered();
-        for (Colonist other : people.values()) {
-            if (other.id() != person.id() && other.job().buildingId() == site.id())
-                missing -= other.job().units();
-        }
-        return missing >= job.units() && !reservedStand(person, job.destination());
+        return unreservedWoodNeeded(person, site) >= job.units()
+                && !reservedStand(person, job.destination());
     }
 
     private Colonist work(Colonist person) {
