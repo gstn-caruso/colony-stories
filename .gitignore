@@ -17,6 +17,9 @@ replay_pid*
 /logs/
 /profiles/
 
+# Arte de terceros para uso local
+/assets-local/
+
 # Sistema operativo
 .DS_Store
 Thumbs.db

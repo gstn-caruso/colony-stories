@@ -1,12 +1,10 @@
 package com.colonystories.headless;
 
+import com.colonystories.scenarios.TechnicalScenarios;
 import com.colonystories.persistence.H2SaveRepository;
 import com.colonystories.persistence.SaveException;
 import com.colonystories.persistence.SaveRepository;
-import com.colonystories.simulation.Terrain;
-import com.colonystories.simulation.WorldCommand;
 import com.colonystories.simulation.WorldSnapshot;
-import com.colonystories.simulation.WorldState;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -30,58 +28,34 @@ public final class Main {
             case "demo" -> {
                 requireCount(args, 0, 1);
                 Path file = Files.createTempDirectory("colony-stories-").resolve("demo.mv.db");
-                WorldState world = newWorld(42, 100);
-                WorldSnapshot captured = world.snapshot();
-                repository.save(file, captured);
-                WorldState restored = WorldState.restore(repository.load(file));
-                world.advanceTicks(10);
-                restored.advanceTicks(10);
-                if (!world.snapshot().equals(restored.snapshot())) {
-                    throw new IllegalStateException("La continuación difiere después de cargar");
-                }
+                WorldSnapshot captured = new TechnicalScenarios.VerifyRoundTrip(repository).execute(file);
                 print(file, captured);
                 System.out.println("H2: guardado, carga y continuación hasta tick 110 verificados.");
             }
             case "new" -> {
                 requireCount(args, 2, 4);
                 Path file = Path.of(args[1]);
-                if (Files.exists(file)) {
-                    throw new IllegalArgumentException("La partida ya existe; usar resume o elegir otro archivo");
-                }
-                long seed = args.length > 2 ? Long.parseLong(args[2]) : 42;
-                long ticks = args.length > 3 ? Long.parseLong(args[3]) : 100;
-                WorldState world = newWorld(seed, ticks);
-                WorldSnapshot snapshot = world.snapshot();
-                repository.save(file, snapshot);
+                String seed = args.length > 2 ? args[2] : "42";
+                String ticks = args.length > 3 ? args[3] : "100";
+                WorldSnapshot snapshot = new TechnicalScenarios.Create(repository)
+                        .execute(new TechnicalScenarios.CreateRequest(file, seed, ticks));
                 print(file, snapshot);
             }
             case "resume" -> {
                 requireCount(args, 3, 3);
                 Path file = Path.of(args[1]);
-                WorldState world = WorldState.restore(repository.load(file));
-                world.advanceTicks(Long.parseLong(args[2]));
-                WorldSnapshot snapshot = world.snapshot();
-                repository.save(file, snapshot);
+                WorldSnapshot snapshot = new TechnicalScenarios.Resume(repository)
+                        .execute(new TechnicalScenarios.ResumeRequest(file, args[2]));
                 print(file, snapshot);
             }
             case "inspect" -> {
                 requireCount(args, 2, 2);
                 Path file = Path.of(args[1]);
-                print(file, repository.load(file));
+                print(file, new TechnicalScenarios.Inspect(repository).execute(file));
             }
             default -> throw new IllegalArgumentException("Comandos: demo | new <archivo.mv.db> [semilla] [ticks]"
                     + " | resume <archivo.mv.db> <ticks> | inspect <archivo.mv.db>");
         }
-    }
-
-    private static WorldState newWorld(long seed, long ticks) {
-        if (ticks < 0) {
-            throw new IllegalArgumentException("Los ticks no pueden ser negativos");
-        }
-        WorldState world = WorldState.create("Primera colonia", 16, 16, seed);
-        world.schedule(Math.addExact(ticks, 5), new WorldCommand.SetTerrain(1, 1, Terrain.STONE));
-        world.advanceTicks(ticks);
-        return world;
     }
 
     private static void requireCount(String[] args, int minimum, int maximum) {

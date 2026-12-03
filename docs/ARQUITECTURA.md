@@ -1,7 +1,7 @@
 # Modelo de dominio y arquitectura
 
 Este documento describe la arquitectura objetivo. El circuito jugable usa los
-módulos `desktop`, `simulation` y `persistence`. El escenario técnico de M0
+módulos `desktop`, `application`, `simulation` y `persistence`. El escenario técnico de M0
 también se puede ejecutar con `headless`. Para el alcance de la entrega y los
 comandos de ejecución, ver el [README](../README.md).
 
@@ -17,24 +17,39 @@ La aplicación será un monolito modular. El núcleo puede avanzar una partida s
 abrir una ventana y sin consultar el reloj real.
 
 ```text
-desktop ───────> simulation
-   │                ▲
-   └──> persistence ┘
-            ▲
-headless ───┘
-   └──────────> simulation
+desktop ─────> application, simulation, persistence
+headless ────> application
+application ─> simulation, persistence
+persistence ─> simulation
 ```
 
 - `simulation`: mundo, catálogo de definiciones, ciudadanos, animales, trabajos,
   reglas, órdenes, eventos operativos e instantáneas. No importa clases de libGDX ni hace I/O.
-- `headless`: ejecuta escenarios, introduce órdenes y muestra diagnósticos sin gráficos.
-- `desktop`: representación e interacción mediante libGDX; traduce entradas en órdenes.
+- `application`: objetos que implementan la interfaz funcional
+  `UseCase<Input, Output>` y concentran cada interacción para coordinar simulación y persistencia.
+  Los paquetes siguen las funcionalidades de colonias, construcción, economía,
+  roles, inspección, reproducción y escenarios técnicos. La interfaz común vive en `com.colonystories`.
+- `headless`: interpreta argumentos, compone el repositorio y ejecuta los interactores
+  de escenarios técnicos para mostrar diagnósticos sin gráficos.
+- `desktop`: representación e interacción mediante libGDX; traduce entradas en llamadas a interactores.
 - `persistence`: guarda/carga instantáneas en H2 embebido mediante
   `SaveRepository`; encapsula el acceso a la base y no decide reglas del juego.
   El cargador de contenido declarativo se incorpora en M4.
 
 La presentación consulta una vista de lectura del estado y no modifica entidades
 directamente. El hilo de simulación es el único que aplica cambios inicialmente.
+
+Cada funcionalidad define sus claves tipadas, entradas y resultados, y registra
+sus operaciones en `UseCases`. `desktop.Main` conecta el repositorio H2 con los
+casos de uso e inyecta el registro en la UI. El registro ejecuta la operación
+asociada a cada clave. Las decisiones pertenecen al paquete de la funcionalidad.
+Para conectar nuevas operaciones, agregá el paquete, registralas en `Main` y
+usá sus claves tipadas desde la UI.
+
+Economía publica casos de uso para designar tareas y consultar su estado. El
+mapa, el inspector y el paisaje del menú consumen el resultado de `ReadEconomy`.
+La vista de lectura usa la instantánea inmutable ya capturada para consultar
+los recursos, cultivos y acopios.
 
 ## Estado del mundo
 

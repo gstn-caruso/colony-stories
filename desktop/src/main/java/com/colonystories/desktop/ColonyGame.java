@@ -13,6 +13,17 @@ import com.badlogic.gdx.scenes.scene2d.Stage;
 import com.badlogic.gdx.scenes.scene2d.ui.*;
 import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.viewport.ScreenViewport;
+import com.colonystories.UseCases;
+import com.colonystories.economy.ReadEconomy;
+import com.colonystories.economy.ReadEconomy.Goods;
+import com.colonystories.economy.Designations.StockFilter;
+import com.colonystories.economy.Designations.Crop;
+import com.colonystories.colonies.Colonies;
+import com.colonystories.construction.Blueprints;
+import com.colonystories.economy.Designations;
+import com.colonystories.roles.Colonists;
+import com.colonystories.inspection.Inspection;
+import com.colonystories.playback.Playback;
 import com.colonystories.desktop.PixelArt.CommandIcon;
 import com.colonystories.persistence.*;
 import com.colonystories.simulation.*;
@@ -24,8 +35,6 @@ import java.nio.file.Path;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
-import java.util.Map;
-import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
 final class ColonyGame extends ApplicationAdapter {
@@ -66,7 +75,7 @@ final class ColonyGame extends ApplicationAdapter {
         }
     }
 
-    private final H2SaveRepository repository = new H2SaveRepository();
+    private final UseCases useCases;
     private final Path directory;
     private final boolean useXWayland;
     private final Controls controls = new Controls();
@@ -81,15 +90,15 @@ final class ColonyGame extends ApplicationAdapter {
     private Screen screen;
     private WorldState world;
     private WorldSnapshot view, illustration;
+    private ReadEconomy.View economy, illustrationEconomy;
     private WorldCalendar.Reading calendar;
     private Path saveFile;
-    private boolean dirty, paused, grid, closingApp;
-    private int speed = 1, rotation;
-    private float accumulator;
+    private boolean dirty, grid, closingApp;
+    private int rotation;
     private float displayScale = 1f;
     private Tool tool = Tool.INSPECT;
-    private Stockpile stockFilter = Stockpile.WOOD;
-    private FoodPlot.Kind planting = FoodPlot.Kind.VEGETABLE;
+    private StockFilter stockFilter = StockFilter.WOOD;
+    private Crop planting = Crop.VEGETABLE;
     private BuildingType blueprint = BuildingType.CABIN;
     private long personId, buildingId;
     private Cell selected, hover, dragStart;
@@ -101,9 +110,10 @@ final class ColonyGame extends ApplicationAdapter {
     private boolean restoreWindowedBounds;
     private String feedback = "";
     private Colony.Placement placement;
-    private List<H2SaveRepository.SavedColony> saves = List.of();
+    private List<Colonies.Saved> saves = List.of();
 
-    ColonyGame(Path directory, boolean useXWayland) {
+    ColonyGame(Path directory, boolean useXWayland, UseCases useCases) {
+        this.useCases = useCases;
         this.directory = directory;
         this.useXWayland = useXWayland;
     }
@@ -118,7 +128,8 @@ final class ColonyGame extends ApplicationAdapter {
         scenery.centerX = 34;
         scenery.centerY = 32;
         scenery.tile = 37;
-        illustration = illustration();
+        illustration = useCases.execute(Colonies.MENU_ILLUSTRATION, null);
+        illustrationEconomy = useCases.execute(ReadEconomy.READ, illustration);
         Gdx.input.setInputProcessor(new InputMultiplexer(stage, controls));
         watchDisplayScale();
         home();
@@ -136,43 +147,6 @@ final class ColonyGame extends ApplicationAdapter {
                     displayScale = Math.max(1f, xScale);
                     updateViewport(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
                 }));
-    }
-
-    private WorldSnapshot illustration() {
-        WorldSnapshot base = WorldState.newColony("Bosque", 113).snapshot();
-        var cabin =
-                new Building(
-                        3, BuildingType.CABIN, new Cell(35, 32), 0, true, 0, 0, FULL_CONDITION);
-        var depot =
-                new Building(
-                        4, BuildingType.DEPOT, new Cell(39, 27), 1, true, 0, 0, FULL_CONDITION);
-        var trees = new java.util.TreeMap<>(base.colony().trees());
-        for (Building b : List.of(cabin, depot)) {
-            for (Cell c : b.layout().footprint()) trees.remove(c);
-        }
-        var people =
-                List.of(
-                        new Colonist(1, "Alba", new Cell(35, 30), Role.FREE, 0, Job.IDLE),
-                        new Colonist(2, "Bruno", new Cell(39, 32), Role.HAUL, 3, Job.IDLE));
-        var colony =
-                new ColonySnapshot(
-                        trees,
-                        Map.of(),
-                        Map.of(new Cell(40, 29), new ItemStack(Resource.WOOD, 7),
-                                new Cell(41, 29), new ItemStack(Resource.WOOD, 4)),
-                        Map.of(),
-                        List.of(cabin, depot),
-                        people);
-        return new WorldSnapshot(
-                base.name(),
-                0,
-                5,
-                base.generationSeed(),
-                base.randomState(),
-                1,
-                base.map(),
-                List.of(),
-                colony);
     }
 
     private void begin(Screen next) {
@@ -287,10 +261,11 @@ final class ColonyGame extends ApplicationAdapter {
     private void home() {
         world = null;
         view = null;
+        economy = null;
         dirty = false;
         Table panel = menuPanel(Screen.HOME, "Colony\nStories");
         try {
-            saves = repository.colonies(directory);
+            saves = useCases.execute(Colonies.LIST_SAVED, directory);
         } catch (SaveException failure) {
             saves = List.of();
             feedback = failure.getMessage();
@@ -303,6 +278,10 @@ final class ColonyGame extends ApplicationAdapter {
         menuButton(panel, "Nueva partida", saves.isEmpty(), this::newGame);
         menuButton(panel, "Recuperar partida", false, this::recover);
         menuButton(panel, "Salir", false, () -> Gdx.app.exit());
+        if (art.usesCuteFantasy()) {
+            panel.add(ui.label("Arte: Cute Fantasy Free · Kenmi", ui.small, SOFT))
+                    .padTop(12).row();
+        }
         message(panel);
     }
 
@@ -331,11 +310,9 @@ final class ColonyGame extends ApplicationAdapter {
                         return;
                     }
                     try {
-                        WorldState colony =
-                                WorldState.newColony(
-                                        name.getText().strip(),
-                                        Long.parseLong(seed.getText().strip()));
-                        enter(colony, directory.resolve(UUID.randomUUID() + ".mv.db"), true);
+                        Colonies.Founded colony = useCases.execute(Colonies.CREATE, new Colonies.Founding(
+                                name.getText().strip(), Long.parseLong(seed.getText().strip()), directory));
+                        enter(colony.world(), colony.file(), true);
                     } catch (NumberFormatException failure) {
                         say("La semilla debe ser un entero de 64 bits.");
                     }
@@ -357,7 +334,7 @@ final class ColonyGame extends ApplicationAdapter {
         feedback = "";
         Table panel = menuPanel(Screen.RECOVER, "Recuperar partida");
         try {
-            saves = repository.colonies(directory);
+            saves = useCases.execute(Colonies.LIST_SAVED, directory);
         } catch (SaveException error) {
             saves = List.of();
             feedback = error.getMessage();
@@ -392,12 +369,9 @@ final class ColonyGame extends ApplicationAdapter {
         message(panel);
     }
 
-    private void load(H2SaveRepository.SavedColony entry) {
+    private void load(Colonies.Saved entry) {
         try {
-            var snapshot = repository.load(entry.file());
-            if (snapshot.colony() == null)
-                throw new SaveException("Esta partida es un escenario técnico.");
-            enter(WorldState.restore(snapshot), entry.file(), false);
+            enter(useCases.execute(Colonies.OPEN, entry.file()), entry.file(), false);
         } catch (SaveException | IllegalArgumentException error) {
             say(error.getMessage());
         }
@@ -407,12 +381,10 @@ final class ColonyGame extends ApplicationAdapter {
         world = colony;
         saveFile = file;
         dirty = fresh;
-        paused = true;
-        speed = 1;
-        accumulator = 0;
+        useCases.execute(Playback.START_SESSION, null);
         tool = Tool.INSPECT;
-        stockFilter = Stockpile.WOOD;
-        planting = FoodPlot.Kind.VEGETABLE;
+        stockFilter = StockFilter.WOOD;
+        planting = Crop.VEGETABLE;
         personId = buildingId = 0;
         selected = hover = null;
         rotation = 0;
@@ -427,7 +399,8 @@ final class ColonyGame extends ApplicationAdapter {
     }
 
     private void refreshView() {
-        view = world.snapshot();
+        view = useCases.execute(Colonies.SNAPSHOT, world);
+        economy = useCases.execute(ReadEconomy.READ, view);
         calendar = view.calendar();
         if (screen == Screen.COLONY) updatePreview();
     }
@@ -453,7 +426,7 @@ final class ColonyGame extends ApplicationAdapter {
         header.add(clock).padLeft(12).padRight(16);
         play = ui.button("", true, this::togglePause);
         header.add(play).width(111).height(38).padRight(5);
-        header.add(ui.button(speed + "×", false, this::cycleSpeed))
+        header.add(ui.button(useCases.execute(Playback.STATUS, null).speed() + "×", false, this::cycleSpeed))
                 .width(58)
                 .height(38)
                 .padRight(18);
@@ -562,7 +535,7 @@ final class ColonyGame extends ApplicationAdapter {
                     .row();
         } else if (tool == Tool.STOCK) {
             Table filters = new Table();
-            for (Stockpile filter : Stockpile.values()) {
+            for (StockFilter filter : StockFilter.values()) {
                 filters.add(ui.button(filter.label, filter == stockFilter, () -> {
                     stockFilter = filter;
                     hud();
@@ -570,7 +543,7 @@ final class ColonyGame extends ApplicationAdapter {
             }
             side.add(filters).padTop(9).row();
         } else if (tool == Tool.PLANT) {
-            for (FoodPlot.Kind kind : List.of(FoodPlot.Kind.VEGETABLE, FoodPlot.Kind.ORCHARD)) {
+            for (Crop kind : List.of(Crop.VEGETABLE, Crop.ORCHARD)) {
                 side.add(ui.button(kind.label, planting == kind, () -> {
                     planting = kind;
                     hud();
@@ -588,7 +561,7 @@ final class ColonyGame extends ApplicationAdapter {
                                         role.label,
                                         role == currentPerson().role(),
                                         () -> {
-                                            if (world.colony().assign(personId, role)) changed();
+                                            if (useCases.execute(Colonists.ASSIGN_ROLE, new Colonists.RoleRequest(world, personId, role))) changed();
                                             hud();
                                         }))
                         .height(34)
@@ -601,7 +574,7 @@ final class ColonyGame extends ApplicationAdapter {
                                     "Cancelar plano",
                                     false,
                                     () -> {
-                                        if (world.colony().cancel(buildingId)) {
+                                        if (useCases.execute(Blueprints.CANCEL, new Blueprints.Cancellation(world, buildingId))) {
                                             buildingId = 0;
                                             changed();
                                             feedback =
@@ -616,9 +589,9 @@ final class ColonyGame extends ApplicationAdapter {
                     .padTop(12)
                     .row();
         } else if (tool == Tool.INSPECT && selected != null && buildingId == 0
-                && view.colony().foodPlots().containsKey(selected)) {
+                && economy.plotAt(selected) != null) {
             side.add(ui.button("Retirar cultivo", false, () -> {
-                if (world.colony().removePlanting(selected)) {
+                if (useCases.execute(Designations.REMOVE_PLANTING, new Designations.Removal(world, selected))) {
                     changed();
                     say("Cultivo retirado.");
                     hud();
@@ -634,16 +607,10 @@ final class ColonyGame extends ApplicationAdapter {
         clock.setText(colonyDate.format(day.date()) + "  ·  " + calendar.time() + "  ·  " + day.season().label
                 + "\n" + (calendar.isDaylight() ? "Día" : "Noche") + "  ·  " + calendar.temperature() + " °C  ·  "
                 + weather);
-        play.setText(paused ? "Reanudar" : "Pausar");
-        var piles = view.colony().piles().values();
-        int ground = piles.stream().filter(pile -> pile.resource() == Resource.WOOD)
-                .mapToInt(ItemStack::units).sum();
-        int rations = piles.stream().filter(pile -> pile.resource() == Resource.FOOD)
-                .mapToInt(ItemStack::units).sum();
-        int carried = view.colony().colonists().stream().mapToInt(Colonist::cargo).sum();
-        wood.setText(ground);
-        food.setText(rations);
-        cargo.setText(carried);
+        play.setText(useCases.execute(Playback.STATUS, null).paused() ? "Reanudar" : "Pausar");
+        wood.setText(economy.wood());
+        food.setText(economy.food());
+        cargo.setText(economy.carried());
         details.setText(inspectorText());
         if (notice != null)
             notice.setText(
@@ -664,29 +631,30 @@ final class ColonyGame extends ApplicationAdapter {
                     + ".\nEl borde amarillo señala la entrada.";
         if (tool == Tool.CHOP)
             return "Hacé clic en un árbol o arrastrá para marcar varios. Cada árbol talado deja "
-                    + TREE_WOOD
+                    + economy.treeWood()
                     + " de madera.";
         if (tool == Tool.HARVEST)
             return "Hacé clic en un arbusto o arrastrá para marcar varios. "
                     + "Las bayas cosechadas quedan en una pila de comida.";
         if (tool == Tool.PLANT)
-            return "Hacé clic o arrastrá sobre suelo fértil libre. " + (planting == FoodPlot.Kind.VEGETABLE
+            return "Hacé clic o arrastrá sobre suelo fértil libre. " + (planting == Crop.VEGETABLE
                     ? "La lechuga vuelve a sembrarse después de cada cosecha."
                     : "El manzano injertado florece en primavera y da fruta en otoño.")
                     + "\nLos colonos recogen lo que madura.";
         if (tool == Tool.STOCK)
             return "Elegí qué guardar y pintá las casillas. Cada una admite una pila de hasta "
-                    + STACK_LIMIT + " unidades.";
+                    + economy.stackLimit() + " unidades.";
         if (tool == Tool.CLEAR)
             return "Hacé clic o arrastrá para quitar marcas de tala, recolección y acopio. "
                     + "Las pilas quedan en su lugar.";
         if (personId != 0) {
             Colonist p = currentPerson();
-            return world.colony().activity(p)
+            ReadEconomy.Cargo carried = economy.cargo(p.id());
+            return useCases.execute(Inspection.ACTIVITY, new Inspection.ActivityRequest(world, p))
                     + "\nHambre: " + p.hunger() * 100 / MAX_HUNGER + " %"
                     + "   Salud: " + p.health() + " %"
-                    + (p.cargo() == 0 ? "\nSin carga" : "\nCarga: " + p.cargo() + " / "
-                            + CARRY_LIMIT + " de " + p.cargoType().label);
+                    + (carried.units() == 0 ? "\nSin carga" : "\nCarga: " + carried.units() + " / "
+                            + economy.carryLimit() + " de " + carried.resource().label);
         }
         if (buildingId != 0) {
             Building b = currentBuilding();
@@ -703,11 +671,11 @@ final class ColonyGame extends ApplicationAdapter {
             String use;
             if (b.type() == BuildingType.COOP) {
                 Cell nest = inside.getFirst();
-                FoodPlot plot = view.colony().foodPlots().get(nest);
-                use = FoodPlot.HENS_PER_COOP + " gallinas  ·  " + plot.units() + " huevos en el nido"
-                        + "\n" + (world.colony().coopHasPasture(nest)
-                                ? plot.status(calendar.day().season()) : "Sin pasto accesible o refugio en mal estado")
-                        + "\nRaciones por retirar: " + view.colony().unitsAt(nest, Resource.FOOD);
+                ReadEconomy.Plot plot = economy.plotAt(nest);
+                use = economy.hensPerCoop() + " gallinas  ·  " + plot.units() + " huevos en el nido"
+                        + "\n" + (useCases.execute(ReadEconomy.HAS_PASTURE, new ReadEconomy.PastureRequest(world, nest))
+                                ? plot.status() : "Sin pasto accesible o refugio en mal estado")
+                        + "\nRaciones por retirar: " + economy.unitsAt(nest, Goods.FOOD);
             } else if (b.type() == BuildingType.CABIN) {
                 long occupants =
                         view.colony().colonists().stream()
@@ -717,9 +685,9 @@ final class ColonyGame extends ApplicationAdapter {
             } else {
                 int stored =
                         inside.stream()
-                                .mapToInt(c -> view.colony().unitsAt(c, Resource.WOOD))
+                                .mapToInt(c -> economy.unitsAt(c, Goods.WOOD))
                                 .sum();
-                int rations = inside.stream().mapToInt(c -> view.colony().unitsAt(c, Resource.FOOD)).sum();
+                int rations = inside.stream().mapToInt(c -> economy.unitsAt(c, Goods.FOOD)).sum();
                 use = "Madera: " + stored + "   Raciones: " + rations;
             }
             return use
@@ -738,23 +706,23 @@ final class ColonyGame extends ApplicationAdapter {
                             : "");
         }
         if (selected != null) {
-            var colony = view.colony();
-            var plot = colony.foodPlots().get(selected);
+            var colony = economy;
+            var plot = colony.plotAt(selected);
             if (plot != null) {
-                return plot.kind().label + "\n" + plot.status(calendar.day().season())
+                return plot.kind().label + "\n" + plot.status()
                         + "\nHumedad del suelo: " + plot.moisturePercent() + " %"
                         + "\nPor cosechar: " + plot.units()
-                        + "\nRaciones por retirar: " + colony.unitsAt(selected, Resource.FOOD);
+                        + "\nRaciones por retirar: " + colony.unitsAt(selected, Goods.FOOD);
             }
-            var tree = colony.trees().get(selected);
+            var tree = colony.treeAt(selected);
             if (tree != null)
                 return "Árbol"
                         + (tree.marked() ? " marcado" : "")
                         + "\nTala: "
                         + tree.progress()
                         + " / "
-                        + CHOP_TICKS;
-            var bush = colony.bushes().get(selected);
+                        + economy.chopTicks();
+            var bush = colony.bushAt(selected);
             if (bush != null) return "Arbusto" + (bush.marked() ? " marcado" : "")
                     + "\nRaciones por recolectar: " + bush.units();
             String terrain =
@@ -765,8 +733,8 @@ final class ColonyGame extends ApplicationAdapter {
                         case SAND -> "Arena";
                         case STONE -> "Piedra";
                     };
-            Stockpile filter = colony.stockpiles().get(selected);
-            ItemStack pile = colony.piles().get(selected);
+            StockFilter filter = colony.stockpileAt(selected);
+            ReadEconomy.Pile pile = colony.pileAt(selected);
             return terrain
                     + "  ·  "
                     + selected.x()
@@ -817,13 +785,12 @@ final class ColonyGame extends ApplicationAdapter {
     }
 
     private void togglePause() {
-        paused = !paused;
-        accumulator = 0;
+        useCases.execute(Playback.TOGGLE_PAUSE, null);
         updateHud();
     }
 
     private void cycleSpeed() {
-        speed = speed == 32 ? 1 : speed * 2;
+        useCases.execute(Playback.CYCLE_SPEED, null);
         hud();
     }
 
@@ -836,7 +803,7 @@ final class ColonyGame extends ApplicationAdapter {
     private void updatePreview() {
         placement =
                 tool == Tool.BUILD && hover != null
-                        ? world.colony().preview(blueprint, hover, rotation)
+                        ? useCases.execute(Blueprints.PREVIEW, new Blueprints.PlacementRequest(world, blueprint, hover, rotation))
                         : null;
     }
 
@@ -846,8 +813,7 @@ final class ColonyGame extends ApplicationAdapter {
     }
 
     private void saveScreen(String text) {
-        paused = true;
-        accumulator = 0;
+        useCases.execute(Playback.PAUSE, null);
         feedback = text;
         Table panel = menuPanel(Screen.SAVE, "Colonia en pausa");
         panel.add(paragraph(view.name() + "  ·  " + colonyDate.format(calendar.day().date())
@@ -875,7 +841,7 @@ final class ColonyGame extends ApplicationAdapter {
 
     private boolean save() {
         try {
-            repository.save(saveFile, view);
+            useCases.execute(Colonies.SAVE, new Colonies.SaveRequest(saveFile, view));
             dirty = false;
             return true;
         } catch (SaveException | IllegalArgumentException error) {
@@ -889,7 +855,7 @@ final class ColonyGame extends ApplicationAdapter {
             finishExit(quit);
             return;
         }
-        paused = true;
+        useCases.execute(Playback.PAUSE, null);
         closingApp = quit;
         feedback = "";
         Table panel = menuPanel(Screen.LEAVE, "Guardar cambios");
@@ -929,24 +895,21 @@ final class ColonyGame extends ApplicationAdapter {
 
     private void mapAction(Cell from, Cell to) {
         if (!tool.selectsArea() && !view.map().contains(to.x(), to.y())) return;
-        Colony colony = world.colony();
         switch (tool) {
             case INSPECT -> {
-                for (Colonist p : view.colony().colonists()) {
-                    if (p.position().equals(to) && p.id() != personId) {
-                        inspectPerson(p.id());
-                        return;
-                    }
+                Inspection.Selection selection = useCases.execute(Inspection.INSPECT_CELL, new Inspection.CellRequest(world, to, personId, view.colony()));
+                if (selection.personId() != 0) {
+                    inspectPerson(selection.personId());
+                    return;
                 }
                 personId = 0;
-                selected = to;
-                Building b = colony.buildingAt(to);
-                buildingId = b == null ? 0 : b.id();
+                selected = selection.cell();
+                buildingId = selection.buildingId();
                 feedback = "";
             }
             case BUILD -> {
                 try {
-                    buildingId = colony.place(blueprint, to, rotation);
+                    buildingId = useCases.execute(Blueprints.PLACE, new Blueprints.PlacementRequest(world, blueprint, to, rotation));
                 } catch (IllegalArgumentException rejection) {
                     say(rejection.getMessage());
                     return;
@@ -957,32 +920,24 @@ final class ColonyGame extends ApplicationAdapter {
                 feedback = "Plano colocado.";
             }
             case CHOP, HARVEST, STOCK, CLEAR, PLANT -> {
-                int trees = 0, bushes = 0, stockpiles = 0, plantings = 0;
-                for (int y = Math.max(0, Math.min(from.y(), to.y()));
-                        y <= Math.max(from.y(), to.y()) && y < view.map().height();
-                        y++) {
-                    for (int x = Math.max(0, Math.min(from.x(), to.x()));
-                            x <= Math.max(from.x(), to.x()) && x < view.map().width();
-                            x++) {
-                        Cell cell = new Cell(x, y);
-                        if ((tool == Tool.CHOP || tool == Tool.CLEAR)
-                                && colony.markTree(cell, tool == Tool.CHOP)) trees++;
-                        if ((tool == Tool.HARVEST || tool == Tool.CLEAR)
-                                && colony.markBush(cell, tool == Tool.HARVEST)) bushes++;
-                        if (tool == Tool.STOCK && colony.addStockpile(cell, stockFilter)) stockpiles++;
-                        if (tool == Tool.CLEAR && colony.removeStockpile(cell)) stockpiles++;
-                        if (tool == Tool.PLANT && colony.plant(cell, planting)) plantings++;
-                    }
-                }
-                if (trees > 0 || bushes > 0 || stockpiles > 0 || plantings > 0) changed();
+                var area = new Designations.Area(from, to, view.map());
+                Designations.Effects effects = switch (tool) {
+                    case CHOP -> useCases.execute(Designations.MARK_TREES, new Designations.AreaRequest(world, area));
+                    case HARVEST -> useCases.execute(Designations.MARK_BUSHES, new Designations.AreaRequest(world, area));
+                    case STOCK -> useCases.execute(Designations.ADD_STOCKPILES, new Designations.StockRequest(world, area, stockFilter));
+                    case CLEAR -> useCases.execute(Designations.CLEAR, new Designations.AreaRequest(world, area));
+                    case PLANT -> useCases.execute(Designations.PLANT, new Designations.PlantRequest(world, area, planting));
+                    default -> throw new IllegalStateException("La herramienta no marca áreas.");
+                };
+                if (effects.changed()) changed();
                 feedback = switch (tool) {
-                    case CHOP -> "Árboles marcados: " + trees;
-                    case HARVEST -> "Arbustos marcados: " + bushes;
-                    case STOCK -> "Casillas de acopio actualizadas: " + stockpiles;
-                    case PLANT -> plantings > 0 ? "Casillas plantadas: " + plantings : "Hace falta suelo fértil libre.";
-                    case CLEAR -> "Marcas de tala quitadas: " + trees
-                            + "\nMarcas de recolección quitadas: " + bushes
-                            + "\nCasillas de acopio quitadas: " + stockpiles;
+                    case CHOP -> "Árboles marcados: " + effects.trees();
+                    case HARVEST -> "Arbustos marcados: " + effects.bushes();
+                    case STOCK -> "Casillas de acopio actualizadas: " + effects.stockpiles();
+                    case PLANT -> effects.plantings() > 0 ? "Casillas plantadas: " + effects.plantings() : "Hace falta suelo fértil libre.";
+                    case CLEAR -> "Marcas de tala quitadas: " + effects.trees()
+                            + "\nMarcas de recolección quitadas: " + effects.bushes()
+                            + "\nCasillas de acopio quitadas: " + effects.stockpiles();
                     default -> throw new IllegalStateException("La herramienta no marca áreas.");
                 };
             }
@@ -1102,16 +1057,11 @@ final class ColonyGame extends ApplicationAdapter {
         if (key(Input.Keys.W, Input.Keys.UP)) map.pan(0, distance);
         if (key(Input.Keys.S, Input.Keys.DOWN)) map.pan(0, -distance);
         updateHover();
-        if (!paused) {
-            accumulator += dt * 5 * speed;
-            int ticks = (int) accumulator;
-            if (ticks > 0) {
-                boolean wasPlan = buildingId != 0 && !currentBuilding().complete();
-                world.advanceTicks(ticks);
-                accumulator -= ticks;
-                changed();
-                if (wasPlan && currentBuilding().complete()) hud();
-            }
+        int ticks = useCases.execute(Playback.ADVANCE_FRAME, new Playback.Frame(world, dt));
+        if (ticks > 0) {
+            boolean wasPlan = buildingId != 0 && !currentBuilding().complete();
+            changed();
+            if (wasPlan && currentBuilding().complete()) hud();
         }
         updateHud();
     }
@@ -1127,16 +1077,16 @@ final class ColonyGame extends ApplicationAdapter {
         batch.setProjectionMatrix(stage.getCamera().combined);
         batch.begin();
         if (screen == Screen.COLONY) {
-            map.draw(batch, view, grid, personId, selected);
+            map.draw(batch, view, economy, grid, personId, selected);
             if (hover != null && tool == Tool.BUILD && placement != null)
                 map.preview(batch, blueprint.layout(hover, rotation), placement);
             else if (hover != null && tool.selectsArea())
                 map.selection(batch, dragStart == null ? hover : dragStart, hover,
                         view.map(), tool == Tool.CLEAR);
         } else if (world != null) {
-            scenery.draw(batch, view, false, 0, null);
+            scenery.draw(batch, view, economy, false, 0, null);
         } else {
-            scenery.draw(batch, illustration, false, 0, null);
+            scenery.draw(batch, illustration, illustrationEconomy, false, 0, null);
         }
         batch.setColor(Color.WHITE);
         batch.end();

@@ -1,5 +1,10 @@
 package com.colonystories.persistence;
 
+import com.colonystories.economy.internal.ItemStack;
+import com.colonystories.economy.internal.Resource;
+import com.colonystories.economy.internal.Stockpile;
+import static com.colonystories.economy.internal.Economy.*;
+
 import static com.colonystories.simulation.ColonySnapshot.*;
 
 import static org.junit.jupiter.api.Assertions.*;

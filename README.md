@@ -109,6 +109,37 @@ Para usar otra carpeta de guardados o generar la distribución de escritorio:
 La distribución queda en `desktop/build/install/desktop/`. Incluye las bibliotecas
 nativas de libGDX y necesita un JDK 25.
 
+## Arte local y derechos de autor
+
+El juego puede cargar **Cute Fantasy Free**, de **Kenmi**, desde
+`assets-local/cute-fantasy/` en el directorio de ejecución. Descargá el pack y
+extraé la carpeta `Cute_Fantasy_Free`. [Página oficial de Kenmi](https://kenmi-art.itch.io/cute-fantasy-rpg).
+
+Copiá el contenido de la carpeta extraída, incluido su `read_me.txt`. Ejecutá
+estos comandos desde la raíz del proyecto.
+
+```bash
+mkdir -p assets-local/cute-fantasy
+cp -a /ruta/Cute_Fantasy_Free/. assets-local/cute-fantasy/
+./gradlew :desktop:run
+```
+
+Se usan pasto, camino, agua, dos robles y una gallina estática. Los archivos
+faltantes, ilegibles o incompatibles conservan el arte generado. El menú de
+inicio acredita a Kenmi cuando se carga algún sprite del pack.
+
+Los derechos de Cute Fantasy pertenecen a Kenmi. La versión Free permite usar y
+modificar el arte en proyectos **no comerciales**. La licencia **prohíbe
+redistribuir o revender los archivos del pack, incluso modificados**. Conservá el
+aviso original en `read_me.txt`. [Licencia de la versión Free](https://kenmi-art.itch.io/cute-fantasy-rpg#free-version-license),
+[aclaración de Kenmi](https://itch.io/post/13790788).
+
+El arte de terceros se guarda en `assets-local/`, una carpeta local ignorada por
+Git y excluida de la distribución de Gradle. La distribución funciona con arte
+generado sin instalar el pack. Para usar Cute Fantasy con la distribución
+instalada, ejecutá su lanzador desde la raíz del proyecto o prepará la misma
+carpeta `assets-local/cute-fantasy/` en el directorio de ejecución.
+
 ## Verificación y módulos
 
 ```bash
@@ -121,6 +152,8 @@ nativas de libGDX y necesita un JDK 25.
   ventana o sin ella.
 - **persistence** guarda cada instantánea en una transacción H2. Lee los escenarios
   técnicos del esquema inicial y conserva su continuación.
+- **application** concentra las interacciones en objetos que implementan la interfaz
+  funcional `UseCase<Input, Output>` y coordinan simulación y persistencia.
 - **desktop** presenta el mapa y los inspectores mediante libGDX y LWJGL3.
 - **headless** conserva la demo técnica de 16 × 16 y los comandos `new`, `inspect`
   y `resume`. Al ejecutarse sin argumentos comprueba guardado y continuación

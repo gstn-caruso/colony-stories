@@ -1,19 +1,22 @@
 package com.colonystories.desktop;
 
+
+import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.utils.Disposable;
+import com.badlogic.gdx.utils.GdxRuntimeException;
 import com.colonystories.simulation.Terrain;
-import com.colonystories.simulation.ColonySnapshot.Resource;
+import com.colonystories.economy.ReadEconomy.Goods;
 
 import java.util.EnumMap;
 import java.util.Random;
 
 /**
- * Original pixel tiles and characters, drawn on a small integer grid with a shared woodland
- * palette.
+ * Shared atlas of procedural art and optional, locally installed Cute Fantasy sprites.
  */
 final class PixelArt implements Disposable {
     enum CommandIcon {
@@ -23,6 +26,7 @@ final class PixelArt implements Disposable {
     private final Pixmap atlas = new Pixmap(512, 256, Pixmap.Format.RGBA8888);
     private final Texture texture = new Texture(atlas);
     private int nextX, nextY, rowHeight;
+    private boolean cuteFantasyLoaded;
     final TextureRegion[][] ground = new TextureRegion[Terrain.values().length][8];
     final TextureRegion[] forest = new TextureRegion[4];
     final TextureRegion[] settlers = new TextureRegion[2];
@@ -33,8 +37,9 @@ final class PixelArt implements Disposable {
 
     PixelArt() {
         for (Terrain terrain : Terrain.values()) {
+            TextureRegion localTile = localTile(terrain);
             for (int variant = 0; variant < 8; variant++)
-                ground[terrain.ordinal()][variant] = tile(terrain, variant);
+                ground[terrain.ordinal()][variant] = localTile == null ? tile(terrain, variant) : localTile;
         }
         forest[0] = conifer(false);
         forest[1] = conifer(true);
@@ -67,8 +72,48 @@ final class PixelArt implements Disposable {
         atlas.dispose();
     }
 
-    TextureRegion pile(Resource resource) {
-        return resource == Resource.FOOD ? berries : logs;
+    TextureRegion pile(Goods resource) {
+        return resource == Goods.FOOD ? berries : logs;
+    }
+
+    boolean usesCuteFantasy() {
+        return cuteFantasyLoaded;
+    }
+
+    private TextureRegion localTile(Terrain terrain) {
+        String name = switch (terrain) {
+            case GRASS -> "Grass_Middle";
+            case SOIL -> "Path_Middle";
+            case WATER -> "Water_Middle";
+            default -> null;
+        };
+        return name == null ? null : localSprite("Tiles/" + name + ".png", 0, 0, 16, 16);
+    }
+
+    private TextureRegion localSprite(String path, int x, int y, int width, int height) {
+        FileHandle file = Gdx.files.local("assets-local/cute-fantasy/" + path);
+        if (!file.exists()) return null;
+        Pixmap source;
+        try {
+            source = new Pixmap(file);
+        } catch (GdxRuntimeException failure) {
+            Gdx.app.log("PixelArt", "No se pudo cargar el asset local: " + path);
+            return null;
+        }
+        try {
+            if (x + width > source.getWidth() || y + height > source.getHeight()) {
+                Gdx.app.log("PixelArt", "Recorte incompatible con el asset local: " + path);
+                return null;
+            }
+            Canvas sprite = new Canvas(width, height);
+            sprite.map.setBlending(Pixmap.Blending.None);
+            sprite.map.drawPixmap(source, 0, 0, x, y, width, height);
+            TextureRegion region = finish(sprite);
+            cuteFantasyLoaded = true;
+            return region;
+        } finally {
+            source.dispose();
+        }
     }
 
     private static final class Canvas {
@@ -201,6 +246,8 @@ final class PixelArt implements Disposable {
     }
 
     private TextureRegion hen() {
+        TextureRegion local = localSprite("Animals/Chicken/Chicken.png", 10, 10, 13, 14);
+        if (local != null) return local;
         Canvas c = new Canvas(16, 14);
         c.oval(1, 10, 13, 3, "2e433990");
         c.box(6, 9, 1, 4, "d88b51");
@@ -296,6 +343,10 @@ final class PixelArt implements Disposable {
     }
 
     private TextureRegion broadleaf(boolean gold) {
+        TextureRegion local = gold
+                ? localSprite("Outdoor decoration/Oak_Tree_Small.png", 37, 3, 23, 34)
+                : localSprite("Outdoor decoration/Oak_Tree.png", 11, 9, 41, 63);
+        if (local != null) return local;
         Canvas c = new Canvas(31, 36);
         String dark = gold ? "68703e" : "3c6247";
         String mid = gold ? "a1a451" : "6f914e";

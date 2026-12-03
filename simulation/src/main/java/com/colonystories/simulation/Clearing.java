@@ -1,5 +1,10 @@
 package com.colonystories.simulation;
 
+import com.colonystories.economy.internal.Bush;
+import com.colonystories.economy.internal.ItemStack;
+import com.colonystories.economy.internal.Resource;
+import com.colonystories.economy.internal.Tree;
+
 import com.colonystories.simulation.ColonySnapshot.*;
 
 import java.util.ArrayList;

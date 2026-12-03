@@ -4,6 +4,7 @@ plugins {
 
 def gdxVersion = '1.14.2'
 dependencies {
+    implementation project(':application')
     implementation project(':simulation')
     implementation project(':persistence')
     implementation platform('org.lwjgl:lwjgl-bom:3.4.3')
