@@ -22,23 +22,43 @@ Siguiente hito previsto al cierre de M0: M1, ciudadanos con roles y órdenes. No
 
 ## Objetivo del producto
 
-Construir un juego de gestión de colonias 2D. El MVP valida órdenes, trabajo por
-roles, necesidades básicas y animales con comportamiento instintivo. La visión
-posterior incorpora simulación social y generación de historias.
+Construir un juego de gestión de ciudades 2D que empieza con un asentamiento y
+crece hasta una red de ciudades que compiten por recursos, mercados y rutas
+entre regiones. El MVP valida órdenes, trabajo por roles, necesidades básicas
+y animales con comportamiento instintivo en el primer asentamiento.
 
 La prioridad inicial será un circuito sencillo y controlable en una colonia
 pequeña. La cantidad máxima de habitantes se decidirá con mediciones; todavía
 no hay una promesa de rendimiento ni una meta de miles de personajes detallados.
 
+### Progresión territorial y guerra comercial
+
+- **Ciudad.** Organizar trabajadores, construir barrios y sostener cadenas de
+  producción, almacenamiento y consumo. El excedente permite comerciar.
+- **Varias ciudades.** Fundar nuevas ciudades y especializarlas según sus
+  recursos y su demanda. Las mercancías viajan entre ellas por rutas con
+  tiempos, costos y capacidad. Cada ciudad conserva su propio inventario.
+- **Regiones.** Administrar una red cada vez mayor, con mercados regionales,
+  rutas alternativas y puntos de paso disputados. La vista regional permite
+  identificar dependencias y volver a una ciudad para corregirlas.
+- **Guerra comercial.** Competir por el acceso a mercancías y compradores con
+  aranceles, embargos, acuerdos preferenciales y control de los pasos comerciales.
+  Los rivales pueden responder con represalias o buscar otros proveedores y
+  rutas. Los efectos se ven en precios, existencias y producción de cada ciudad.
+
+Un primer escenario regional debería permitir que una ciudad dependa de las
+importaciones de otra, sufra un embargo y elija entre pagar más, redirigir sus
+envíos o desarrollar producción propia.
+
 ## Iteraciones
 
 - **Iteración 1 — MVP (M0–M6):** reglas sencillas; ciudadanos que siguen órdenes
   o tareas de su rol; animales que actúan por instinto. Sin generación narrativa.
-- **Iteración 2 — Post-MVP:** incorporar recuerdos, relaciones y la base narrativa,
-  junto con un LLM para redactar crónicas y proponer tramas a partir del mundo.
+- **Post-MVP:** ampliar la economía urbana al comercio entre ciudades y regiones,
+  y sumar competencia comercial a partir de esos flujos.
 
-El uso del LLM queda planificado para la segunda iteración. Su implementación
-comienza después de completar y validar el MVP en M6.
+Los recuerdos, las relaciones y la generación de crónicas quedan como
+ampliaciones narrativas posteriores al MVP.
 
 ## Alcance del MVP
 
@@ -58,13 +78,12 @@ comienza después de completar y validar el MVP en M6.
 
 Quedan para futuras iteraciones el combate complejo, el mundo regional,
 multijugador, sociedades de miles de habitantes, modding ejecutable y gráficos 3D.
-También quedan para ampliaciones posteriores los techos, niveles verticales,
+También quedan para ampliaciones posteriores los efectos de los techos, niveles verticales,
 fluidos y crecimiento de la vegetación silvestre.
 También quedan fuera del MVP personalidad, recuerdos sociales, relaciones,
 selección por utilidad, director narrativo, incidentes con fines de trama,
 crónicas y generación de historias, incluso mediante plantillas. El registro
 operativo de órdenes, errores y acciones sirve para inspección y diagnóstico.
-La narrativa y la integración del LLM pertenecen a la segunda iteración.
 
 ## Mapa y mundo del MVP
 
@@ -304,7 +323,7 @@ los ciudadanos y observar animales por instinto. El MVP funciona sin sistemas de
 generación de historias. El informe de rendimiento indica hardware, escenario,
 población, duración y métricas, sin extrapolar resultados a escalas que no se probaron.
 
-## Iteración 2 — Narrativa con LLM (post-MVP)
+## Ampliación narrativa con LLM (post-MVP)
 
 Dependencia de entrada: M0–M6 completados y MVP validado. Esta iteración incorpora
 el LLM como escritor y director narrativo; la simulación conserva la autoridad
@@ -365,9 +384,10 @@ Las pruebas deben verificar reglas y resultados, con énfasis en:
 - Guardados H2 consistentes, reversión ante fallo y carga de versiones compatibles.
 
 La revisión manual del MVP cubre cámara, legibilidad, selección, asignación de
-roles, órdenes y explicación de estados. La segunda iteración agrega pruebas de
-recuerdos, relaciones, propuestas narrativas y revisión de la crónica. El plan
-documental actual no requiere pruebas automatizadas.
+roles, órdenes y explicación de estados. La ampliación económica debe verificar
+existencias en tránsito, tiempos de entrega y los efectos de embargos y rutas
+alternativas. La ampliación narrativa agrega pruebas de recuerdos, relaciones y
+propuestas, además de la revisión de la crónica.
 
 ## Decisiones por resolver durante el desarrollo
 
@@ -379,8 +399,8 @@ documental actual no requiere pruebas automatizadas.
 - Estilo visual e interfaz definitiva: después de validar el circuito de M3.
 - Escala final y nivel de detalle social por habitante: después de M6.
 - Modelo local o API, proveedor, límites de contexto y presupuesto del LLM:
-  decidir al iniciar la segunda iteración, con mediciones sobre escenarios del MVP.
-- Personalidad, relaciones, efectos y decaimiento de recuerdos: segunda iteración.
+  decidir al iniciar la ampliación narrativa, con mediciones sobre escenarios del MVP.
+- Personalidad, relaciones, efectos y decaimiento de recuerdos: ampliación narrativa.
 
 ## Próxima tarea concreta
 
@@ -389,5 +409,5 @@ constructor y recolector, cola de órdenes, trabajo de transporte y reservas.
 Extender la instantánea y el esquema H2 para ese estado, verificando que guardar
 y cargar a mitad de una orden conserve su ejecución. Mantener las tareas
 posteriores de M2–M6 y la escritura en segundo plano como pendientes explícitos.
-La generación narrativa y la integración del LLM quedan reservadas para la
-segunda iteración post-MVP.
+La generación narrativa y la integración del LLM quedan para la ampliación
+narrativa posterior al MVP.

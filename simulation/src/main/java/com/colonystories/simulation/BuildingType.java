@@ -19,8 +19,20 @@ public enum BuildingType {
         this.work = work;
     }
 
+    public int width(int rotation) {
+        return rotation % 2 == 0 ? width : height;
+    }
+
+    public int height(int rotation) {
+        return rotation % 2 == 0 ? height : width;
+    }
+
     public record Layout(
-            List<Cell> footprint, List<Cell> walls, List<Cell> inside, Cell door, Cell approach) {}
+            List<Cell> footprint, List<Cell> walls, List<Cell> inside, Cell door, Cell approach) {
+        public boolean needsTreeCleared(Cell cell) {
+            return approach.equals(cell) || footprint.contains(cell);
+        }
+    }
 
     public Layout layout(Cell origin, int rotation) {
         List<Cell> footprint = new ArrayList<>();

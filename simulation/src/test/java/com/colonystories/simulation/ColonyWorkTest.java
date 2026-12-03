@@ -94,6 +94,57 @@ class ColonyWorkTest {
     }
 
     @Test
+    void cancellingConstructionStopsAutomaticFellingAndKeepsTheTreesProgress() {
+        Cell tree = new Cell(1, 2);
+        WorldState world = flat(List.of(), Map.of(), List.of(person(1, Role.GATHER), person(2, Role.FREE)),
+                Map.of(tree, new Tree(false, 0)));
+        Colony colony = world.colony();
+        long plan = colony.place(BuildingType.CABIN, new Cell(4, 7), 0);
+        world.advanceTicks(1);
+        assertEquals(plan, colony.snapshot().colonists().getFirst().job().buildingId());
+        assertEquals(new Tree(false, 1), colony.snapshot().trees().get(tree));
+
+        assertTrue(colony.cancel(plan));
+        world.advanceTicks(CHOP_TICKS);
+        assertEquals(new Tree(false, 1), colony.snapshot().trees().get(tree));
+        assertTrue(colony.snapshot().piles().isEmpty());
+    }
+
+    @Test
+    void woodInStorageAndInTransitSuppliesConstructionWithoutFelling() {
+        Cell tree = new Cell(1, 2);
+        var carrier = person(2, Role.FREE).carry(Resource.WOOD, 3, Job.IDLE);
+        WorldState world = flat(List.of(), Map.of(OUTDOOR, 5), List.of(person(1, Role.GATHER), carrier),
+                Map.of(tree, new Tree(false, 0)));
+        Colony colony = world.colony();
+        colony.place(BuildingType.CABIN, new Cell(4, 7), 0);
+        world.advanceTicks(120);
+        assertTrue(colony.snapshot().buildings().getFirst().complete());
+        assertEquals(new Tree(false, 0), colony.snapshot().trees().get(tree));
+    }
+
+    @Test
+    void aWorkerStepsOffTheWallBeforeTheBuilderFinishesIt() {
+        Cell origin = new Cell(5, 5);
+        var plan = new Building(3, BuildingType.CABIN, origin, 0, false, BuildingType.CABIN.wood,
+                BuildingType.CABIN.work - 1, FULL_CONDITION);
+        Cell stand = plan.layout().inside().getFirst();
+        Cell tree = origin.plus(-1, 0);
+        var builder = new Colonist(1, "Alba", stand, Role.FREE, 0, new Job(Action.WORK, plan.id(), null, stand, 0));
+        var gatherer = new Colonist(2, "Bruno", origin, Role.GATHER, 0, new Job(Action.CHOP, 0, tree, origin, 0));
+        WorldState world = flat(List.of(plan), Map.of(), List.of(builder, gatherer), Map.of(tree, new Tree(true, 0)));
+
+        world.advanceTicks(1);
+        var after = world.colony().snapshot();
+        assertFalse(after.buildings().getFirst().complete());
+        assertEquals(Action.MOVE, after.colonists().getLast().job().action());
+        world.advanceTicks(4);
+        after = world.colony().snapshot();
+        assertTrue(after.buildings().getFirst().complete());
+        assertFalse(plan.layout().walls().contains(after.colonists().getLast().position()));
+    }
+
+    @Test
     void removingAStockpileReleasesIncomingJobsAndPreservesWood() {
         Cell source = new Cell(4, 1);
         var picker = person(1, Role.HAUL)

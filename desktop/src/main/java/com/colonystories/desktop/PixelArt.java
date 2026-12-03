@@ -9,22 +9,27 @@ import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.utils.Disposable;
 import com.badlogic.gdx.utils.GdxRuntimeException;
+import com.colonystories.simulation.BuildingType;
 import com.colonystories.simulation.Terrain;
 import com.colonystories.economy.ReadEconomy.Goods;
 
 import java.util.EnumMap;
+import java.util.Locale;
 import java.util.Random;
 
 /**
  * Shared atlas of procedural art and optional, locally installed Cute Fantasy sprites.
  */
 final class PixelArt implements Disposable {
+    private static final int BUILDING_PIXELS_PER_TILE = 16;
+
     enum CommandIcon {
         INSPECT, CHOP, STOCK, BUILD, CLEAR, HARVEST, PLANT, GRID
     }
 
     private final Pixmap atlas = new Pixmap(512, 256, Pixmap.Format.RGBA8888);
     private final Texture texture = new Texture(atlas);
+    private final EnumMap<BuildingType, TextureRegion[]> buildings = new EnumMap<>(BuildingType.class);
     private int nextX, nextY, rowHeight;
     private boolean cuteFantasyLoaded;
     final TextureRegion[][] ground = new TextureRegion[Terrain.values().length][8];
@@ -54,6 +59,7 @@ final class PixelArt implements Disposable {
         floor = boards();
         door = entrance();
         berth = bed();
+        for (BuildingType type : BuildingType.values()) buildings.put(type, loadBuilding(type));
         lettuces[0] = lettuce(false);
         lettuces[1] = lettuce(true);
         appleTree = appleTree(false, false, false);
@@ -74,6 +80,25 @@ final class PixelArt implements Disposable {
 
     TextureRegion pile(Goods resource) {
         return resource == Goods.FOOD ? berries : logs;
+    }
+
+    TextureRegion building(BuildingType type, int rotation) {
+        return buildings.get(type)[rotation];
+    }
+
+    private TextureRegion[] loadBuilding(BuildingType type) {
+        String name = type.name().toLowerCase(Locale.ROOT);
+        Texture sheet = new Texture(Gdx.files.classpath("buildings/" + name + ".png"));
+        sheet.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+        // The four turns sit left to right in square frames, with the footprint at the top left.
+        int frame = Math.max(type.width, type.height) * BUILDING_PIXELS_PER_TILE;
+        TextureRegion[] turns = new TextureRegion[4];
+        for (int rotation = 0; rotation < turns.length; rotation++) {
+            int width = type.width(rotation) * BUILDING_PIXELS_PER_TILE;
+            int height = type.height(rotation) * BUILDING_PIXELS_PER_TILE;
+            turns[rotation] = new TextureRegion(sheet, rotation * frame, 0, width, height);
+        }
+        return turns;
     }
 
     boolean usesCuteFantasy() {
@@ -470,6 +495,7 @@ final class PixelArt implements Disposable {
 
     @Override
     public void dispose() {
+        for (TextureRegion[] turns : buildings.values()) turns[0].getTexture().dispose();
         texture.dispose();
     }
 }

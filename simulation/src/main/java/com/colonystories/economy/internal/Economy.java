@@ -66,11 +66,6 @@ public final class Economy {
         return trees.containsKey(cell);
     }
 
-    public boolean hasMarkedTree(Cell cell) {
-        Tree tree = trees.get(cell);
-        return tree != null && tree.marked();
-    }
-
     public boolean hasBush(Cell cell) {
         return bushes.containsKey(cell);
     }
@@ -158,7 +153,7 @@ public final class Economy {
     public boolean chop(Cell cell, long owner) {
         Tree tree = trees.get(cell);
         if (tree.progress() + 1 < CHOP_TICKS) {
-            trees.put(cell, new Tree(true, tree.progress() + 1));
+            trees.put(cell, new Tree(tree.marked(), tree.progress() + 1));
             return false;
         }
         if (storageSpace(cell, Resource.WOOD, owner) < TREE_WOOD) return false;
@@ -168,12 +163,16 @@ public final class Economy {
     }
 
     /** An exhausted harvest finishes its job; a full pile keeps the worker waiting. */
-    public boolean harvest(Cell cell, long owner) {
-        int units = harvestUnits(cell);
-        if (units == 0) return true;
+    public boolean harvest(Cell cell, long owner, boolean clearPlot) {
+        int units = harvestUnits(cell, clearPlot);
         if (storageSpace(cell, Resource.FOOD, owner) < units) return false;
-        addUnits(cell, Resource.FOOD, units);
-        if (bushes.remove(cell) == null) foodPlots.computeIfPresent(cell, (key, plot) -> plot.afterHarvest());
+        if (units > 0) addUnits(cell, Resource.FOOD, units);
+        if (clearPlot) {
+            bushes.remove(cell);
+            removePlanting(cell);
+        } else if (units > 0 && bushes.remove(cell) == null) {
+            foodPlots.computeIfPresent(cell, (key, plot) -> plot.afterHarvest());
+        }
         return true;
     }
 
@@ -198,18 +197,15 @@ public final class Economy {
         return meal;
     }
 
-    public Job chopJob(Colonist person, ToIntFunction<Cell> access) {
+    public Job chopJob(Colonist person, ToIntFunction<Cell> access, long buildingId) {
+        return chopJob(person, access, buildingId, trees.keySet());
+    }
+
+    public Job chopJob(Colonist person, ToIntFunction<Cell> access, long buildingId, Iterable<Cell> candidates) {
         Cell target = null, stand = null;
         int nearest = Integer.MAX_VALUE;
-        for (var entry : trees.entrySet()) {
-            Cell tree = entry.getKey();
-            if (!entry.getValue().marked()
-                    || people.stream()
-                            .anyMatch(
-                                    p ->
-                                            p.id() != person.id()
-                                                    && p.job().action() == Action.CHOP
-                                                    && tree.equals(p.job().source()))) continue;
+        for (Cell tree : candidates) {
+            if (!canFell(person, tree, buildingId)) continue;
             for (Cell adjacent : tree.neighbors()) {
                 int distance = access.applyAsInt(adjacent);
                 if (distance >= 0 && distance < nearest && !reservedStand(person, adjacent)) {
@@ -219,7 +215,35 @@ public final class Economy {
                 }
             }
         }
-        return target == null ? null : new Job(Action.CHOP, 0, target, stand, 0);
+        return target == null ? null : new Job(Action.CHOP, buildingId, target, stand, 0);
+    }
+
+    public boolean canFell(Colonist person, Cell cell, long buildingId) {
+        Tree tree = trees.get(cell);
+        if (tree == null || (!tree.marked() && buildingId == 0)) return false;
+        for (Colonist other : people) {
+            if (other.id() != person.id() && other.job().action() == Action.CHOP
+                    && cell.equals(other.job().source())) return false;
+        }
+        return storageSpace(cell, Resource.WOOD, person.id()) >= TREE_WOOD;
+    }
+
+    public long reachableWood(ToIntFunction<Cell> access, long fellerId) {
+        long wood = 0;
+        for (var entry : piles.entrySet()) {
+            if (entry.getValue().resource() == Resource.WOOD && access.applyAsInt(entry.getKey()) >= 0)
+                wood += entry.getValue().units();
+        }
+        for (Colonist person : people) {
+            if (person.cargoType() == Resource.WOOD && access.applyAsInt(person.position()) >= 0)
+                wood += person.cargo();
+            Job job = person.job();
+            if (person.id() != fellerId && job.action() == Action.CHOP
+                    && access.applyAsInt(job.destination()) >= 0
+                    && storageSpace(job.source(), Resource.WOOD, person.id()) >= TREE_WOOD)
+                wood += TREE_WOOD;
+        }
+        return wood;
     }
 
     public Job harvestJob(Colonist person, ToIntFunction<Cell> access) {
@@ -249,9 +273,16 @@ public final class Economy {
         return target == null ? null : new Job(Action.HARVEST, 0, null, target, 0);
     }
 
-    public int harvestUnits(Cell cell) {
+    public boolean canHarvest(Colonist person, Cell cell, boolean clearPlot) {
+        int units = harvestUnits(cell, clearPlot);
+        boolean canClear = clearPlot && (bushes.containsKey(cell) || foodPlots.containsKey(cell));
+        return (units > 0 || canClear) && !reservedStand(person, cell)
+                && storageSpace(cell, Resource.FOOD, person.id()) >= units;
+    }
+
+    private int harvestUnits(Cell cell, boolean clearPlot) {
         Bush bush = bushes.get(cell);
-        if (bush != null && bush.marked()) return bush.units();
+        if (bush != null && (clearPlot || bush.marked())) return bush.units();
         FoodPlot plot = foodPlots.get(cell);
         return plot == null ? 0 : plot.units();
     }
@@ -266,10 +297,10 @@ public final class Economy {
 
     private int storageRank(Cell cell, Resource resource) {
         Building site = buildingAt.apply(cell);
-        if (site != null
-                && site.complete()
-                && site.type() == BuildingType.DEPOT
-                && interiorCells.apply(site).contains(cell)) return 2;
+        if (site != null) {
+            return site.complete() && site.type() == BuildingType.DEPOT
+                    && interiorCells.apply(site).contains(cell) ? 2 : 0;
+        }
         Stockpile filter = stockpiles.get(cell);
         return filter != null && filter.accepts(resource) ? 1 : 0;
     }
@@ -331,11 +362,41 @@ public final class Economy {
     }
 
     private boolean canDrop(Colonist person, Cell cell) {
-        Resource resource = person.cargoType();
+        return dropSpace(cell, person.cargoType(), person.id()) >= person.cargo();
+    }
+
+    private int dropSpace(Cell cell, Resource resource, long owner) {
         boolean compatibleCell = storageRank(cell, resource) > 0
                 || (buildingAt.apply(cell) == null && !stockpiles.containsKey(cell) && !bushes.containsKey(cell)
                         && !foodPlots.containsKey(cell));
-        return compatibleCell && storageSpace(cell, resource, person.id()) >= person.cargo();
+        return compatibleCell ? storageSpace(cell, resource, owner) : 0;
+    }
+
+    public Job clearPile(Colonist person, ToIntFunction<Cell> access, Cell source, Cell stand, long site, int woodNeeded) {
+        ItemStack pile = piles.get(source);
+        if (pile == null || access.applyAsInt(source) < 0) return null;
+        Resource resource = pile.resource();
+        int units = Math.min(CARRY_LIMIT, availableUnits(source, resource, person.id()));
+        if (units <= 0) return null;
+        if (resource == Resource.WOOD && stand != null && woodNeeded > 0) {
+            return new Job(Action.PICK_UP, site, source, stand, Math.min(units, woodNeeded), resource);
+        }
+
+        Cell destination = null;
+        int nearest = Integer.MAX_VALUE, amount = 0;
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                Cell cell = new Cell(x, y);
+                int distance = access.applyAsInt(cell);
+                if (distance < 0 || distance >= nearest) continue;
+                int space = dropSpace(cell, resource, person.id());
+                if (space <= 0) continue;
+                destination = cell;
+                nearest = distance;
+                amount = Math.min(units, space);
+            }
+        }
+        return destination == null ? null : new Job(Action.PICK_UP, 0, source, destination, amount, resource);
     }
 
     public Job transferJob(

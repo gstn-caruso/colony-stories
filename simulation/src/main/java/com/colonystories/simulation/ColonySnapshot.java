@@ -54,6 +54,7 @@ public record ColonySnapshot(
         if (colonists.size() != 2) throw new IllegalArgumentException("Se esperaban dos colonos");
         Set<Long> ids = new HashSet<>();
         Set<Cell> occupied = new HashSet<>();
+        Set<Cell> finishedFootprints = new HashSet<>();
         Map<Long, Building> sites = new HashMap<>();
         Set<Cell> coops = new HashSet<>();
         for (Cell cell : trees.keySet()) checkCell(map, cell);
@@ -71,6 +72,7 @@ public record ColonySnapshot(
                 checkCell(map, cell);
                 if (!occupied.add(cell))
                     throw new IllegalArgumentException("Edificios superpuestos");
+                if (site.complete()) finishedFootprints.add(cell);
             }
         }
         for (var entry : foodPlots.entrySet()) {
@@ -78,7 +80,7 @@ public record ColonySnapshot(
             checkCell(map, cell);
             FoodPlot plot = Objects.requireNonNull(entry.getValue());
             if (trees.containsKey(cell) || bushes.containsKey(cell) || stockpiles.containsKey(cell)
-                    || (plot.kind() == FoodPlot.Kind.COOP ? !coops.remove(cell) : occupied.contains(cell))) {
+                    || (plot.kind() == FoodPlot.Kind.COOP ? !coops.remove(cell) : finishedFootprints.contains(cell))) {
                 throw new IllegalArgumentException("Parcela superpuesta o gallinero inválido");
             }
         }
@@ -94,9 +96,7 @@ public record ColonySnapshot(
             Job job = person.job();
             checkJobCells(map, job);
             checkJobCells(map, person.pausedJob());
-            if (job.buildingId() != 0
-                    || job.action() == Action.WORK
-                    || job.action() == Action.SHELTER) {
+            if ((job.transfers() && job.buildingId() != 0) || job.action() == Action.WORK || job.action() == Action.SHELTER) {
                 Building target = sites.get(job.buildingId());
                 if (target == null || !target.layout().inside().contains(job.destination())) {
                     throw new IllegalArgumentException("Destino de obra inválido");
@@ -108,14 +108,22 @@ public record ColonySnapshot(
             switch (job.action()) {
                 case CHOP -> {
                     Tree tree = trees.get(job.source());
-                    if (tree == null || !tree.marked() || !felling.add(job.source())) {
+                    Building construction = sites.get(job.buildingId());
+                    if (tree == null || !felling.add(job.source())
+                            || (job.buildingId() == 0 ? !tree.marked()
+                                    : construction == null || construction.complete())) {
                         throw new IllegalArgumentException("Reserva de tala inválida");
                     }
                 }
                 case HARVEST -> {
                     Bush bush = bushes.get(job.destination());
                     FoodPlot plot = foodPlots.get(job.destination());
-                    boolean ready = (bush != null && bush.marked()) || (plot != null && plot.units() > 0);
+                    Building construction = sites.get(job.buildingId());
+                    boolean ready = job.buildingId() == 0
+                            ? (bush != null && bush.marked()) || (plot != null && plot.units() > 0)
+                            : construction != null && !construction.complete()
+                                    && construction.layout().footprint().contains(job.destination())
+                                    && (bush != null || plot != null);
                     if (!ready || !harvesting.add(job.destination())) {
                         throw new IllegalArgumentException("Reserva de recolección inválida");
                     }
@@ -181,6 +189,7 @@ public record ColonySnapshot(
 
     /**
      * destination is the reserved stand or storage cell. source is the tree or the reserved pile.
+     * A felling or harvest job can reference the construction that requested the work.
      */
     public record Job(Action action, long buildingId, Cell source, Cell destination, int units,
             Resource resource) {
@@ -193,8 +202,8 @@ public record ColonySnapshot(
         public Job {
             Objects.requireNonNull(action);
             boolean usesResource = action == Action.PICK_UP || action == Action.DELIVER || action == Action.EAT;
-            boolean usesBuilding = action == Action.PICK_UP || action == Action.DELIVER
-                    || action == Action.WORK || action == Action.SHELTER;
+            boolean usesBuilding = action == Action.CHOP || action == Action.HARVEST || action == Action.PICK_UP
+                    || action == Action.DELIVER || action == Action.WORK || action == Action.SHELTER;
             if ((action == Action.IDLE) != (destination == null)
                     || ((action == Action.PICK_UP || action == Action.CHOP) != (source != null))
                     || buildingId < 0 || (!usesBuilding && buildingId != 0)

@@ -26,7 +26,7 @@ final class Theme implements Disposable {
             WHITE = "f3efe4",
             INK = "221c15";
     private static final int FONT_RASTER_SCALE = 2;
-    final BitmapFont body, button, small, heading, title;
+    final BitmapFont body, button, small, hudTitle, heading, title;
     private final PixelArt art;
 
     Theme(PixelArt art) {
@@ -34,6 +34,7 @@ final class Theme implements Disposable {
         body = font("Barlow-Regular", 19);
         button = font("Barlow-SemiBold", 18);
         small = font("Barlow-SemiBold", 15);
+        hudTitle = font("Barlow-SemiBold", 23);
         heading = font("YoungSerif-Regular", 29);
         title = font("YoungSerif-Regular", 66);
     }
@@ -151,6 +152,6 @@ final class Theme implements Disposable {
 
     @Override
     public void dispose() {
-        List.of(body, button, small, heading, title).forEach(BitmapFont::dispose);
+        List.of(body, button, small, hudTitle, heading, title).forEach(BitmapFont::dispose);
     }
 }

@@ -10,14 +10,17 @@ import com.colonystories.simulation.WorldState;
 public final class Blueprints {
     public record PlacementRequest(WorldState world, BuildingType type, Cell origin, int rotation) {}
     public record Cancellation(WorldState world, long buildingId) {}
+    public record ClearanceRequest(WorldState world, long buildingId) {}
     public static final UseCases.Key<PlacementRequest, Colony.Placement> PREVIEW = new UseCases.Key<>("construction.preview");
     public static final UseCases.Key<PlacementRequest, Long> PLACE = new UseCases.Key<>("construction.place");
     public static final UseCases.Key<Cancellation, Boolean> CANCEL = new UseCases.Key<>("construction.cancel");
+    public static final UseCases.Key<ClearanceRequest, Boolean> NEEDS_CLEARING = new UseCases.Key<>("construction.needsClearing");
 
     public static void register(UseCases useCases) {
         useCases.register(PREVIEW, new Preview());
         useCases.register(PLACE, new Place());
         useCases.register(CANCEL, new Cancel());
+        useCases.register(NEEDS_CLEARING, input -> input.world().colony().siteNeedsClearing(input.buildingId()));
     }
 
     private Blueprints() {}

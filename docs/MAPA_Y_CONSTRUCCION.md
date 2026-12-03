@@ -145,7 +145,9 @@ lugar. Entre destinos equivalentes se aplica un desempate estable.
 
 El jugador coloca planos de paredes, puertas, pisos y camas. Un plano valida
 límites del mapa, suelo, orientación, huella y solapamientos antes de aceptarse.
-Un obstáculo natural debe retirarse antes de aceptar un plano en su lugar.
+Un plano puede ocupar el lugar de un colono, un árbol o un recurso aprovechable.
+Las tareas de despeje incluyen talar, cosechar y trasladar pilas. Los colonos se
+apartan de las futuras paredes antes del cierre.
 El MVP admite una sola obra activa por casilla; un piso se termina antes de
 planificar una pared o un mueble encima.
 
