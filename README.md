@@ -152,6 +152,8 @@ carpeta `assets-local/cute-fantasy/` en el directorio de ejecución.
   ventana o sin ella.
 - **persistence** guarda cada instantánea en una transacción H2. Lee los escenarios
   técnicos del esquema inicial y conserva su continuación.
+- **application** concentra las interacciones en objetos que implementan la interfaz
+  funcional `UseCase<Input, Output>` y coordinan simulación y persistencia.
 - **desktop** presenta el mapa y los inspectores mediante libGDX y LWJGL3.
 - **headless** conserva la demo técnica de 16 × 16 y los comandos `new`, `inspect`
   y `resume`. Al ejecutarse sin argumentos comprueba guardado y continuación
