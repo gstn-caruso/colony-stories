@@ -9,16 +9,20 @@ import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
+import com.badlogic.gdx.math.Rectangle;
 import com.colonystories.simulation.*;
 import com.colonystories.simulation.ColonySnapshot.*;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 final class MapPainter {
     float centerX = 32.5f, centerY = 32.5f, tile = 36;
     private float right, bottom, top;
     private float focusX, focusY;
+    private int worldWidth = 64, worldHeight = 64;
     private final PixelArt art;
     private final BitmapFont small;
     private final boolean scenery;
@@ -36,6 +40,7 @@ final class MapPainter {
         this.top = top;
         focusX = right / 2 + (scenery ? 75 : 0);
         focusY = (bottom + top) / 2 + (scenery ? 6 : 0);
+        if (!scenery) centerOn(centerX, centerY);
     }
 
     boolean contains(float x, float y) {
@@ -49,8 +54,25 @@ final class MapPainter {
     }
 
     void pan(float dx, float dy) {
-        centerX = Math.clamp(centerX + dx, 0, 64);
-        centerY = Math.clamp(centerY + dy, 0, 64);
+        centerOn(centerX + dx, centerY + dy);
+    }
+
+    void setWorldSize(MapSnapshot bounds) {
+        worldWidth = bounds.width();
+        worldHeight = bounds.height();
+        centerOn(centerX, centerY);
+    }
+
+    void centerOn(float x, float y) {
+        float halfWidth = Math.min(right / (2 * tile), worldWidth / 2f);
+        float halfHeight = Math.min((top - bottom) / (2 * tile), worldHeight / 2f);
+        centerX = Math.clamp(x, halfWidth, worldWidth - halfWidth);
+        centerY = Math.clamp(y, halfHeight, worldHeight - halfHeight);
+    }
+
+    void visibleCells(Rectangle bounds) {
+        bounds.set(centerX - focusX / tile, centerY + (bottom - focusY) / tile,
+                right / tile, (top - bottom) / tile);
     }
 
     Cell cell(float x, float y) {
@@ -95,6 +117,7 @@ final class MapPainter {
             ReadEconomy.View economy,
             boolean grid,
             long selectedId,
+            long interiorId,
             Cell selectedCell) {
         Cell min = cell(-tile, bottom - 2 * tile), max = cell(right + tile, top + tile);
         ColonySnapshot colony = world.colony();
@@ -128,8 +151,31 @@ final class MapPainter {
                 }
             }
         }
-        for (Building site : colony.buildings()) drawBuilding(b, site);
+        Cell selectedPersonCell = colony.colonists().stream()
+                .filter(person -> person.id() == selectedId)
+                .map(Colonist::position)
+                .findFirst().orElse(null);
+        Map<Integer, List<Building>> exteriorsByRow = new HashMap<>();
+        for (Building site : colony.buildings()) {
+            Cell origin = site.origin();
+            if (origin.x() > x1 || origin.x() + site.type().width(site.rotation()) <= x0
+                    || origin.y() > y1 || origin.y() + site.type().height(site.rotation()) <= y0) continue;
+            if (!site.complete()) {
+                drawPlan(b, site.layout());
+            } else if (site.id() == interiorId
+                    || selectedPersonCell != null && site.layout().footprint().contains(selectedPersonCell)) {
+                drawInterior(b, site);
+            } else {
+                // Sort exteriors with trees and people by the bottom edge of their footprint.
+                int baseRow = Math.max(y0, origin.y());
+                exteriorsByRow.computeIfAbsent(baseRow, row -> new ArrayList<>()).add(site);
+            }
+        }
         for (int row = y1; row >= y0; row--) {
+            List<Building> exteriors = exteriorsByRow.get(row);
+            if (exteriors != null) {
+                for (Building site : exteriors) drawExterior(b, site);
+            }
             for (int col = x0; col <= x1; col++) {
                 Cell c = new Cell(col, row);
                 Tree tree = economy.treeAt(c);
@@ -221,18 +267,33 @@ final class MapPainter {
         }
     }
 
-    private void drawBuilding(Batch b, Building site) {
-        var layout = site.layout();
-        if (!site.complete()) {
-            for (Cell c : layout.footprint()) {
-                rect(b, x(c), y(c), tile, tile, "476e7599");
-                outline(b, c, "cbe3c39a", 1);
-            }
-            for (Cell c : layout.walls())
-                rect(b, x(c) + tile * .15f, y(c) + tile * .15f, tile * .7f, tile * .7f, "d3ddbd66");
-            outline(b, layout.door(), "ffe5a2", 3);
-            return;
+    private void drawPlan(Batch b, BuildingType.Layout layout) {
+        for (Cell c : layout.footprint()) {
+            rect(b, x(c), y(c), tile, tile, "476e7599");
+            outline(b, c, "cbe3c39a", 1);
         }
+        for (Cell c : layout.walls())
+            rect(b, x(c) + tile * .15f, y(c) + tile * .15f, tile * .7f, tile * .7f, "d3ddbd66");
+        outline(b, layout.door(), "ffe5a2", 3);
+    }
+
+    private void drawExterior(Batch b, Building site) {
+        buildingSprite(b, site.type(), site.origin(), site.rotation(), Color.WHITE);
+        if (site.type() == BuildingType.COOP || site.needsRepair()) {
+            var layout = site.layout();
+            if (site.type() == BuildingType.COOP) drawChicken(b, layout.inside().getFirst());
+            if (site.needsRepair()) outline(b, layout.door(), "f9a263", 3);
+        }
+    }
+
+    private void buildingSprite(Batch b, BuildingType type, Cell origin, int rotation, Color tint) {
+        b.setColor(tint);
+        b.draw(art.building(type, rotation), x(origin), y(origin),
+                type.width(rotation) * tile, type.height(rotation) * tile);
+    }
+
+    private void drawInterior(Batch b, Building site) {
+        var layout = site.layout();
         for (Cell c : layout.footprint()) sprite(b, art.floor, x(c), y(c), tile, tile);
         for (Cell c : layout.walls()) sprite(b, art.wall, x(c), y(c), tile, tile);
         Cell door = layout.door();
@@ -258,22 +319,28 @@ final class MapPainter {
                         tile * .7f,
                         tile * .85f);
         } else if (site.type() == BuildingType.COOP) {
-            for (Cell c : layout.inside())
-                sprite(b, art.hen, x(c) + tile * .38f, y(c) + tile * .42f, tile * .55f, tile * .48f);
+            for (Cell c : layout.inside()) drawChicken(b, c);
         }
         if (site.needsRepair()) outline(b, door, "f9a263", 3);
     }
 
-    void preview(Batch b, BuildingType.Layout layout, Colony.Placement placement) {
+    private void drawChicken(Batch b, Cell c) {
+        sprite(b, art.hen, x(c) + tile * .38f, y(c) + tile * .42f, tile * .55f, tile * .48f);
+    }
+
+    void preview(Batch b, BuildingType type, Cell origin, int rotation, Colony.Placement placement) {
+        BuildingType.Layout layout = type.layout(origin, rotation);
+        boolean valid = placement.valid();
+        String fill = valid ? "d2e8a84d" : "dc947a55";
+        String edge = valid ? "fff4ccb3" : "ffc0a8cc";
         for (Cell c : layout.footprint()) {
-            rect(b, x(c), y(c), tile, tile, placement.valid() ? "d2e8a880" : "dc947a88");
-            outline(b, c, "fff4cc", 1);
+            rect(b, x(c), y(c), tile, tile, fill);
         }
-        for (Cell c : layout.walls())
-            rect(b, x(c) + tile * .14f, y(c) + tile * .14f, tile * .72f, tile * .72f, "f3efd285");
+        buildingSprite(b, type, origin, rotation, color(valid ? "ffffffad" : "eda08783"));
+        for (Cell c : layout.footprint()) outline(b, c, edge, 1);
         outline(b, layout.door(), "fff2a2", 4);
         outline(b, layout.approach(), "fff2a2", 2);
-        if (!placement.valid()) outline(b, placement.problem(), "b03c33", 4);
+        if (!valid) outline(b, placement.problem(), "b03c33", 4);
         b.setColor(Color.WHITE);
     }
 

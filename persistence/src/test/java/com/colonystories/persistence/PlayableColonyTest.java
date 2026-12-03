@@ -1,8 +1,11 @@
 package com.colonystories.persistence;
 
+import com.colonystories.economy.internal.Bush;
+import com.colonystories.economy.internal.FoodPlot;
 import com.colonystories.economy.internal.ItemStack;
 import com.colonystories.economy.internal.Resource;
 import com.colonystories.economy.internal.Stockpile;
+import com.colonystories.economy.internal.Tree;
 import static com.colonystories.economy.internal.Economy.*;
 
 import static com.colonystories.simulation.ColonySnapshot.*;
@@ -16,7 +19,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.function.BooleanSupplier;
 
 class PlayableColonyTest {
@@ -92,6 +97,7 @@ class PlayableColonyTest {
     void switchingRolesAndCancellingAPlanReleaseClaimsAndKeepAllWood() {
         WorldState world = WorldState.newColony("Claro", 8);
         Colony colony = world.colony();
+        int originalTrees = colony.snapshot().trees().size();
         long id = colony.place(BuildingType.CABIN, new Cell(28, 33), 0);
         colony.markTree(new Cell(26, 32), true);
         colony.assign(1, Role.GATHER);
@@ -104,7 +110,8 @@ class PlayableColonyTest {
         until(world, () -> building(colony, id).delivered() > 0);
         assertTrue(colony.cancel(id));
         world.advanceTicks(30);
-        assertEquals(TREE_WOOD, remainingWood(colony.snapshot()));
+        int treesFelled = originalTrees - colony.snapshot().trees().size();
+        assertEquals(treesFelled * TREE_WOOD, remainingWood(colony.snapshot()));
         assertTrue(colony.snapshot().colonists().stream().allMatch(p -> p.job().buildingId() == 0));
     }
 
@@ -148,10 +155,16 @@ class PlayableColonyTest {
 
     @Test
     void theFirstTreeStartsTheCabinAndCancellingReturnsTheDeliveredMaterial() {
-        WorldState world = WorldState.newColony("Primer árbol", 42);
+        Cell tree = new Cell(26, 32);
+        WorldSnapshot initial = WorldState.newColony("Primer árbol", 42).snapshot();
+        ColonySnapshot resources = initial.colony();
+        var singleTree = new ColonySnapshot(Map.of(tree, resources.trees().get(tree)), resources.bushes(),
+                resources.piles(), resources.stockpiles(), resources.buildings(), resources.colonists());
+        WorldState world = WorldState.restore(new WorldSnapshot(initial.name(), initial.tick(), initial.nextEntityId(),
+                initial.generationSeed(), initial.randomState(), initial.nextCommandSequence(), initial.map(),
+                initial.pendingCommands(), singleTree));
         Colony colony = world.colony();
         long cabin = colony.place(BuildingType.CABIN, new Cell(28, 33), 0);
-        colony.markTree(new Cell(26, 32), true);
         colony.assign(1, Role.GATHER);
         world.advanceTicks(160);
         Building site = building(colony, cabin);
@@ -160,6 +173,75 @@ class PlayableColonyTest {
         assertFalse(site.complete());
         assertTrue(colony.cancel(cabin));
         assertEquals(TREE_WOOD, remainingWood(colony.snapshot()));
+    }
+
+    @Test
+    void savingDuringAutomaticFellingPreservesTheWorkAndSuppliesTheCabin() {
+        WorldState world = WorldState.newColony("Tala para la obra", 42);
+        Colony colony = world.colony();
+        int originalTrees = colony.snapshot().trees().size();
+        long cabin = colony.place(BuildingType.CABIN, new Cell(28, 33), 0);
+        world.advanceTicks(1);
+        var settlers = colony.snapshot().colonists();
+        assertTrue(settlers.stream().allMatch(p -> p.job().action() == Action.CHOP && p.job().buildingId() == cabin));
+        assertNotEquals(settlers.getFirst().job().source(), settlers.getLast().job().source());
+        Cell target = settlers.getFirst().job().source();
+        until(world, () -> colony.snapshot().trees().get(target).progress() > 0);
+        assertFalse(colony.snapshot().trees().get(target).marked());
+
+        Path file = directory.resolve("tala-para-obra.mv.db");
+        saves.save(file, world.snapshot());
+        WorldState restored = WorldState.restore(saves.load(file));
+        assertEquals(world.snapshot(), restored.snapshot());
+        int elapsed = until(restored, () -> building(restored.colony(), cabin).complete());
+        world.advanceTicks(elapsed);
+        assertEquals(world.snapshot(), restored.snapshot());
+        assertEquals(2, originalTrees - restored.snapshot().colony().trees().size());
+        assertEquals(2 * TREE_WOOD - BuildingType.CABIN.wood, remainingWood(restored.snapshot().colony()));
+    }
+
+    @Test
+    void aPlanOverResidentsAndResourcesCanBeSavedDuringClearingAndFinished() {
+        Cell origin = new Cell(5, 5);
+        var layout = BuildingType.CABIN.layout(origin, 0);
+        Cell bush = origin.plus(2, 0);
+        Cell crop = origin.plus(2, 1);
+        Cell stockpile = origin.plus(3, 0);
+        var trees = Map.of(layout.door(), new Tree(false, 0), layout.approach(), new Tree(false, 0));
+        var colonists = List.of(new Colonist(1, "Alba", origin, Role.FREE, 0, Job.IDLE),
+                new Colonist(2, "Bruno", new Cell(5, 3), Role.FREE, 0, Job.IDLE));
+        var resources = new ColonySnapshot(trees, Map.of(bush, new Bush(false, 4)),
+                Map.of(stockpile, new ItemStack(Resource.WOOD, BuildingType.CABIN.wood)),
+                Map.of(stockpile, Stockpile.WOOD), List.of(), colonists,
+                Map.of(crop, new FoodPlot(FoodPlot.Kind.VEGETABLE, 18, 32, 6)));
+        var map = new MapSnapshot(18, 14, Collections.nCopies(18 * 14, Terrain.GRASS));
+        var world = WorldState.restore(new WorldSnapshot("Preparación", 0, 3, 42, 42, 1, map, List.of(), resources));
+        Colony colony = world.colony();
+
+        assertTrue(colony.preview(BuildingType.CABIN, origin, 0).valid());
+        long building = colony.place(BuildingType.CABIN, origin, 0);
+        assertTrue(colony.siteNeedsClearing(building));
+        until(world, () -> colony.snapshot().colonists().stream().anyMatch(p -> p.job().action() == Action.HARVEST
+                && p.job().buildingId() == building));
+        Path file = directory.resolve("despeje.mv.db");
+        saves.save(file, world.snapshot());
+        WorldState restored = WorldState.restore(saves.load(file));
+        assertEquals(world.snapshot(), restored.snapshot());
+
+        int elapsed = until(restored, () -> building(restored.colony(), building).complete());
+        world.advanceTicks(elapsed);
+        assertEquals(world.snapshot(), restored.snapshot());
+        var after = restored.snapshot().colony();
+        assertTrue(after.trees().isEmpty());
+        assertTrue(after.bushes().isEmpty());
+        assertTrue(after.foodPlots().isEmpty());
+        assertTrue(after.stockpiles().isEmpty());
+        assertTrue(layout.footprint().stream().noneMatch(after.piles()::containsKey));
+        assertTrue(after.colonists().stream().noneMatch(p -> layout.walls().contains(p.position())));
+        assertEquals(10, after.piles().values().stream().filter(pile -> pile.resource() == Resource.FOOD)
+                .mapToInt(ItemStack::units).sum() + after.colonists().stream()
+                .filter(p -> p.cargoType() == Resource.FOOD).mapToInt(Colonist::cargo).sum());
+        assertEquals(2 * TREE_WOOD, remainingWood(after));
     }
 
     @Test

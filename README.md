@@ -1,8 +1,8 @@
 # Colony Stories
 
 Juego de gestión de colonias en Java y libGDX. Dos colonos llegan a un claro del
-bosque. Para levantar el primer refugio hay que marcar árboles y decidir dónde
-construir. La madera se puede seguir desde el árbol hasta la
+bosque. Elegí dónde levantar el primer refugio y los colonos buscarán la madera
+que haga falta. La madera se puede seguir desde el árbol hasta la
 pila, la carga de un colono y el edificio terminado.
 
 ## Jugar
@@ -19,12 +19,15 @@ Central en la primera ejecución. Desde la raíz del proyecto:
 2. Usá **Bayas** para marcar arbustos. Desde **Plantar**, dibujá una huerta de
    lechuga o plantá manzanos injertados en suelo fértil libre. Elegí **Acopio →
    Comida** y pintá varias casillas cerca de la producción.
-3. Marcá árboles para cortar madera. Desde **Construir**, colocá una cabaña o
-   un gallinero. La entrada se indica en amarillo y **R** gira el plano. Dejá
-   pasto libre cerca de la entrada del gallinero.
+3. Desde **Construir**, colocá una cabaña o un gallinero. La entrada se indica
+   en amarillo y **R** gira el plano. Dejá pasto libre cerca de la entrada del
+   gallinero. Los colonos despejan la huella si hay árboles, cultivos o pilas,
+   y se apartan antes de que se cierren las paredes.
 4. Dejá a ambos **Sin oficio fijo** y pulsá **Reanudar**. Se reparten la tala,
-   el traslado de madera y la construcción. Cada entrega permite avanzar una
-   parte de la obra. Cuando sobra madera, la llevan al acopio.
+   el traslado de madera y la construcción. Si la madera disponible y la que
+   viene en camino no alcanzan, talan árboles cercanos automáticamente. Cada
+   entrega permite avanzar una parte de la obra. También podés marcar árboles
+   con **Tala** para elegir cuáles cortar o juntar madera por adelantado.
 5. Colocá un **Depósito**. Cuando esté terminado, los colonos prefieren guardar
    la madera y la comida en su interior. Pueden retirar madera para otra obra.
    Desde **Habitantes** podés especializar a un colono en **Recolección** o
@@ -36,6 +39,7 @@ Central en la primera ejecución. Desde la raíz del proyecto:
 | Flechas o WASD | Mover la cámara |
 | Arrastre con botón central o derecho | Desplazar el mapa |
 | Rueda | Cambiar el zoom |
+| Clic o arrastre en el minimapa | Centrar la cámara en otro punto de la ciudad |
 | 1 a 4 | Inspeccionar, marcar tala, dibujar acopio o construir |
 | 5 | Quitar marcas de tala, recolección o acopio |
 | 6 | Marcar arbustos para recolectar bayas |
@@ -46,7 +50,8 @@ Central en la primera ejecución. Desde la raíz del proyecto:
 | Esc o Menú | Abrir la pausa para guardar o salir |
 
 También podés elegir el modo de pantalla desde el menú principal o el de pausa.
-Al redimensionar la ventana, el mapa aprovecha el espacio entre los paneles.
+El inspector se abre al seleccionar algo en el mapa o al activar una herramienta.
+En un edificio terminado, **Ver interior** deja a la vista su contenido.
 
 Cada árbol da 6 unidades de madera. La cabaña cuesta 8 y tiene dos plazas. El
 depósito cuesta 12 y ofrece seis casillas interiores de acopio. Un colono carga

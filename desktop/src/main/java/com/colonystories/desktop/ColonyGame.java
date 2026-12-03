@@ -8,8 +8,12 @@ import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Graphics;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.g2d.Batch;
+import com.badlogic.gdx.graphics.g2d.GlyphLayout;
+import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.math.Vector2;
+import com.badlogic.gdx.scenes.scene2d.Actor;
 import com.badlogic.gdx.scenes.scene2d.Stage;
+import com.badlogic.gdx.scenes.scene2d.Touchable;
 import com.badlogic.gdx.scenes.scene2d.ui.*;
 import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.viewport.ScreenViewport;
@@ -39,7 +43,8 @@ import java.util.concurrent.ThreadLocalRandom;
 
 final class ColonyGame extends ApplicationAdapter {
     static final int MIN_UI_WIDTH = 1200, MIN_UI_HEIGHT = 720;
-    private static final int HEADER_HEIGHT = 70, TOOLBAR_HEIGHT = 72, SIDEBAR_WIDTH = 308;
+    private static final int HEADER_HEIGHT = 50, TOOLBAR_HEIGHT = 48, HUD_GAP = 10;
+    private static final int INSPECTOR_WIDTH = 282, PANEL_PADDING = 12, MINIMAP_SIZE = 142;
     private static final int MENU_WIDTH = 430, DISPLAY_OPTIONS_HEIGHT = 74;
 
     private enum Screen {
@@ -80,6 +85,7 @@ final class ColonyGame extends ApplicationAdapter {
     private final boolean useXWayland;
     private final Controls controls = new Controls();
     private final ScreenViewport viewport = new ScreenViewport();
+    private final GlyphLayout statusMeasure = new GlyphLayout();
     private final DateTimeFormatter date =
             DateTimeFormatter.ofPattern("dd/MM/yyyy  HH:mm").withZone(ZoneId.systemDefault());
     private final DateTimeFormatter colonyDate = DateTimeFormatter.ofPattern("dd/MM/uuuu");
@@ -87,13 +93,14 @@ final class ColonyGame extends ApplicationAdapter {
     private Theme ui;
     private PixelArt art;
     private MapPainter map, scenery;
+    private Minimap minimap;
     private Screen screen;
     private WorldState world;
     private WorldSnapshot view, illustration;
     private ReadEconomy.View economy, illustrationEconomy;
     private WorldCalendar.Reading calendar;
     private Path saveFile;
-    private boolean dirty, grid, closingApp;
+    private boolean dirty, grid, closingApp, showInterior, showResidents;
     private int rotation;
     private float displayScale = 1f;
     private Tool tool = Tool.INSPECT;
@@ -105,7 +112,7 @@ final class ColonyGame extends ApplicationAdapter {
     private Label clock, wood, food, cargo, details, notice;
     private TextButton play;
     private TextButton windowedOption, fullscreenOption;
-    private Table menu, displayOptions, header, side, bar;
+    private Table menu, displayOptions, header, side, bar, residents, minimapPanel, statusPanel;
     private int windowedWidth, windowedHeight, windowedX, windowedY;
     private boolean restoreWindowedBounds;
     private String feedback = "";
@@ -124,6 +131,7 @@ final class ColonyGame extends ApplicationAdapter {
         art = new PixelArt();
         ui = new Theme(art);
         map = new MapPainter(art, ui.small, false);
+        minimap = new Minimap(map, art.pixel);
         scenery = new MapPainter(art, ui.small, true);
         scenery.centerX = 34;
         scenery.centerY = 32;
@@ -160,20 +168,28 @@ final class ColonyGame extends ApplicationAdapter {
 
     private void layoutScreen() {
         float width = stage.getWidth(), height = stage.getHeight();
-        float mapRight = width - SIDEBAR_WIDTH;
         float mapTop = height - HEADER_HEIGHT;
-        map.layout(mapRight, TOOLBAR_HEIGHT, mapTop);
+        map.layout(width, TOOLBAR_HEIGHT, mapTop);
         scenery.layout(width, 0, height);
         if (screen == Screen.COLONY) {
             header.setBounds(0, mapTop, width, HEADER_HEIGHT);
-            side.setBounds(mapRight, 0, SIDEBAR_WIDTH, mapTop);
-            bar.setBounds(0, 0, mapRight, TOOLBAR_HEIGHT);
+            bar.setBounds(0, 0, width, TOOLBAR_HEIGHT);
+            minimapPanel.setPosition(width - HUD_GAP, TOOLBAR_HEIGHT + HUD_GAP, Align.bottomRight);
+            if (residents != null) residents.setPosition(HUD_GAP, mapTop - HUD_GAP, Align.topLeft);
+            layoutInspector();
+            statusPanel.setPosition(HUD_GAP, TOOLBAR_HEIGHT + HUD_GAP);
         } else {
             int menuBottom = displayOptions == null ? 0 : DISPLAY_OPTIONS_HEIGHT;
             menu.setBounds(0, menuBottom, MENU_WIDTH, height - menuBottom);
             if (displayOptions != null)
                 displayOptions.setBounds(0, 0, MENU_WIDTH, DISPLAY_OPTIONS_HEIGHT);
         }
+    }
+
+    private void layoutInspector() {
+        if (side == null) return;
+        side.setSize(INSPECTOR_WIDTH, side.getPrefHeight());
+        side.setPosition(stage.getWidth() - HUD_GAP, stage.getHeight() - HEADER_HEIGHT - HUD_GAP, Align.topRight);
     }
 
     private Label paragraph(String text) {
@@ -386,6 +402,7 @@ final class ColonyGame extends ApplicationAdapter {
         stockFilter = StockFilter.WOOD;
         planting = Crop.VEGETABLE;
         personId = buildingId = 0;
+        showInterior = showResidents = false;
         selected = hover = null;
         rotation = 0;
         grid = false;
@@ -401,83 +418,108 @@ final class ColonyGame extends ApplicationAdapter {
     private void refreshView() {
         view = useCases.execute(Colonies.SNAPSHOT, world);
         economy = useCases.execute(ReadEconomy.READ, view);
+        map.setWorldSize(view.map());
+        minimap.show(view);
         calendar = view.calendar();
         if (screen == Screen.COLONY) updatePreview();
     }
 
     private void hud() {
         begin(Screen.COLONY);
-        header = ui.hudPanel(DARK);
-        header.pad(11, 20, 11, 16);
-        stage.addActor(header);
-        header.add(new Image(art.emblem)).size(29, 38).padRight(12);
-        Label colonyName = ui.label(view.name(), ui.heading, WHITE);
-        colonyName.setEllipsis(true);
-        header.add(colonyName).width(214).left().padRight(12);
-        Table resources = ui.hudPanel(PANEL);
-        resources.pad(3, 12, 4, 11);
-        resources.add(new Image(art.logs)).size(28, 22).padRight(10);
-        wood = resource(resources, "Madera en pilas");
-        resources.add(new Image(art.berries)).size(23, 19).padRight(5);
-        food = resource(resources, "Raciones");
-        cargo = resource(resources, "En tránsito");
-        header.add(resources).left().expandX().height(48);
-        clock = ui.label("", ui.small, SOFT);
-        header.add(clock).padLeft(12).padRight(16);
-        play = ui.button("", true, this::togglePause);
-        header.add(play).width(111).height(38).padRight(5);
-        header.add(ui.button(useCases.execute(Playback.STATUS, null).speed() + "×", false, this::cycleSpeed))
-                .width(58)
-                .height(38)
-                .padRight(18);
-        header.add(ui.button("Menú", false, () -> saveScreen(""))).width(89).height(38);
+        buildHeader();
+        buildToolbar();
+        residents = showResidents ? residentList() : null;
+        if (residents != null) stage.addActor(residents);
 
-        side = ui.hudPanel(PANEL);
-        stage.addActor(side);
-        side.top().pad(22, 20, 16, 20);
-        side.defaults().left().growX();
-        side.add(ui.label("Habitantes", ui.heading, WHITE)).row();
-        for (int i = 0; i < view.colony().colonists().size(); i++) {
-            Colonist person = view.colony().colonists().get(i);
-            Table row = new Table();
-            row.add(new Image(art.settlers[i])).size(26, 35).padRight(11);
-            TextButton pick =
-                    ui.button(
-                            person.name() + "  ·  " + person.role().label,
-                            person.id() == personId,
-                            () -> inspectPerson(person.id()));
-            pick.getLabel().setAlignment(Align.left);
-            row.add(pick).growX().height(36);
-            side.add(row).padTop(9).row();
+        side = null;
+        details = null;
+        if (tool != Tool.INSPECT || selected != null || personId != 0) {
+            side = ui.hudPanel(PANEL);
+            side.pad(PANEL_PADDING);
+            side.defaults().left().growX();
+            inspector(side);
+            stage.addActor(side);
         }
-        rule(side);
-        inspector(side);
-        side.add().expandY().row();
-        message(side);
-        side.add(commandButton(Tool.CLEAR)).height(42).padTop(10).row();
 
-        bar = ui.hudPanel(DARK);
-        stage.addActor(bar);
-        bar.pad(12);
-        for (Tool item : Tool.values()) {
-            if (item != Tool.CLEAR)
-                bar.add(commandButton(item)).height(44).padRight(6);
-        }
-        bar.add().expandX();
-        bar.add(
-                        ui.command(
-                                "Grilla",
-                                CommandIcon.GRID,
-                                null,
-                                grid,
-                                () -> {
-                                    grid = !grid;
-                                    hud();
-                                }))
-                .width(92)
-                .height(44);
+        minimapPanel = ui.hudPanel(DARK);
+        minimapPanel.pad(6);
+        minimapPanel.add(ui.label("Minimapa", ui.small, SOFT)).left().pad(0, 3, 4, 0).row();
+        minimapPanel.add(minimap).size(MINIMAP_SIZE);
+        minimapPanel.pack();
+        stage.addActor(minimapPanel);
+
+        statusPanel = ui.hudPanel(DARK);
+        statusPanel.setTouchable(Touchable.disabled);
+        statusPanel.setVisible(false);
+        statusPanel.pad(6, 10, 6, 10);
+        notice = ui.label("", ui.small, GOLD);
+        notice.setWrap(true);
+        statusPanel.add(notice);
+        stage.addActor(statusPanel);
         layoutScreen();
         updateHud();
+    }
+
+    private void buildHeader() {
+        header = ui.hudPanel(DARK);
+        header.pad(0, 10, 0, 10);
+        stage.addActor(header);
+        header.add(new Image(art.emblem)).size(21, 28).padRight(7);
+        Label colonyName = ui.label(view.name(), ui.button, WHITE);
+        colonyName.setEllipsis(true);
+        header.add(colonyName).width(150).left().padRight(10);
+        header.add(ui.button("Habitantes " + view.colony().colonists().size(), showResidents, () -> {
+            showResidents = !showResidents;
+            hud();
+        })).height(32).padRight(12);
+        wood = resource(art.logs, "Madera");
+        food = resource(art.berries, "Raciones");
+        cargo = resource(art.commands.get(CommandIcon.STOCK), "En tránsito");
+        header.add().expandX();
+        clock = ui.label("", ui.small, SOFT);
+        header.add(clock).padLeft(10).padRight(12);
+        play = ui.button("", true, this::togglePause);
+        header.add(play).width(100).height(32).padRight(4);
+        header.add(ui.button(useCases.execute(Playback.STATUS, null).speed() + "×", false, this::cycleSpeed))
+                .width(49).height(32).padRight(10);
+        header.add(ui.button("Menú", false, () -> saveScreen(""))).width(66).height(32);
+    }
+
+    private Table residentList() {
+        Table list = ui.hudPanel(PANEL);
+        list.pad(8);
+        for (int i = 0; i < view.colony().colonists().size(); i++) {
+            Colonist person = view.colony().colonists().get(i);
+            list.add(new Image(art.settlers[i])).size(21, 27).pad(3, 2, 3, 7);
+            TextButton pick = ui.button(person.name() + "  ·  " + person.role().label,
+                    person.id() == personId, () -> inspectPerson(person.id()));
+            pick.getLabel().setAlignment(Align.left);
+            list.add(pick).growX().height(32).pad(2).row();
+        }
+        list.pack();
+        return list;
+    }
+
+    private void buildToolbar() {
+        bar = ui.hudPanel(DARK);
+        stage.addActor(bar);
+        bar.pad(6, 10, 6, 10);
+        bar.add().expandX();
+        addTools(Tool.INSPECT);
+        bar.add(ui.panel(LINE)).size(1, 24).pad(0, 9, 0, 12);
+        addTools(Tool.BUILD, Tool.STOCK);
+        bar.add(ui.panel(LINE)).size(1, 24).pad(0, 9, 0, 12);
+        addTools(Tool.CHOP, Tool.HARVEST, Tool.PLANT, Tool.CLEAR);
+        bar.add(ui.panel(LINE)).size(1, 24).pad(0, 9, 0, 12);
+        bar.add(ui.command("Grilla", CommandIcon.GRID, null, grid, () -> {
+            grid = !grid;
+            hud();
+        })).height(34);
+        bar.add().expandX();
+    }
+
+    private void addTools(Tool... tools) {
+        for (Tool item : tools) bar.add(commandButton(item)).height(34).padRight(4);
     }
 
     private Button commandButton(Tool item) {
@@ -485,12 +527,14 @@ final class ColonyGame extends ApplicationAdapter {
                 item == tool, () -> setTool(item));
     }
 
-    private Label resource(Table resources, String caption) {
-        Table metric = new Table();
-        metric.add(ui.label(caption, ui.small, SOFT)).left().row();
+    private Label resource(TextureRegion icon, String caption) {
+        Table metric = ui.hudPanel(PANEL);
+        metric.pad(0, 6, 0, 6);
+        metric.add(new Image(icon)).size(19, 16).padRight(5);
+        metric.add(ui.label(caption, ui.small, SOFT)).padRight(6);
         Label value = ui.label("", ui.button, WHITE);
-        metric.add(value).left();
-        resources.add(metric).width(95).left();
+        metric.add(value).minWidth(28).left();
+        header.add(metric).height(32).padRight(4);
         return value;
     }
 
@@ -505,8 +549,12 @@ final class ColonyGame extends ApplicationAdapter {
         else if (personId != 0) title = currentPerson().name();
         else if (buildingId != 0) title = currentBuilding().type().label;
         else title = "Inspector";
-        side.add(ui.label(title, ui.heading, WHITE)).padBottom(8).row();
+        var heading = new Table();
+        heading.add(ui.label(title, ui.hudTitle, WHITE)).left().expandX();
+        heading.add(ui.button("×", false, () -> setTool(Tool.INSPECT))).size(26).padLeft(8);
+        side.add(heading).padBottom(8).row();
         details = paragraph("");
+        details.setWidth(INSPECTOR_WIDTH - PANEL_PADDING * 2);
         if (personId != 0) {
             // Keep role controls stationary when the colonist starts a different activity.
             details.setAlignment(Align.topLeft);
@@ -588,8 +636,12 @@ final class ColonyGame extends ApplicationAdapter {
                     .height(36)
                     .padTop(12)
                     .row();
-        } else if (tool == Tool.INSPECT && selected != null && buildingId == 0
-                && economy.plotAt(selected) != null) {
+        } else if (buildingId != 0) {
+            side.add(ui.button(showInterior ? "Ver exterior" : "Ver interior", showInterior, () -> {
+                showInterior = !showInterior;
+                hud();
+            })).height(36).padTop(12).row();
+        } else if (tool == Tool.INSPECT && selected != null && economy.plotAt(selected) != null) {
             side.add(ui.button("Retirar cultivo", false, () -> {
                 if (useCases.execute(Designations.REMOVE_PLANTING, new Designations.Removal(world, selected))) {
                     changed();
@@ -611,12 +663,23 @@ final class ColonyGame extends ApplicationAdapter {
         wood.setText(economy.wood());
         food.setText(economy.food());
         cargo.setText(economy.carried());
-        details.setText(inspectorText());
-        if (notice != null)
-            notice.setText(
-                    tool == Tool.BUILD && placement != null && !placement.valid()
-                            ? placement.reason()
-                            : feedback);
+        if (details != null) {
+            details.setText(inspectorText());
+            layoutInspector();
+        }
+        String status = tool == Tool.BUILD && placement != null && !placement.valid()
+                ? placement.reason() : feedback;
+        if (!status.contentEquals(notice.getText())) {
+            notice.setText(status);
+            statusPanel.setVisible(!status.isEmpty());
+            if (statusPanel.isVisible()) {
+                statusMeasure.setText(ui.small, status);
+                float width = Math.min(390, (int) Math.ceil(statusMeasure.width) + 1);
+                notice.setWidth(width);
+                statusPanel.getCell(notice).width(width);
+                statusPanel.pack();
+            }
+        }
     }
 
     private String inspectorText() {
@@ -626,9 +689,8 @@ final class ColonyGame extends ApplicationAdapter {
                         case DEPOT -> "Las casillas interiores guardan madera y comida.";
                         case COOP -> "Aloja dos gallinas. Dejá pasto libre cerca de la entrada para el forrajeo.";
                     }
-                    + "\nMadera necesaria: "
-                    + blueprint.wood
-                    + ".\nEl borde amarillo señala la entrada.";
+                    + "\nHuella de " + blueprint.width(rotation) + " × " + blueprint.height(rotation)
+                    + " casillas.\nEl borde amarillo señala la entrada.";
         if (tool == Tool.CHOP)
             return "Hacé clic en un árbol o arrastrá para marcar varios. Cada árbol talado deja "
                     + economy.treeWood()
@@ -658,7 +720,9 @@ final class ColonyGame extends ApplicationAdapter {
         }
         if (buildingId != 0) {
             Building b = currentBuilding();
-            if (!b.complete())
+            if (!b.complete()) {
+                boolean clearing = useCases.execute(Blueprints.NEEDS_CLEARING,
+                        new Blueprints.ClearanceRequest(world, buildingId));
                 return "Plano de madera\nEntregado: "
                         + b.delivered()
                         + " / "
@@ -666,7 +730,9 @@ final class ColonyGame extends ApplicationAdapter {
                         + "\nConstrucción: "
                         + b.progress()
                         + " / "
-                        + b.workNeeded();
+                        + b.workNeeded()
+                        + (clearing ? "\nTerreno pendiente de despeje" : "");
+            }
             var inside = b.layout().inside();
             String use;
             if (b.type() == BuildingType.COOP) {
@@ -743,8 +809,7 @@ final class ColonyGame extends ApplicationAdapter {
                     + (filter == null ? "" : "\nAcopio: " + filter.label)
                     + (pile == null ? "" : "\nPila: " + pile.units() + " de " + pile.resource().label);
         }
-        return "Seleccioná un colono, un edificio o una casilla.\n\n"
-                   + "Flechas o WASD para mover la cámara. Rueda del ratón para acercar.";
+        return "";
     }
 
     private Colonist currentPerson() {
@@ -765,6 +830,7 @@ final class ColonyGame extends ApplicationAdapter {
         tool = Tool.INSPECT;
         personId = id;
         buildingId = 0;
+        showInterior = showResidents = false;
         selected = null;
         feedback = "";
         hud();
@@ -773,6 +839,7 @@ final class ColonyGame extends ApplicationAdapter {
     private void setTool(Tool next) {
         tool = next;
         personId = buildingId = 0;
+        showInterior = false;
         selected = null;
         feedback = "";
         updatePreview();
@@ -809,7 +876,7 @@ final class ColonyGame extends ApplicationAdapter {
 
     private void say(String text) {
         feedback = text;
-        if (notice != null) notice.setText(text);
+        if (notice != null && screen != Screen.COLONY) notice.setText(text);
     }
 
     private void saveScreen(String text) {
@@ -904,6 +971,7 @@ final class ColonyGame extends ApplicationAdapter {
                 }
                 personId = 0;
                 selected = selection.cell();
+                if (buildingId != selection.buildingId()) showInterior = false;
                 buildingId = selection.buildingId();
                 feedback = "";
             }
@@ -950,7 +1018,12 @@ final class ColonyGame extends ApplicationAdapter {
     }
 
     private boolean onMap(Vector2 p) {
-        return map.contains(p.x, p.y);
+        return map.contains(p.x, p.y) && !covers(side, p) && !covers(residents, p) && !covers(minimapPanel, p);
+    }
+
+    private boolean covers(Actor actor, Vector2 point) {
+        return actor != null && point.x >= actor.getX() && point.x < actor.getRight()
+                && point.y >= actor.getY() && point.y < actor.getTop();
     }
 
     private void updateHover() {
@@ -1002,6 +1075,7 @@ final class ColonyGame extends ApplicationAdapter {
             if (screen != Screen.COLONY || !onMap(pointer(Gdx.input.getX(), Gdx.input.getY())))
                 return false;
             map.tile = Math.clamp(Math.round(map.tile - dy * 4), 18, 64);
+            map.centerOn(map.centerX, map.centerY);
             return true;
         }
 
@@ -1077,16 +1151,16 @@ final class ColonyGame extends ApplicationAdapter {
         batch.setProjectionMatrix(stage.getCamera().combined);
         batch.begin();
         if (screen == Screen.COLONY) {
-            map.draw(batch, view, economy, grid, personId, selected);
+            map.draw(batch, view, economy, grid, personId, showInterior ? buildingId : 0, selected);
             if (hover != null && tool == Tool.BUILD && placement != null)
-                map.preview(batch, blueprint.layout(hover, rotation), placement);
+                map.preview(batch, blueprint, hover, rotation, placement);
             else if (hover != null && tool.selectsArea())
                 map.selection(batch, dragStart == null ? hover : dragStart, hover,
                         view.map(), tool == Tool.CLEAR);
         } else if (world != null) {
-            scenery.draw(batch, view, economy, false, 0, null);
+            scenery.draw(batch, view, economy, false, 0, 0, null);
         } else {
-            scenery.draw(batch, illustration, illustrationEconomy, false, 0, null);
+            scenery.draw(batch, illustration, illustrationEconomy, false, 0, 0, null);
         }
         batch.setColor(Color.WHITE);
         batch.end();
@@ -1129,6 +1203,7 @@ final class ColonyGame extends ApplicationAdapter {
         }
         stage.dispose();
         ui.dispose();
+        minimap.dispose();
         art.dispose();
     }
 }
