@@ -303,6 +303,10 @@ final class ColonyGame extends ApplicationAdapter {
         menuButton(panel, "Nueva partida", saves.isEmpty(), this::newGame);
         menuButton(panel, "Recuperar partida", false, this::recover);
         menuButton(panel, "Salir", false, () -> Gdx.app.exit());
+        if (art.usesCuteFantasy()) {
+            panel.add(ui.label("Arte: Cute Fantasy Free · Kenmi", ui.small, SOFT))
+                    .padTop(12).row();
+        }
         message(panel);
     }
 
