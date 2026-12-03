@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.colonystories.simulation.BuildingType;
 import com.colonystories.simulation.Cell;
 import com.colonystories.simulation.ColonySnapshot.Action;
 import com.colonystories.simulation.ColonySnapshot.Resource;
@@ -136,6 +137,19 @@ class H2SaveRepositoryTest {
         try (Connection connection = rawConnection(file); Statement statement = connection.createStatement()) {
             statement.executeUpdate("DELETE FROM map_cells WHERE cell_index = 1");
         }
+        assertThrows(SaveException.class, () -> repository.load(file));
+    }
+
+    @Test
+    void givenCabinWithoutDeliveredWood_whenLoadingWithWorkProgress_thenRejectsSave() throws Exception {
+        Path file = directory.resolve("cabana-corrupta.mv.db");
+        WorldState world = WorldState.newColony("Colonia", 42);
+        world.colony().place(BuildingType.CABIN, new Cell(28, 33), 0);
+        repository.save(file, world.snapshot());
+        try (Connection connection = rawConnection(file); Statement statement = connection.createStatement()) {
+            assertEquals(1, statement.executeUpdate("UPDATE buildings SET progress = 1 WHERE delivered = 0"));
+        }
+
         assertThrows(SaveException.class, () -> repository.load(file));
     }
 

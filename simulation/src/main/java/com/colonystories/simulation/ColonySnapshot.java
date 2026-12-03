@@ -339,6 +339,7 @@ public record ColonySnapshot(
                     || delivered > cost
                     || progress < 0
                     || progress >= work
+                    || progress > suppliedWork(type, complete, delivered)
                     || condition < 0
                     || condition > FULL_CONDITION) {
                 throw new IllegalArgumentException("Edificio inválido");
@@ -362,6 +363,10 @@ public record ColonySnapshot(
         }
 
         public int suppliedWork() {
+            return suppliedWork(type, complete, delivered);
+        }
+
+        private static int suppliedWork(BuildingType type, boolean complete, int delivered) {
             if (complete) return delivered == REPAIR_WOOD ? REPAIR_WORK : 0;
             return type.work * delivered / type.wood;
         }

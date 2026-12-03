@@ -878,7 +878,7 @@ final class ColonyGame extends ApplicationAdapter {
             repository.save(saveFile, view);
             dirty = false;
             return true;
-        } catch (SaveException error) {
+        } catch (SaveException | IllegalArgumentException error) {
             say(error.getMessage());
             return false;
         }
@@ -945,12 +945,12 @@ final class ColonyGame extends ApplicationAdapter {
                 feedback = "";
             }
             case BUILD -> {
-                var check = colony.preview(blueprint, to, rotation);
-                if (!check.valid()) {
-                    say(check.reason());
+                try {
+                    buildingId = colony.place(blueprint, to, rotation);
+                } catch (IllegalArgumentException rejection) {
+                    say(rejection.getMessage());
                     return;
                 }
-                buildingId = colony.place(blueprint, to, rotation);
                 selected = to;
                 tool = Tool.INSPECT;
                 changed();
