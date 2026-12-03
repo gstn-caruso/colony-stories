@@ -7,10 +7,18 @@ import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3ApplicationConfiguration;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Graphics.Lwjgl3Monitor;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3WindowAdapter;
-import org.lwjgl.glfw.GLFW;
-
+import com.colonystories.UseCases;
+import com.colonystories.colonies.Colonies;
+import com.colonystories.construction.Blueprints;
+import com.colonystories.economy.Designations;
+import com.colonystories.economy.ReadEconomy;
+import com.colonystories.inspection.Inspection;
+import com.colonystories.roles.Colonists;
+import com.colonystories.playback.Playback;
+import com.colonystories.persistence.H2SaveRepository;
 import java.nio.file.Path;
 import java.util.Arrays;
+import org.lwjgl.glfw.GLFW;
 
 public final class Main {
     private Main() {}
@@ -18,7 +26,18 @@ public final class Main {
     public static void main(String[] args) {
         boolean useXWayland = configureWindowPlatform();
         Path saves = args.length == 0 ? Path.of("saves") : Path.of(args[0]);
-        var game = new ColonyGame(saves, useXWayland);
+        var useCases = new UseCases();
+        var repository = new H2SaveRepository();
+        Colonies.register(useCases, repository, directory -> repository.colonies(directory).stream()
+                .map(saved -> new Colonies.Saved(saved.file(), saved.name(), saved.savedAt())).toList());
+        Blueprints.register(useCases);
+        Designations.register(useCases);
+        ReadEconomy.register(useCases);
+        Inspection.register(useCases);
+        Colonists.register(useCases);
+        Playback.register(useCases);
+        var game = new ColonyGame(saves, useXWayland, useCases);
+
         var config = new Lwjgl3ApplicationConfiguration();
         config.setTitle("Colony Stories");
         configureWindowSize(config);

@@ -1,5 +1,13 @@
 package com.colonystories.simulation;
 
+import com.colonystories.economy.internal.Bush;
+import com.colonystories.economy.internal.FoodPlot;
+import com.colonystories.economy.internal.ItemStack;
+import com.colonystories.economy.internal.Resource;
+import com.colonystories.economy.internal.Stockpile;
+import com.colonystories.economy.internal.Tree;
+import static com.colonystories.economy.internal.Economy.*;
+
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -18,7 +26,6 @@ public record ColonySnapshot(
         List<Building> buildings,
         List<Colonist> colonists,
         Map<Cell, FoodPlot> foodPlots) {
-    public static final int TREE_WOOD = 6, CHOP_TICKS = 12, CARRY_LIMIT = 4, STACK_LIMIT = 16;
     public static final int FULL_CONDITION = 10_000, REPAIR_WOOD = 2, REPAIR_WORK = 16;
     public static final int HUNGER_CRITICAL = 360, MAX_HUNGER = 600, MAX_HEALTH = 100;
 
@@ -157,51 +164,6 @@ public record ColonySnapshot(
 
         Role(String label) {
             this.label = label;
-        }
-    }
-
-    public record Tree(boolean marked, int progress) {
-        public Tree {
-            if (progress < 0 || progress >= CHOP_TICKS)
-                throw new IllegalArgumentException("Tala inválida");
-        }
-    }
-
-    public record Bush(boolean marked, int units) {
-        public Bush {
-            if (units <= 0 || units > STACK_LIMIT) throw new IllegalArgumentException("Arbusto inválido");
-        }
-    }
-
-    public enum Resource {
-        WOOD("madera"), FOOD("comida");
-
-        public final String label;
-
-        Resource(String label) {
-            this.label = label;
-        }
-    }
-
-    public enum Stockpile {
-        ANY("Todo"), WOOD("Madera"), FOOD("Comida");
-
-        public final String label;
-
-        Stockpile(String label) {
-            this.label = label;
-        }
-
-        public boolean accepts(Resource resource) {
-            return this == ANY || (this == WOOD && resource == Resource.WOOD)
-                    || (this == FOOD && resource == Resource.FOOD);
-        }
-    }
-
-    public record ItemStack(Resource resource, int units) {
-        public ItemStack {
-            Objects.requireNonNull(resource);
-            if (units <= 0) throw new IllegalArgumentException("Pila vacía");
         }
     }
 

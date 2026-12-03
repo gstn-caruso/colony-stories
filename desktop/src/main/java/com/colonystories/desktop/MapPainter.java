@@ -1,6 +1,11 @@
 package com.colonystories.desktop;
 
+
+import com.colonystories.economy.ReadEconomy;
+import com.colonystories.economy.ReadEconomy.*;
+import com.colonystories.economy.Designations.StockFilter;
 import com.badlogic.gdx.graphics.Color;
+
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
@@ -87,6 +92,7 @@ final class MapPainter {
     void draw(
             Batch b,
             WorldSnapshot world,
+            ReadEconomy.View economy,
             boolean grid,
             long selectedId,
             Cell selectedCell) {
@@ -114,9 +120,9 @@ final class MapPainter {
                     rect(b, x(c), y(c), tile, 1, "26392c38");
                     rect(b, x(c), y(c), 1, tile, "26392c38");
                 }
-                Stockpile filter = colony.stockpiles().get(c);
+                StockFilter filter = economy.stockpileAt(c);
                 if (filter != null) {
-                    boolean foodOnly = filter == Stockpile.FOOD;
+                    boolean foodOnly = filter == StockFilter.FOOD;
                     rect(b, x(c), y(c), tile, tile, foodOnly ? "97556977" : "426f6877");
                     outline(b, c, foodOnly ? "ebadb3" : "b3d1ab", 1);
                 }
@@ -126,7 +132,7 @@ final class MapPainter {
         for (int row = y1; row >= y0; row--) {
             for (int col = x0; col <= x1; col++) {
                 Cell c = new Cell(col, row);
-                Tree tree = colony.trees().get(c);
+                Tree tree = economy.treeAt(c);
                 if (tree != null) {
                     int variant = variant(world.generationSeed(), c) % 9;
                     int style = variant < 4 ? 0 : variant < 7 ? 1 : variant - 5;
@@ -142,14 +148,14 @@ final class MapPainter {
                         rect(b, x(c) + tile * .48f, y(c) + tile * .08f, 3, tile * .24f, "ffcf72");
                     }
                 }
-                Bush bush = colony.bushes().get(c);
+                Bush bush = economy.bushAt(c);
                 if (bush != null) {
                     sprite(b, art.bush, x(c) + tile * .03f, y(c), tile * .94f, tile * .7f);
                     if (bush.marked()) outline(b, c, "ffcf72", 2);
                 }
-                FoodPlot plot = colony.foodPlots().get(c);
+                Plot plot = economy.plotAt(c);
                 if (plot != null) drawFoodPlot(b, c, plot, calendar.day().season());
-                ItemStack pile = colony.piles().get(c);
+                Pile pile = economy.pileAt(c);
                 if (pile != null) {
                     sprite(b, art.pile(pile.resource()), x(c) + tile * .05f, y(c), tile * .9f, tile * .72f);
                     if (!scenery && tile >= 30) {
@@ -173,10 +179,11 @@ final class MapPainter {
                             y(c) + tile * .05f,
                             tile * .77f,
                             tile);
-                    if (p.cargo() > 0)
+                    Cargo carried = economy.cargo(p.id());
+                    if (carried.units() > 0)
                         sprite(
                                 b,
-                                art.pile(p.cargoType()),
+                                art.pile(carried.resource()),
                                 x(c) + tile * .45f + offset,
                                 y(c) + tile * .15f,
                                 tile * .52f,
@@ -196,7 +203,7 @@ final class MapPainter {
         b.setColor(Color.WHITE);
     }
 
-    private void drawFoodPlot(Batch b, Cell c, FoodPlot plot, WorldCalendar.Season season) {
+    private void drawFoodPlot(Batch b, Cell c, Plot plot, WorldCalendar.Season season) {
         float x = x(c), y = y(c);
         switch (plot.kind()) {
             case VEGETABLE -> sprite(b, art.lettuces[plot.units() > 0 ? 1 : 0], x, y, tile, tile);

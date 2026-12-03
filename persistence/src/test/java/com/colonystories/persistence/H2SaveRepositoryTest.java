@@ -1,5 +1,6 @@
 package com.colonystories.persistence;
 
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -8,9 +9,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.colonystories.simulation.BuildingType;
 import com.colonystories.simulation.Cell;
 import com.colonystories.simulation.ColonySnapshot.Action;
-import com.colonystories.simulation.ColonySnapshot.Resource;
-import com.colonystories.simulation.ColonySnapshot.Stockpile;
-import com.colonystories.simulation.FoodPlot;
+import com.colonystories.economy.internal.Resource;
+import com.colonystories.economy.internal.Stockpile;
+import com.colonystories.economy.internal.FoodPlot;
 import com.colonystories.simulation.MapSnapshot;
 import com.colonystories.simulation.ScheduledCommand;
 import com.colonystories.simulation.Terrain;

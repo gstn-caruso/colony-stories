@@ -1,9 +1,14 @@
 package com.colonystories.simulation;
 
+import com.colonystories.economy.internal.FoodPlot;
+import com.colonystories.economy.internal.ItemStack;
+import com.colonystories.economy.internal.Resource;
+import com.colonystories.economy.internal.Stockpile;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.colonystories.simulation.ColonySnapshot.*;
-import com.colonystories.simulation.FoodPlot.Kind;
+import com.colonystories.economy.internal.FoodPlot.Kind;
 import com.colonystories.simulation.WorldCalendar.Day;
 import com.colonystories.simulation.WorldCalendar.Season;
 

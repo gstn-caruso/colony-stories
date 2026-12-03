@@ -1,10 +1,16 @@
 package com.colonystories.persistence;
 
+import com.colonystories.economy.internal.Bush;
+import com.colonystories.economy.internal.ItemStack;
+import com.colonystories.economy.internal.Resource;
+import com.colonystories.economy.internal.Stockpile;
+import com.colonystories.economy.internal.Tree;
+
 import com.colonystories.simulation.BuildingType;
 import com.colonystories.simulation.Cell;
 import com.colonystories.simulation.ColonySnapshot;
 import com.colonystories.simulation.ColonySnapshot.*;
-import com.colonystories.simulation.FoodPlot;
+import com.colonystories.economy.internal.FoodPlot;
 
 import java.sql.*;
 import java.util.ArrayList;

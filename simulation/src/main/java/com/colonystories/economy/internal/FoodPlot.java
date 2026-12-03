@@ -1,4 +1,4 @@
-package com.colonystories.simulation;
+package com.colonystories.economy.internal;
 
 import com.colonystories.simulation.WorldCalendar.Day;
 import com.colonystories.simulation.WorldCalendar.Season;
@@ -44,15 +44,15 @@ public record FoodPlot(Kind kind, int growth, int moisture, int units) {
         }
     }
 
-    static FoodPlot start(Kind kind) {
+    public static FoodPlot start(Kind kind) {
         return new FoodPlot(kind, 0, 32, 0);
     }
 
-    FoodPlot afterHarvest() {
+    public FoodPlot afterHarvest() {
         return new FoodPlot(kind, kind == Kind.VEGETABLE ? 0 : growth, moisture, 0);
     }
 
-    FoodPlot nextDay(Day day, boolean pasture) {
+    public FoodPlot nextDay(Day day, boolean pasture) {
         int evaporation = Math.max(2, day.high() / 5) + (day.daylightMinutes() > 800 ? 1 : 0);
         if (kind == Kind.ORCHARD) evaporation = Math.max(2, evaporation - 2);
         int water = Math.clamp(moisture + day.rainMm() - evaporation, 0, MAX_MOISTURE);

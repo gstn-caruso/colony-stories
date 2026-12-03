@@ -1,5 +1,6 @@
 package com.colonystories.desktop;
 
+
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.Color;
@@ -9,7 +10,7 @@ import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.utils.Disposable;
 import com.badlogic.gdx.utils.GdxRuntimeException;
 import com.colonystories.simulation.Terrain;
-import com.colonystories.simulation.ColonySnapshot.Resource;
+import com.colonystories.economy.ReadEconomy.Goods;
 
 import java.util.EnumMap;
 import java.util.Random;
@@ -71,8 +72,8 @@ final class PixelArt implements Disposable {
         atlas.dispose();
     }
 
-    TextureRegion pile(Resource resource) {
-        return resource == Resource.FOOD ? berries : logs;
+    TextureRegion pile(Goods resource) {
+        return resource == Goods.FOOD ? berries : logs;
     }
 
     boolean usesCuteFantasy() {

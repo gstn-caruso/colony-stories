@@ -1,6 +1,7 @@
 package com.colonystories.scenarios;
 
 import com.colonystories.UseCase;
+
 import com.colonystories.persistence.SaveRepository;
 import com.colonystories.simulation.Terrain;
 import com.colonystories.simulation.WorldCommand;
