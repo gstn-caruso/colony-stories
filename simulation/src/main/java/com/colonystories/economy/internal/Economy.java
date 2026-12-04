@@ -162,10 +162,10 @@ public final class Economy {
         return true;
     }
 
-    /** An exhausted harvest finishes its job; a full pile keeps the worker waiting. */
-    public boolean harvest(Cell cell, long owner, boolean clearPlot) {
+    /** Returns the units gathered, or -1 if a full pile prevents work. */
+    public int harvest(Cell cell, long owner, boolean clearPlot) {
         int units = harvestUnits(cell, clearPlot);
-        if (storageSpace(cell, Resource.FOOD, owner) < units) return false;
+        if (storageSpace(cell, Resource.FOOD, owner) < units) return -1;
         if (units > 0) addUnits(cell, Resource.FOOD, units);
         if (clearPlot) {
             bushes.remove(cell);
@@ -173,7 +173,7 @@ public final class Economy {
         } else if (units > 0 && bushes.remove(cell) == null) {
             foodPlots.computeIfPresent(cell, (key, plot) -> plot.afterHarvest());
         }
-        return true;
+        return units;
     }
 
     public boolean deliver(Cell cell, Resource resource, int units, long owner) {
@@ -246,14 +246,14 @@ public final class Economy {
         return wood;
     }
 
-    public Job harvestJob(Colonist person, ToIntFunction<Cell> access) {
+    public Job harvestJob(Colonist person, ToIntFunction<Cell> access, Predicate<Cell> included) {
         Cell target = null;
         int nearest = Integer.MAX_VALUE;
         for (var entry : bushes.entrySet()) {
             Cell cell = entry.getKey();
             Bush bush = entry.getValue();
             int distance = access.applyAsInt(cell);
-            if (bush.marked() && distance >= 0 && distance < nearest && !reservedStand(person, cell)
+            if (bush.marked() && included.test(cell) && distance >= 0 && distance < nearest && !reservedStand(person, cell)
                     && storageSpace(cell, Resource.FOOD, person.id()) >= bush.units()) {
                 target = cell;
                 nearest = distance;
@@ -262,7 +262,7 @@ public final class Economy {
         for (var entry : foodPlots.entrySet()) {
             Cell cell = entry.getKey();
             int units = entry.getValue().units();
-            if (units == 0) continue;
+            if (units == 0 || !included.test(cell)) continue;
             int distance = access.applyAsInt(cell);
             if (distance >= 0 && (distance < nearest || (distance == nearest && cell.compareTo(target) < 0))
                     && !reservedStand(person, cell) && storageSpace(cell, Resource.FOOD, person.id()) >= units) {

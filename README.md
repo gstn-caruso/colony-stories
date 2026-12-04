@@ -30,9 +30,12 @@ Central en la primera ejecución. Desde la raíz del proyecto:
    con **Tala** para elegir cuáles cortar o juntar madera por adelantado.
 5. Colocá un **Depósito**. Cuando esté terminado, los colonos prefieren guardar
    la madera y la comida en su interior. Pueden retirar madera para otra obra.
-   Desde **Habitantes** podés especializar a un colono en **Recolección** o
-   **Transporte**. Los especialistas reservan primero las tareas de su oficio
-   y los colonos libres cubren el trabajo pendiente.
+6. En **Habitantes → Puestos por oficio**, usá **+** y **-** para abrir o cerrar
+   puestos de Recolección (bayas), Tala, Agricultura (huerta, frutales y huevos),
+   Transporte y Construcción (obras y reparaciones). La cifra muestra cuántos
+   puestos están ocupados del total abierto. Los colonos libres eligen entre las
+   vacantes según sus preferencias y experiencia. Si hay empate, pesa la cercanía
+   al trabajo. Conservan su oficio mientras tengan un puesto.
 
 | Control | Acción |
 |---|---|
@@ -55,8 +58,15 @@ En un edificio terminado, **Ver interior** deja a la vista su contenido.
 
 Cada árbol da 6 unidades de madera. La cabaña cuesta 8 y tiene dos plazas. El
 depósito cuesta 12 y ofrece seis casillas interiores de acopio. Un colono carga
-hasta 4 unidades por viaje. Los oficios fijos se mantienen hasta que el jugador
-los cambia. El inspector muestra la actividad, los materiales y el avance.
+hasta 4 unidades por viaje. El inspector muestra la actividad, los materiales y el avance.
+
+Los especialistas tienen prioridad sobre las tareas de su oficio. Si quedan
+tareas pendientes, ayudan primero los colonos sin oficio fijo y luego los
+especialistas que estén libres. Cada colono gana XP por el trabajo que realiza,
+también cuando ayuda en otro oficio. Cada 20 XP sube un nivel en ese oficio.
+Seleccioná a un colono para ver su actividad, cómo se siente respecto de cada
+oficio y qué nivel y XP tiene en cada uno. Puede gustarle más de un oficio por
+igual.
 
 El uso del edificio desgasta su estado. Por debajo del 75 %, una reparación
 requiere 2 unidades de madera. Los colonos libres priorizan las reparaciones con
@@ -86,7 +96,7 @@ combina la semilla de la partida con las normales de Tandil Aero. [SMN, 1991–2
   pasto libre y accesible cerca de la entrada. Los días largos favorecen la
   postura y el tiempo extremo la frena. [Extensión de la Universidad de Minnesota](https://extension.umn.edu/agriculture/animals-and-livestock/poultry/raising-chickens-for-eggs)
 
-Los recolectores y los colonos sin oficio fijo recogen la producción madura. La
+Los agricultores y los colonos sin oficio fijo recogen la producción madura. La
 cosecha genera pilas físicas de raciones. Los transportistas y los colonos libres
 las retiran en lotes de hasta cuatro y las llevan a un acopio **Comida** o **Todo**,+o a un depósito terminado. Si se llena el acopio, las raciones esperan en el
 suelo. El inspector permite distinguir la producción pendiente de las raciones
@@ -99,8 +109,9 @@ que ya están listas para retirar.
 guardar, descartar o volver al juego. **Recuperar partida** lista las colonias
 por nombre y fecha. **Continuar** abre la más reciente. Ambas opciones restauran
 el juego en pausa, incluso durante una entrega, una reparación o un viaje para
-comer. También se guardan la humedad, el crecimiento y la cosecha pendiente. La
-fecha y el clima se reconstruyen con el tick y la semilla. Las colonias anteriores
+comer. También se guardan los cupos y la experiencia de cada colono, además de la
+humedad, el crecimiento y la cosecha pendiente. La fecha y el clima se
+reconstruyen con el tick y la semilla. Las colonias anteriores
 a la comida reciben una provisión inicial y arbustos en casillas accesibles al
 recuperar la partida.
 

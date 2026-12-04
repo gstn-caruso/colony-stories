@@ -72,6 +72,64 @@ class ColonyWorkTest {
     }
 
     @Test
+    void residentsChooseVacanciesByPreferenceAndKeepTheirOccupiedPosts() {
+        WorldState world = WorldState.newColony("Puestos", 42);
+        Colony colony = world.colony();
+        var settlers = colony.snapshot().colonists();
+        var alba = settlers.getFirst().professionInterests(42);
+        var bruno = settlers.getLast().professionInterests(42);
+        assertFalse(alba.containsValue(ProfessionInterest.PASSIONATE));
+        assertNotEquals(alba, bruno);
+        Role preferred = Role.PROFESSIONS.stream().filter(role -> alba.get(role).compareTo(bruno.get(role)) > 0)
+                .findFirst().orElseThrow();
+        Role other = Role.PROFESSIONS.stream().filter(role -> role != preferred).findFirst().orElseThrow();
+
+        assertTrue(colony.setProfessionSlots(preferred, 1));
+        assertEquals(preferred, colony.snapshot().colonists().getFirst().role());
+        assertTrue(colony.setProfessionSlots(other, 2));
+        var staffed = colony.snapshot();
+        assertEquals(2, staffed.slots(other));
+        assertEquals(1, staffed.occupiedSlots(other));
+        assertEquals(preferred, staffed.colonists().getFirst().role());
+
+        assertTrue(colony.setProfessionSlots(preferred, 0));
+        assertEquals(2, colony.snapshot().occupiedSlots(other));
+        assertTrue(colony.setProfessionSlots(other, 0));
+        assertTrue(colony.snapshot().colonists().stream().allMatch(person -> person.role() == Role.FREE));
+    }
+
+    @Test
+    void fellingAndConstructionAwardExperienceForWorkEvenWhenAQuotaClosesInFlight() {
+        Cell tree = new Cell(4, 3);
+        Building site = new Building(3, BuildingType.CABIN, new Cell(8, 5), 0, false,
+                BuildingType.CABIN.wood, 0, FULL_CONDITION);
+        WorldState world = flat(List.of(site), Map.of(), List.of(person(1, Role.FREE), person(2, Role.FREE)),
+                Map.of(tree, new Tree(true, 0)));
+        Colony colony = world.colony();
+        assertTrue(colony.setProfessionSlots(Role.LUMBER, 1));
+        assertTrue(colony.setProfessionSlots(Role.BUILD, 1));
+        world.advanceTicks(1);
+        Colonist lumberjack = colony.snapshot().colonists().stream()
+                .filter(person -> person.role() == Role.LUMBER).findFirst().orElseThrow();
+        assertEquals(Action.CHOP, lumberjack.job().action());
+        assertEquals(0, lumberjack.experienceIn(Role.LUMBER));
+        assertTrue(colony.snapshot().colonists().stream()
+                .anyMatch(person -> person.role() == Role.BUILD && person.job().action() == Action.WORK));
+
+        assertTrue(colony.setProfessionSlots(Role.LUMBER, 0));
+        Colonist released = colony.snapshot().colonists().stream()
+                .filter(person -> person.id() == lumberjack.id()).findFirst().orElseThrow();
+        assertEquals(Role.FREE, released.role());
+        assertEquals(lumberjack.job(), released.job());
+        world.advanceTicks(100);
+
+        var after = colony.snapshot();
+        assertTrue(after.buildings().getFirst().complete());
+        assertEquals(TREE_WOOD, after.colonists().stream().mapToInt(person -> person.experienceIn(Role.LUMBER)).sum());
+        assertEquals(site.workNeeded(), after.colonists().stream().mapToInt(person -> person.experienceIn(Role.BUILD)).sum());
+    }
+
+    @Test
     void unmarkingAnActiveFellingJobKeepsTheTreeAndItsProgress() {
         Cell treeCell = new Cell(4, 3);
         Cell stand = new Cell(4, 2);

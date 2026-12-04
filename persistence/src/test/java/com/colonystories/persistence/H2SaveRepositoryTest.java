@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.colonystories.simulation.BuildingType;
 import com.colonystories.simulation.Cell;
 import com.colonystories.simulation.ColonySnapshot.Action;
+import com.colonystories.simulation.ColonySnapshot.Role;
 import com.colonystories.economy.internal.Resource;
 import com.colonystories.economy.internal.Stockpile;
 import com.colonystories.economy.internal.FoodPlot;
@@ -160,6 +161,7 @@ class H2SaveRepositoryTest {
         WorldSnapshot old = soilFixture();
         repository.save(file, old);
         try (Connection db = rawConnection(file); Statement sql = db.createStatement()) {
+            sql.execute("DROP TABLE profession_experience, profession_slots");
             sql.execute("DROP TABLE paused_jobs, food_plots, colony_tiles, colonists, buildings");
             sql.execute("DROP TABLE colony");
             sql.executeUpdate("UPDATE world_metadata SET schema_version = 1");
@@ -202,8 +204,37 @@ class H2SaveRepositoryTest {
         try (Connection db = rawConnection(file); Statement sql = db.createStatement();
                 ResultSet rows = sql.executeQuery("SELECT schema_version FROM world_metadata")) {
             assertTrue(rows.next());
-            assertEquals(4, rows.getInt(1));
+            assertEquals(5, rows.getInt(1));
         }
+    }
+
+    @Test
+    void upgradesOldAssignmentsAndKeepsProfessionSlotsAndExperienceAcrossReloads() throws Exception {
+        Path file = directory.resolve("oficios.mv.db");
+        WorldState old = WorldState.newColony("Oficios", 42);
+        old.colony().assign(1, Role.GATHER);
+        repository.save(file, old.snapshot());
+        try (Connection db = rawConnection(file); Statement sql = db.createStatement()) {
+            sql.execute("DROP TABLE profession_experience, profession_slots");
+            sql.executeUpdate("UPDATE world_metadata SET schema_version = 4");
+        }
+        WorldState world = WorldState.restore(repository.load(file));
+        assertEquals(old.snapshot(), world.snapshot());
+        assertTrue(world.colony().setProfessionSlots(Role.LUMBER, 2));
+        assertTrue(world.colony().markTree(new Cell(26, 32), true));
+        world.advanceTicks(60);
+        WorldSnapshot trained = world.snapshot();
+        assertEquals(Role.GATHER, trained.colony().colonists().getFirst().role());
+        assertEquals(2, trained.colony().slots(Role.LUMBER));
+        assertEquals(1, trained.colony().occupiedSlots(Role.LUMBER));
+        assertTrue(trained.colony().colonists().getLast().experienceIn(Role.LUMBER) > 0);
+
+        repository.save(file, trained);
+        WorldState reloaded = WorldState.restore(repository.load(file));
+        assertEquals(trained, reloaded.snapshot());
+        reloaded.advanceTicks(120);
+        world.advanceTicks(120);
+        assertEquals(world.snapshot(), reloaded.snapshot());
     }
 
     @Test

@@ -183,11 +183,16 @@ el mismo estado lógico final. Documentar los comandos reales de build y ejecuci
 
 ## M1 — Órdenes y roles de ciudadanos
 
+El juego ya permite abrir puestos de Recolección, Tala, Agricultura, Transporte
+y Construcción. Los colonos cubren las vacantes según sus preferencias, su
+experiencia y la distancia al trabajo. Las partidas conservan los cupos y la
+experiencia por oficio.
+
 - [ ] Crear dos ciudadanos con posición, inventario, rol y cola de órdenes.
-- [ ] Definir roles mediante tipos de trabajo permitidos y prioridades fijas.
+- [x] Definir roles mediante tipos de trabajo y prioridades fijas.
 - [ ] Ejecutar primero una orden explícita válida; en su ausencia, reclamar una
       tarea permitida por el rol; si no hay ninguna, esperar.
-- [ ] Introducir un trabajo de transporte, una pila de recursos y reservas por cantidad.
+- [x] Introducir un trabajo de transporte, una pila de recursos y reservas por cantidad.
 - [ ] Ejecutar acciones con finalización, fallo e interrupción explícitos.
 - [ ] Permitir cancelar órdenes y cambiar el rol liberando las reservas afectadas.
 - [ ] Mostrar orden, rol, tarea, estado y motivo de bloqueo en el diagnóstico.
@@ -404,10 +409,9 @@ propuestas, además de la revisión de la crónica.
 
 ## Próxima tarea concreta
 
-Implementar M1 sobre la base actual: ciudadanos, roles de transportista,
-constructor y recolector, cola de órdenes, trabajo de transporte y reservas.
-Extender la instantánea y el esquema H2 para ese estado, verificando que guardar
-y cargar a mitad de una orden conserve su ejecución. Mantener las tareas
+Completar M1 con órdenes directas cancelables que tengan prioridad sobre las
+tareas del oficio. Extender la instantánea y el esquema H2 para verificar que
+guardar y cargar a mitad de una orden conserve su ejecución. Mantener las tareas
 posteriores de M2–M6 y la escritura en segundo plano como pendientes explícitos.
 La generación narrativa y la integración del LLM quedan para la ampliación
 narrativa posterior al MVP.
