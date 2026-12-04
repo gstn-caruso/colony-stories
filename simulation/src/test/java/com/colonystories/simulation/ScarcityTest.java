@@ -24,11 +24,15 @@ class ScarcityTest {
         WorldState first = world(5, 0, ONE_RATION, alba, bruno);
         first.advanceTicks(1);
         assertEquals(Status.PENDING, decision(first, 1).status());
+        assertEquals(2, person(first, 1).generosity(5));
         assertEquals(Action.EAT, person(first, 2).job().action());
         assertTrue(person(first, 2).scarcity().sharesReceived().isEmpty());
 
         first.advanceTicks(20);
         assertEquals(Status.SHARED, decision(first, 1).status());
+        assertEquals(2, decision(first, 1).generosity());
+        assertEquals(3, person(first, 1).generosity(5));
+        assertEquals(1, person(first, 2).generosity(5));
         assertEquals(0, first.snapshot().colony().unitsAt(RATION, Resource.FOOD));
         assertEquals(Map.of(1L, 1), person(first, 2).scarcity().sharesReceived());
 
@@ -49,11 +53,12 @@ class ScarcityTest {
     @Test
     void hungerIsRememberedOncePerEpisodeAndChangesTheDecisionUntilItExpires() {
         Colonist alba = person(1, MAX_HUNGER - 1, ScarcityMemory.EMPTY);
-        Colonist bruno = person(2, HUNGER_CRITICAL - 1, ScarcityMemory.EMPTY);
+        Colonist bruno = person(2, HUNGER_CRITICAL + 59, ScarcityMemory.EMPTY);
         WorldState starving = world(42, 0, Map.of(), alba, bruno);
         starving.advanceTicks(25);
         ScarcityMemory memory = person(starving, 1).scarcity();
         assertEquals(List.of(1L), memory.maximumHungerTicks());
+        assertEquals(1, person(starving, 1).generosity(42));
 
         Colonist recovered = person(1, HUNGER_CRITICAL - 1, memory);
         long lifetime = 12 * WorldCalendar.TICKS_PER_DAY;
@@ -66,6 +71,40 @@ class ScarcityTest {
         assertEquals(1, decision(recent, 1).hungerPenalty());
         assertEquals(Status.PENDING, decision(expired, 1).status());
         assertEquals(0, decision(expired, 1).hungerPenalty());
+        assertEquals(1, decision(expired, 1).generosity());
+    }
+
+    @Test
+    void aColonistAtZeroGenerosityCanShareAgainAfterTheOtherHelps() {
+        int hungry = HUNGER_CRITICAL - 1;
+        WorldState starving = world(5, 0, Map.of(), person(1, hungry, ScarcityMemory.EMPTY),
+                person(2, MAX_HUNGER - 1, ScarcityMemory.EMPTY));
+        starving.advanceTicks(25);
+        var brunosScarcity = person(starving, 2).scarcity();
+        assertEquals(0, person(starving, 2).generosity(5));
+
+        long expiredTick = 1 + 12 * WorldCalendar.TICKS_PER_DAY;
+        WorldState receiving = world(5, expiredTick, ONE_RATION, person(1, hungry, ScarcityMemory.EMPTY),
+                person(2, hungry, brunosScarcity));
+        receiving.advanceTicks(20);
+        assertEquals(Status.SHARED, decision(receiving, 1).status());
+        assertEquals(0, person(receiving, 2).generosity(5));
+
+        long nextTick = receiving.snapshot().tick();
+        Colonist alba = person(1, hungry + 60, person(receiving, 1).scarcity());
+        WorldState baseline = world(5, nextTick, ONE_RATION, alba, person(2, hungry, brunosScarcity));
+        WorldState reciprocating = world(5, nextTick, ONE_RATION, alba,
+                person(2, hungry, person(receiving, 2).scarcity()));
+        baseline.advanceTicks(1);
+        reciprocating.advanceTicks(1);
+        assertEquals(Status.KEPT, decision(baseline, 2).status());
+        assertEquals(Status.PENDING, decision(reciprocating, 2).status());
+        assertEquals(0, decision(reciprocating, 2).generosity());
+        assertEquals(1, decision(reciprocating, 2).reciprocityBonus());
+
+        reciprocating.advanceTicks(20);
+        assertEquals(Status.SHARED, decision(reciprocating, 2).status());
+        assertEquals(1, person(reciprocating, 2).generosity(5));
     }
 
     @Test
@@ -89,6 +128,7 @@ class ScarcityTest {
         assertEquals(1, world.snapshot().colony().unitsAt(RATION, Resource.FOOD));
         assertEquals(Action.IDLE, person(world, 2).job().action());
         assertTrue(person(world, 2).scarcity().sharesReceived().isEmpty());
+        assertEquals(2, person(world, 1).generosity(42));
 
         world.advanceTicks(1);
         assertEquals(Status.PENDING, decision(world, 1).status());
@@ -96,6 +136,7 @@ class ScarcityTest {
         assertNull(decision(world, 2));
         world.advanceTicks(20);
         assertEquals(Status.SHARED, decision(world, 1).status());
+        assertEquals(3, person(world, 1).generosity(42));
         assertEquals(Map.of(1L, 1), person(world, 2).scarcity().sharesReceived());
     }
 

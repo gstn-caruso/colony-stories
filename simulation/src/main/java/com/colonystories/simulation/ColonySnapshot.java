@@ -455,6 +455,21 @@ public record ColonySnapshot(
             return 1 + new StatefulRandom(seed ^ id ^ 0xA0761D6478BD642FL).nextInt(2);
         }
 
+        public int generosity(long seed) {
+            return Math.clamp(sharingPredisposition(seed) + scarcity.generosityAdjustment(), 0, 4);
+        }
+
+        private int adjustedGenerosity(long seed, int change) {
+            int initial = sharingPredisposition(seed);
+            int current = Math.clamp(initial + scarcity.generosityAdjustment(), 0, 4);
+            return Math.clamp(current + change, 0, 4) - initial;
+        }
+
+        Colonist learnFromSharing(long seed) {
+            ScarcityMemory memory = scarcity.withGenerosityAdjustment(adjustedGenerosity(seed, 1));
+            return memory == scarcity ? this : withScarcity(memory);
+        }
+
         Colonist learnFrom(Job intention, long seed, int change) {
             if (!intention.reason().outsideProfession()) return this;
             int initial = initialBoldness(seed);
@@ -499,14 +514,14 @@ public record ColonySnapshot(
                     boldnessAdjustment, fatigue, scarcity);
         }
 
-        Colonist updateNeeds(long tick) {
+        Colonist updateNeeds(long tick, long seed) {
             int nextHunger = Math.min(MAX_HUNGER, hunger + 1);
             int nextHealth = health;
             if (nextHunger == MAX_HUNGER) nextHealth = Math.max(0, health - 1);
             else if (nextHunger < HUNGER_CRITICAL) nextHealth = Math.min(MAX_HEALTH, health + 1);
             if (nextHunger == hunger && nextHealth == health) return this;
             ScarcityMemory memory = hunger < MAX_HUNGER && nextHunger == MAX_HUNGER
-                    ? scarcity.rememberHunger(tick) : scarcity;
+                    ? scarcity.rememberHunger(tick).withGenerosityAdjustment(adjustedGenerosity(seed, -1)) : scarcity;
             return new Colonist(id, name, position, role, cargoType, cargo, job, nextHunger,
                     nextHealth, pausedJob, experience, boldnessAdjustment, fatigue, memory);
         }

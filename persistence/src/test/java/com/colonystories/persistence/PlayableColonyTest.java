@@ -265,6 +265,7 @@ class PlayableColonyTest {
         original.advanceTicks(1);
         var pending = original.snapshot();
         assertEquals(RationDecision.Status.PENDING, pending.colony().colonists().getFirst().scarcity().lastDecision().status());
+        assertEquals(2, pending.colony().colonists().getFirst().generosity(42));
         assertEquals(Action.EAT, pending.colony().colonists().getLast().job().action());
         assertEquals(Map.of(), pending.colony().colonists().getLast().scarcity().sharesReceived());
 
@@ -281,11 +282,14 @@ class PlayableColonyTest {
         var giver = completed.colony().colonists().getFirst().scarcity();
         assertEquals(List.of(3L), giver.maximumHungerTicks());
         assertEquals(RationDecision.Status.SHARED, giver.lastDecision().status());
+        assertEquals(2, giver.lastDecision().generosity());
+        assertEquals(3, completed.colony().colonists().getFirst().generosity(42));
         assertEquals(Map.of(1L, 1), completed.colony().colonists().getLast().scarcity().sharesReceived());
 
         saves.save(file, completed);
         WorldState loadedAgain = WorldState.restore(saves.load(file));
         loadedAgain.advanceTicks(40);
+        assertEquals(3, loadedAgain.snapshot().colony().colonists().getFirst().generosity(42));
         assertEquals(Map.of(1L, 1), loadedAgain.snapshot().colony().colonists().getLast().scarcity().sharesReceived());
     }
 
