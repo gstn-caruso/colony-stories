@@ -331,7 +331,7 @@ public final class Colony {
 
     void tick(long tick) {
         wearOccupiedBuildings();
-        people.replaceAll((id, person) -> person.updateNeeds(tick));
+        people.replaceAll((id, person) -> person.updateNeeds(tick, seed));
         for (Colonist person : people.values()) seekFood(person, tick);
         people.replaceAll((id, person) -> stepAside(seekRest(person)));
         for (Role role : Role.PROFESSIONS) claimWork(role);
@@ -686,7 +686,8 @@ public final class Colony {
             RationDecision decision = giver.scarcity().lastDecision();
             if (decision != null && decision.status() == RationDecision.Status.PENDING
                     && decision.otherId() == eater.id() && decision.ration().equals(eater.job().destination())) {
-                people.put(giver.id(), giver.withScarcity(giver.scarcity().withDecision(decision.resolveShare(ate))));
+                Colonist resolved = giver.withScarcity(giver.scarcity().withDecision(decision.resolveShare(ate)));
+                people.put(giver.id(), ate ? resolved.learnFromSharing(seed) : resolved);
                 return ate ? eater.withScarcity(eater.scarcity().receiveShare(giver.id())) : eater;
             }
         }
@@ -769,7 +770,18 @@ public final class Colony {
                 ? experienced.assign(Job.IDLE).learnFrom(person.job(), seed, 1) : experienced;
     }
 
+    public record Activity(String description, String reason, boolean lacksFood, boolean lacksBed) {}
+
     public String activity(Colonist person) {
+        Activity activity = activityDetails(person);
+        String description = activity.description();
+        if (!activity.reason().isEmpty()) description += "\n" + activity.reason();
+        if (activity.lacksFood()) description += "\nSin comida accesible";
+        if (activity.lacksBed()) description += "\nSin cama accesible";
+        return description;
+    }
+
+    public Activity activityDetails(Colonist person) {
         Job job = person.job();
         Building site = buildings.get(job.buildingId());
         String target =
@@ -799,15 +811,10 @@ public final class Colony {
                             : "Volviendo a la cabaña";
             case IDLE -> waiting(person);
         };
-        String reason = choiceReason(job);
-        if (!reason.isEmpty()) activity += "\n" + reason;
-        if (person.hunger() >= HUNGER_CRITICAL && job.action() != Action.EAT) {
-            activity += "\nSin comida accesible";
-        }
-        if (person.fatigue() >= FATIGUE_REST_THRESHOLD && !job.action().interruptsWork() && restJob(person) == null) {
-            activity += "\nSin cama accesible";
-        }
-        return activity;
+        boolean lacksFood = person.hunger() >= HUNGER_CRITICAL && job.action() != Action.EAT;
+        boolean lacksBed = person.fatigue() >= FATIGUE_REST_THRESHOLD && !job.action().interruptsWork()
+                && restJob(person) == null;
+        return new Activity(activity, choiceReason(job), lacksFood, lacksBed);
     }
 
     private String choiceReason(Job job) {

@@ -91,11 +91,17 @@ posible. El inspector muestra su hambre, salud y si le falta comida accesible.
 El hambre al máximo reduce la salud hasta que el colono consigue comer.
 
 Cuando ambos tienen hambre crítica y solo pueden alcanzar la misma ración libre,
-se turnan para decidir quién come. Pueden cederla según su disposición a compartir,
-las cesiones que hayan recibido y la diferencia de hambre. Recordar episodios de
-hambre máxima hace más difícil ceder. Su efecto dura doce días de juego. En el
-inspector de cualquiera de los dos se ve la última decisión, sus motivos y si la
-cesión está pendiente, se completó o quedó cancelada al perderse la ruta.
+se turnan para decidir quién come. La entrega de quien decide se combina con las
+cesiones que recibió y la diferencia de hambre. A partir de 480 puntos de hambre
+propia se reserva la ración. Los recuerdos de hambre máxima elevan el umbral para
+ceder durante doce días de juego.
+
+La entrega va de 0 a 4 y empieza en 1 o 2 según la semilla y el ID del colono.
+Quien comparte gana 1 punto cuando el otro come. Cada episodio nuevo de hambre
+máxima le resta 1 punto al colono. Este cambio de entrega persiste cuando el
+recuerdo vence. La ayuda recibida puede llevar a un colono con entrega 0 a
+compartir de nuevo. El inspector muestra el valor actual, el que pesó en la
+última decisión, los demás motivos y el estado de la cesión.
 
 El cansancio sube 1 punto por tick despierto, hasta 120. A partir de 90, el
 colono pausa su tarea y reserva la plaza libre más cercana por ruta en una
@@ -136,10 +142,12 @@ que ya están listas para retirar.
 guardar, descartar o volver al juego. **Recuperar partida** lista las colonias
 por nombre y fecha. **Continuar** abre la más reciente. Ambas opciones restauran
 el juego en pausa, incluso durante una entrega, una reparación, un viaje para
-comer o el descanso. Se guardan los cupos, la experiencia, la osadía, el cansancio,
-las plazas reservadas, las tareas activas y pausadas con sus motivos, la humedad,
-el crecimiento, la cosecha pendiente y los recuerdos y decisiones sobre la última
-ración. La fecha y el clima se reconstruyen con el tick y la semilla.
+comer o el descanso. Se guardan los cupos, la experiencia, la osadía, la entrega,
+el cansancio, las plazas reservadas, las tareas activas y pausadas con sus motivos,
+la humedad, el crecimiento, la cosecha pendiente y los recuerdos y decisiones
+sobre la última ración. La fecha y el clima se reconstruyen con el tick y la semilla.
+Las partidas del esquema 8 conservan sus recuerdos y cesiones. La entrega empieza
+en el valor que corresponde a la semilla y el ID de cada colono.
 Las partidas anteriores al esquema 8 empiezan con un historial de escasez vacío.
 Las partidas anteriores al esquema 7 empiezan con cansancio cero.
 Las partidas anteriores al esquema 6 conservan los trabajos en curso y usan la

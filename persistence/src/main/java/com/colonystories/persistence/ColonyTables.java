@@ -66,6 +66,7 @@ final class ColonyTables {
         sql.execute("ALTER TABLE colonists ADD COLUMN IF NOT EXISTS health INTEGER");
         sql.execute("ALTER TABLE colonists ADD COLUMN IF NOT EXISTS fatigue INTEGER");
         sql.execute("ALTER TABLE colonists ADD COLUMN IF NOT EXISTS boldness_adjustment INTEGER");
+        sql.execute("ALTER TABLE colonists ADD COLUMN IF NOT EXISTS generosity_adjustment INTEGER");
         sql.execute("ALTER TABLE colonists ADD COLUMN IF NOT EXISTS choice_reason VARCHAR");
         sql.execute("""
                 CREATE TABLE IF NOT EXISTS paused_jobs (
@@ -151,8 +152,8 @@ final class ColonyTables {
                         """
                         INSERT INTO colonists(world_id,id,person_name,position,role_name,cargo,action_name,
                                               building_id,source_cell,destination_cell,units,job_kind,choice_reason,
-                                              cargo_kind,hunger,health,boldness_adjustment,fatigue)
-                        VALUES (1,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                                              cargo_kind,hunger,health,boldness_adjustment,fatigue,generosity_adjustment)
+                        VALUES (1,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                         """)) {
             for (Colonist person : colony.colonists()) {
                 row.setLong(1, person.id());
@@ -166,6 +167,7 @@ final class ColonyTables {
                 row.setInt(15, person.health());
                 row.setInt(16, person.boldnessAdjustment());
                 row.setInt(17, person.fatigue());
+                row.setInt(18, person.scarcity().generosityAdjustment());
                 row.addBatch();
             }
             row.executeBatch();
@@ -311,7 +313,7 @@ final class ColonyTables {
             }
         }
         List<Colonist> people = new ArrayList<>();
-        var scarcity = schema < 8 ? ScarcityTables.Histories.EMPTY : ScarcityTables.read(db, width, height);
+        var scarcity = schema < 8 ? ScarcityTables.Histories.EMPTY : ScarcityTables.read(db, width, height, schema);
         try (Statement sql = db.createStatement();
                 ResultSet rows = sql.executeQuery("SELECT * FROM colonists ORDER BY id")) {
             while (rows.next()) {
@@ -335,7 +337,7 @@ final class ColonyTables {
                                 experience.getOrDefault(id, Map.of()),
                                 schema < 6 ? 0 : requiredInt(rows, "boldness_adjustment"),
                                 schema < 7 ? 0 : requiredInt(rows, "fatigue"),
-                                scarcity.forColonist(id)));
+                                scarcity.forColonist(id, schema < 9 ? 0 : requiredInt(rows, "generosity_adjustment"))));
             }
         }
         Map<Cell, FoodPlot> foodPlots = new TreeMap<>();
@@ -372,7 +374,7 @@ final class ColonyTables {
         return name == null ? null : Resource.valueOf(name);
     }
 
-    private static int requiredInt(ResultSet rows, String column) throws SQLException {
+    static int requiredInt(ResultSet rows, String column) throws SQLException {
         int value = rows.getInt(column);
         if (rows.wasNull()) throw new SaveException("Falta el dato " + column);
         return value;

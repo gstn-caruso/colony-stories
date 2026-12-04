@@ -20,9 +20,9 @@ final class ScarcityTables {
             Map<Long, RationDecision> decisions) {
         static final Histories EMPTY = new Histories(Map.of(), Map.of(), Map.of());
 
-        ScarcityMemory forColonist(long id) {
+        ScarcityMemory forColonist(long id, int generosityAdjustment) {
             return new ScarcityMemory(hunger.getOrDefault(id, List.of()), shares.getOrDefault(id, Map.of()),
-                    decisions.get(id));
+                    decisions.get(id), generosityAdjustment);
         }
     }
 
@@ -46,6 +46,7 @@ final class ScarcityTables {
                   reciprocity_bonus INTEGER NOT NULL, other_hungrier BOOLEAN NOT NULL, hunger_penalty INTEGER NOT NULL,
                   urgent BOOLEAN NOT NULL)
                 """);
+        sql.execute("ALTER TABLE ration_decisions ADD COLUMN IF NOT EXISTS generosity INTEGER");
     }
 
     static void write(Connection db, List<Colonist> people, int width) throws SQLException {
@@ -57,8 +58,8 @@ final class ScarcityTables {
                     """);
                 PreparedStatement decisions = db.prepareStatement("""
                     INSERT INTO ration_decisions(colonist_id, decision_tick, other_id, ration_cell, status_name,
-                        predisposition, sharing_bonus, reciprocity_bonus, other_hungrier, hunger_penalty, urgent)
-                    VALUES (?,?,?,?,?,?,?,?,?,?,?)
+                        predisposition, sharing_bonus, reciprocity_bonus, other_hungrier, hunger_penalty, urgent, generosity)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
                     """)) {
             for (Colonist person : people) {
                 for (long tick : person.scarcity().maximumHungerTicks()) {
@@ -85,6 +86,7 @@ final class ScarcityTables {
                 decisions.setBoolean(9, decision.otherHungrier());
                 decisions.setInt(10, decision.hungerPenalty());
                 decisions.setBoolean(11, decision.urgent());
+                decisions.setInt(12, decision.generosity());
                 decisions.addBatch();
             }
             hunger.executeBatch();
@@ -93,7 +95,7 @@ final class ScarcityTables {
         }
     }
 
-    static Histories read(Connection db, int width, int height) throws SQLException {
+    static Histories read(Connection db, int width, int height, int schema) throws SQLException {
         Map<Long, List<Long>> hunger = new HashMap<>();
         Map<Long, Map<Long, Integer>> shares = new HashMap<>();
         Map<Long, RationDecision> decisions = new HashMap<>();
@@ -112,11 +114,13 @@ final class ScarcityTables {
             }
             try (ResultSet rows = sql.executeQuery("SELECT * FROM ration_decisions")) {
                 while (rows.next()) {
+                    int predisposition = rows.getInt("predisposition");
+                    int generosity = schema < 9 ? predisposition : ColonyTables.requiredInt(rows, "generosity");
                     decisions.put(rows.getLong("colonist_id"), new RationDecision(
                             rows.getLong("decision_tick"), rows.getLong("other_id"),
                             ColonyTables.cell(rows, "ration_cell", width, height),
                             RationDecision.Status.valueOf(rows.getString("status_name")),
-                            rows.getInt("predisposition"), rows.getInt("sharing_bonus"),
+                            predisposition, generosity, rows.getInt("sharing_bonus"),
                             rows.getInt("reciprocity_bonus"), rows.getBoolean("other_hungrier"),
                             rows.getInt("hunger_penalty"), rows.getBoolean("urgent")));
                 }

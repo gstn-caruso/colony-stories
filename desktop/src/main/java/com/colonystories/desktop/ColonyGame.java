@@ -38,16 +38,14 @@ import org.lwjgl.glfw.GLFW;
 import java.nio.file.Path;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
-import java.util.Comparator;
-import java.util.EnumMap;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
 
 final class ColonyGame extends ApplicationAdapter {
     static final int MIN_UI_WIDTH = 1200, MIN_UI_HEIGHT = 720;
     private static final int HEADER_HEIGHT = 50, TOOLBAR_HEIGHT = 48, HUD_GAP = 10;
-    private static final int INSPECTOR_WIDTH = 282, PANEL_PADDING = 12, MINIMAP_SIZE = 142;
+    private static final int INSPECTOR_WIDTH = 282, PERSON_INSPECTOR_WIDTH = 314, PANEL_PADDING = 12, MINIMAP_SIZE = 142;
+    private static final int PERSON_TITLE_HEIGHT = 34, INSPECTOR_TITLE_GAP = 8;
     private static final int MENU_WIDTH = 430, DISPLAY_OPTIONS_HEIGHT = 74;
 
     private enum Screen {
@@ -89,13 +87,13 @@ final class ColonyGame extends ApplicationAdapter {
     private final Controls controls = new Controls();
     private final ScreenViewport viewport = new ScreenViewport();
     private final GlyphLayout statusMeasure = new GlyphLayout();
-    private final Map<Role, Label> professionDetails = new EnumMap<>(Role.class);
     private final DateTimeFormatter date =
             DateTimeFormatter.ofPattern("dd/MM/yyyy  HH:mm").withZone(ZoneId.systemDefault());
     private final DateTimeFormatter colonyDate = DateTimeFormatter.ofPattern("dd/MM/uuuu");
     private Stage stage;
     private Theme ui;
     private PixelArt art;
+    private ColonistInspector colonistInspector;
     private MapPainter map, scenery;
     private Minimap minimap;
     private Screen screen;
@@ -193,8 +191,16 @@ final class ColonyGame extends ApplicationAdapter {
         float right = stage.getWidth() - HUD_GAP;
         float minimapBottom = TOOLBAR_HEIGHT + HUD_GAP;
         if (side != null) {
-            side.setSize(INSPECTOR_WIDTH, side.getPrefHeight());
-            side.setPosition(right, stage.getHeight() - HEADER_HEIGHT - HUD_GAP, Align.topRight);
+            float top = stage.getHeight() - HEADER_HEIGHT - HUD_GAP;
+            int width = INSPECTOR_WIDTH;
+            if (colonistInspector != null) {
+                width = PERSON_INSPECTOR_WIDTH;
+                side.getCell(colonistInspector.pane())
+                        .maxHeight(top - minimapBottom - 2 * PANEL_PADDING - PERSON_TITLE_HEIGHT - INSPECTOR_TITLE_GAP);
+                side.invalidate();
+            }
+            side.setSize(width, side.getPrefHeight());
+            side.setPosition(right, top, Align.topRight);
             if (side.getY() < minimapBottom + minimapPanel.getHeight() + HUD_GAP) {
                 right = side.getX() - HUD_GAP;
             }
@@ -443,7 +449,7 @@ final class ColonyGame extends ApplicationAdapter {
 
         side = null;
         details = null;
-        professionDetails.clear();
+        colonistInspector = null;
         if (tool != Tool.INSPECT || selected != null || personId != 0) {
             side = ui.hudPanel(PANEL);
             side.pad(PANEL_PADDING);
@@ -590,9 +596,18 @@ final class ColonyGame extends ApplicationAdapter {
         else if (buildingId != 0) title = currentBuilding().type().label;
         else title = "Inspector";
         var heading = new Table();
-        heading.add(ui.label(title, ui.hudTitle, WHITE)).left().expandX();
+        Label titleLabel = ui.label(title, personId != 0 ? ui.heading : ui.hudTitle, WHITE);
+        titleLabel.setEllipsis(true);
+        heading.add(titleLabel).left().growX().minWidth(0);
         heading.add(ui.button("×", false, () -> setTool(Tool.INSPECT))).size(26).padLeft(8);
-        side.add(heading).padBottom(8).row();
+        if (personId != 0) {
+            side.add(heading).height(PERSON_TITLE_HEIGHT).padBottom(INSPECTOR_TITLE_GAP).row();
+            int contentWidth = PERSON_INSPECTOR_WIDTH - 2 * PANEL_PADDING;
+            colonistInspector = new ColonistInspector(ui, contentWidth, currentPerson(), view.generationSeed());
+            side.add(colonistInspector.pane()).width(contentWidth).row();
+            return;
+        }
+        side.add(heading).padBottom(INSPECTOR_TITLE_GAP).row();
         details = paragraph("");
         details.setWidth(INSPECTOR_WIDTH - PANEL_PADDING * 2);
         side.add(details).row();
@@ -635,8 +650,6 @@ final class ColonyGame extends ApplicationAdapter {
                 blueprint = BuildingType.COOP;
                 setTool(Tool.BUILD);
             })).height(36).padTop(7).row();
-        } else if (personId != 0) {
-            showProfessionDetails(side);
         } else if (buildingId != 0 && !currentBuilding().complete()) {
             side.add(
                             ui.button(
@@ -675,26 +688,6 @@ final class ColonyGame extends ApplicationAdapter {
         }
     }
 
-    private void showProfessionDetails(Table side) {
-        side.add(ui.label("Preferencias y experiencia", ui.button, WHITE)).padTop(12).padBottom(6).row();
-        Map<Role, ProfessionInterest> interests = currentPerson().professionInterests(view.generationSeed());
-        List<Role> professions = Role.PROFESSIONS.stream()
-                .sorted(Comparator.comparingInt((Role role) -> interests.get(role).ordinal()).reversed())
-                .toList();
-        Table profile = new Table();
-        profile.defaults().padBottom(4);
-        for (Role role : professions) {
-            ProfessionInterest interest = interests.get(role);
-            String interestColor = interest == ProfessionInterest.PASSIONATE ? GOLD : SOFT;
-            profile.add(ui.label(role.label, ui.small, WHITE)).left().expandX().padRight(8);
-            profile.add(ui.label(interest.label, ui.small, interestColor)).left().padRight(8);
-            Label experience = ui.label("", ui.small, SOFT);
-            professionDetails.put(role, experience);
-            profile.add(experience).right().row();
-        }
-        side.add(profile).row();
-    }
-
     private void updateHud() {
         WorldCalendar.Day day = calendar.day();
         String weather = day.rainMm() > 0 ? "Lluvia " + day.rainMm() + " mm"
@@ -706,15 +699,14 @@ final class ColonyGame extends ApplicationAdapter {
         wood.setText(economy.wood());
         food.setText(economy.food());
         cargo.setText(economy.carried());
-        if (details != null) {
-            details.setText(inspectorText());
-            if (personId != 0) {
-                Colonist person = currentPerson();
-                professionDetails.forEach((role, label) ->
-                        label.setText("Nv. " + person.levelIn(role) + " · " + person.experienceIn(role) + " XP"));
-            }
-            layoutRightPanels();
+        if (details != null) details.setText(inspectorText());
+        if (colonistInspector != null) {
+            Colonist person = currentPerson();
+            var activity = useCases.execute(Inspection.ACTIVITY, new Inspection.ActivityRequest(world, person));
+            var ration = useCases.execute(Inspection.LAST_RATION, new Inspection.LastRationRequest(view.colony(), person));
+            colonistInspector.update(person, view.generationSeed(), activity, ration, economy);
         }
+        if (side != null) layoutRightPanels();
         String status = tool == Tool.BUILD && placement != null && !placement.valid()
                 ? placement.reason() : feedback;
         if (!status.contentEquals(notice.getText())) {
@@ -757,19 +749,6 @@ final class ColonyGame extends ApplicationAdapter {
         if (tool == Tool.CLEAR)
             return "Hacé clic o arrastrá para quitar marcas de tala, recolección y acopio. "
                     + "Las pilas quedan en su lugar.";
-        if (personId != 0) {
-            Colonist p = currentPerson();
-            ReadEconomy.Cargo carried = economy.cargo(p.id());
-            String lastRation = useCases.execute(Inspection.LAST_RATION, new Inspection.LastRationRequest(view.colony(), p));
-            return p.role().label + "\n" + useCases.execute(Inspection.ACTIVITY, new Inspection.ActivityRequest(world, p))
-                    + "\nOsadía: " + p.boldness(view.generationSeed()) + " / 4"
-                    + "\nHambre: " + p.hunger() * 100 / MAX_HUNGER + " %"
-                    + "   Salud: " + p.health() + " %"
-                    + "\nCansancio: " + p.fatigue() + " / " + MAX_FATIGUE
-                    + (carried.units() == 0 ? "\nSin carga" : "\nCarga: " + carried.units() + " / "
-                            + economy.carryLimit() + " de " + carried.resource().label)
-                    + (lastRation.isEmpty() ? "" : "\n\n" + lastRation);
-        }
         if (buildingId != 0) {
             Building b = currentBuilding();
             if (!b.complete()) {

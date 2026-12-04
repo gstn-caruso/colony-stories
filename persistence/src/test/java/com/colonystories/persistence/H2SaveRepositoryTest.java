@@ -8,13 +8,17 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.colonystories.simulation.BuildingType;
 import com.colonystories.simulation.Cell;
+import com.colonystories.simulation.ColonySnapshot;
 import com.colonystories.simulation.ColonySnapshot.Action;
+import com.colonystories.simulation.ColonySnapshot.Colonist;
+import com.colonystories.simulation.ColonySnapshot.Job;
 import com.colonystories.simulation.ColonySnapshot.JobReason;
 import com.colonystories.simulation.ColonySnapshot.Role;
 import com.colonystories.economy.internal.Resource;
 import com.colonystories.economy.internal.Stockpile;
 import com.colonystories.economy.internal.FoodPlot;
 import com.colonystories.simulation.MapSnapshot;
+import com.colonystories.simulation.RationDecision;
 import com.colonystories.simulation.ScarcityMemory;
 import com.colonystories.simulation.ScheduledCommand;
 import com.colonystories.simulation.Terrain;
@@ -28,6 +32,7 @@ import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.Statement;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -207,7 +212,7 @@ class H2SaveRepositoryTest {
         try (Connection db = rawConnection(file); Statement sql = db.createStatement();
                 ResultSet rows = sql.executeQuery("SELECT schema_version FROM world_metadata")) {
             assertTrue(rows.next());
-            assertEquals(8, rows.getInt(1));
+            assertEquals(9, rows.getInt(1));
         }
     }
 
@@ -319,6 +324,44 @@ class H2SaveRepositoryTest {
         assertTrue(people.stream().allMatch(person -> person.scarcity().equals(ScarcityMemory.EMPTY)));
         assertEquals(2, people.getFirst().sharingPredisposition(loaded.generationSeed()));
         assertEquals(1, people.getLast().sharingPredisposition(loaded.generationSeed()));
+        repository.save(file, loaded);
+        assertEquals(loaded, repository.load(file));
+    }
+
+    @Test
+    void versionEightKeepsScarcityHistoryAndStartsGenerosityFromTheSeed() throws Exception {
+        Path file = directory.resolve("antes-de-la-entrega.mv.db");
+        var initial = WorldState.newColony("Claro con recuerdos", 5).snapshot();
+        var decision = new RationDecision(6, 2, new Cell(32, 32), RationDecision.Status.SHARED,
+                2, 3, 0, 0, true, 1, false);
+        var giverMemory = new ScarcityMemory(List.of(3L), Map.of(), decision, 1);
+        var receiverMemory = new ScarcityMemory(List.of(), Map.of(1L, 1), null, -1);
+        var alba = new Colonist(1, "Alba", new Cell(31, 32), Role.FREE, null, 0, Job.IDLE,
+                67, 100, Job.IDLE, Map.of(), 0, 0, giverMemory);
+        var bruno = new Colonist(2, "Bruno", new Cell(33, 32), Role.FREE, null, 0, Job.IDLE,
+                31, 100, Job.IDLE, Map.of(), 0, 0, receiverMemory);
+        var original = initial.colony();
+        var colony = new ColonySnapshot(original.trees(), original.bushes(), original.piles(), original.stockpiles(),
+                original.buildings(), List.of(alba, bruno), original.foodPlots(), original.professionSlots());
+        var snapshot = new WorldSnapshot(initial.name(), 24, initial.nextEntityId(), initial.generationSeed(),
+                initial.randomState(), initial.nextCommandSequence(), initial.map(), initial.pendingCommands(), colony);
+        repository.save(file, snapshot);
+        try (Connection db = rawConnection(file); Statement sql = db.createStatement()) {
+            sql.execute("ALTER TABLE colonists DROP COLUMN generosity_adjustment");
+            sql.execute("ALTER TABLE ration_decisions DROP COLUMN generosity");
+            sql.executeUpdate("UPDATE world_metadata SET schema_version = 8");
+        }
+
+        var loaded = repository.load(file);
+        var people = loaded.colony().colonists();
+        assertEquals(2, people.getFirst().generosity(loaded.generationSeed()));
+        assertEquals(1, people.getLast().generosity(loaded.generationSeed()));
+        var loadedGiver = people.getFirst().scarcity();
+        assertEquals(List.of(3L), loadedGiver.maximumHungerTicks());
+        assertEquals(RationDecision.Status.SHARED, loadedGiver.lastDecision().status());
+        assertEquals(2, loadedGiver.lastDecision().generosity());
+        assertEquals(Map.of(1L, 1), people.getLast().scarcity().sharesReceived());
+
         repository.save(file, loaded);
         assertEquals(loaded, repository.load(file));
     }
