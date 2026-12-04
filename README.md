@@ -47,6 +47,7 @@ Central en la primera ejecución. Desde la raíz del proyecto:
 | 5 | Quitar marcas de tala, recolección o acopio |
 | 6 | Marcar arbustos para recolectar bayas |
 | 7 | Plantar huertas y manzanos |
+| T o Techos | Mostrar u ocultar los techos en toda la colonia |
 | Espacio | Pausar o reanudar |
 | Botón de velocidad | Alternar entre 1×, 2×, 4×, 8×, 16× y 32× |
 | F11 | Alternar entre ventana y pantalla completa |
@@ -54,7 +55,8 @@ Central en la primera ejecución. Desde la raíz del proyecto:
 
 También podés elegir el modo de pantalla desde el menú principal o el de pausa.
 El inspector se abre al seleccionar algo en el mapa o al activar una herramienta.
-En un edificio terminado, **Ver interior** deja a la vista su contenido.
+Los edificios terminados se ven sin techo al iniciar o recuperar una partida.
+Con **Techos** activado, **Ver interior** permite abrir un edificio desde su inspector.
 
 Cada árbol da 6 unidades de madera. La cabaña cuesta 8 y tiene dos plazas. El
 depósito cuesta 12 y ofrece seis casillas interiores de acopio. Un colono carga

@@ -116,6 +116,7 @@ final class MapPainter {
             WorldSnapshot world,
             ReadEconomy.View economy,
             boolean grid,
+            boolean showRoofs,
             long selectedId,
             long interiorId,
             Cell selectedCell) {
@@ -162,7 +163,7 @@ final class MapPainter {
                     || origin.y() > y1 || origin.y() + site.type().height(site.rotation()) <= y0) continue;
             if (!site.complete()) {
                 drawPlan(b, site.layout());
-            } else if (site.id() == interiorId
+            } else if (!showRoofs || site.id() == interiorId
                     || selectedPersonCell != null && site.layout().footprint().contains(selectedPersonCell)) {
                 drawInterior(b, site);
             } else {

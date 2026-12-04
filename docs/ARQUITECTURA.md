@@ -5,11 +5,11 @@ módulos `desktop`, `application`, `simulation` y `persistence`. El escenario t�
 también se puede ejecutar con `headless`. Para el alcance de la entrega y los
 comandos de ejecución, ver el [README](../README.md).
 
-El MVP usa reglas sencillas: los ciudadanos siguen órdenes explícitas o tareas
-de su rol y los animales actúan por instinto. Personalidad, memoria social,
-relaciones, director narrativo, crónicas y LLM pertenecen a la segunda iteración
-post-MVP. El registro operativo del MVP permite inspeccionar acciones y errores,
-sin generar historias ni relatos mediante plantillas.
+En el MVP, cada colono forma sus propias intenciones a partir de sus deseos,
+necesidades y oportunidades. El jugador influye con cupos, zonas y designaciones.
+Los animales actúan por instinto. Personalidad, memoria social, relaciones,
+director narrativo, crónicas y LLM pertenecen a la segunda iteración post-MVP.
+El registro operativo permite inspeccionar decisiones, acciones y errores.
 
 ## Límites y dependencias
 
@@ -24,7 +24,7 @@ persistence ─> simulation
 ```
 
 - `simulation`: mundo, catálogo de definiciones, ciudadanos, animales, trabajos,
-  reglas, órdenes, eventos operativos e instantáneas. No importa clases de libGDX ni hace I/O.
+  reglas, comandos técnicos, eventos operativos e instantáneas. No importa clases de libGDX ni hace I/O.
 - `application`: objetos que implementan la interfaz funcional
   `UseCase<Input, Output>` y concentran cada interacción para coordinar simulación y persistencia.
   Los paquetes siguen las funcionalidades de colonias, construcción, economía,
@@ -67,11 +67,11 @@ los recursos, cultivos y acopios.
 | `ItemStore` | Pilas de objetos y ubicaciones |
 | `JobBoard` | Trabajos disponibles, asignación y progreso |
 | `ReservationLedger` | Recursos, cantidades, lugares y propietarios de reservas |
-| `CommandQueue` | Órdenes pendientes con orden estable |
+| `CommandQueue` | Comandos técnicos pendientes, en orden estable |
 | `RandomState` | Estado de los generadores aleatorios utilizados |
 
-También conserva el próximo ID, las asignaciones de rol, las órdenes activas,
-las pausas por necesidades y el estado de ejecución necesario para continuar.
+También conserva el próximo ID, los oficios, las intenciones activas y pausadas
+por necesidades, y el estado de ejecución necesario para continuar.
 Los índices y cachés derivados se reconstruyen cuando sea posible.
 
 Los IDs son estables, únicos durante la partida y no se reutilizan. Una entidad
@@ -106,7 +106,8 @@ Citizen
  ├── AgentState
  ├── Inventory
  ├── RoleId
- ├── OrderQueue
+ ├── Preferencias y experiencia de oficio
+ ├── Intención activa
  └── CitizenController
 
 Animal
@@ -120,44 +121,40 @@ Los objetos encapsulan invariantes locales. `Inventory` verifica capacidad y
 cantidades; `Health` aplica lesiones; `Needs` mantiene sus valores dentro del
 rango elegido. Los sistemas coordinan cambios que involucran varias entidades.
 
-No hace falta una jerarquía de subclases para cada oficio o personalidad. Un
-constructor, un transportista y un recolector se diferencian por su rol y los trabajos permitidos.
+Los oficios influyen en los trabajos que cada colono considera. Las preferencias
+y la experiencia ayudan a elegir entre las oportunidades disponibles.
 El primer diseño puede usar campos tipados; un registro dinámico de componentes
 o un ECS completo solo se incorpora si existe una necesidad demostrada.
 
 `CitizenController` y `AnimalController` comparten la ejecución de acciones y
-la navegación, pero seleccionan sus acciones con reglas diferentes. Los animales
-no tienen una cola de órdenes de ciudadano ni reclaman trabajos por rol.
+la navegación. El primero forma intenciones y el segundo actúa por instinto.
 
-## Objetivos, trabajos y acciones
+## Deseos, intenciones, trabajos y acciones
 
-Una orden del jugador solicita una tarea concreta. Un rol define qué trabajos
-puede reclamar automáticamente un ciudadano y en qué prioridad. Un trabajo es
-una solicitud compartida del mundo: transportar material o construir una cama.
-Una acción es un paso ejecutable: desplazarse, recoger, entregar o consumir.
+Un deseo motiva al colono, como las ganas de trabajar en el oficio que le gusta.
+Una intención es el objetivo concreto que el colono decide perseguir, como
+llevar madera a una obra o comer una ración disponible. Un trabajo es una
+oportunidad compartida de la colonia. Una acción es un paso para lograr el
+objetivo, como desplazarse, recoger, entregar o consumir.
 
-La selección de los ciudadanos sigue prioridades explícitas:
+La elección de un objetivo sigue reglas reproducibles.
 
-1. Si una necesidad cruza un umbral crítico, pausar la tarea y aplicar la regla
-   de comer o descansar; después revalidar y reanudar la orden pendiente.
-2. Ejecutar la siguiente orden explícita válida del jugador.
-3. En ausencia de órdenes, reclamar un trabajo permitido por el rol.
-4. Si no hay trabajo permitido, esperar.
+1. Si una necesidad se vuelve crítica, el colono puede pausar su trabajo para
+   buscar comida o descanso. Después revalida la intención anterior.
+2. Si tiene una intención viable, la conserva hasta completarla.
+3. Cuando necesita otra, considera los trabajos alcanzables según sus deseos,
+   oficio, experiencia y oportunidades en la colonia.
+4. Si carece de un objetivo viable, espera y expone el motivo en el inspector.
 
-Una orden dirigida puede asignar una tarea fuera del rol si el ciudadano tiene
-la capacidad necesaria; el rol limita la selección automática. Una orden
-bloqueada informa el motivo y se suspende, reintenta o cancela según su regla.
-Los trabajos del rol se ordenan por prioridad fija y después por un ID estable.
-No se utiliza selección por utilidad, personalidad ni interpretación narrativa.
-
-El ciudadano conserva la tarea mientras siga siendo válida. Un cambio de rol
-revalida el trabajo automático actual; una orden cancelada libera sus reservas.
+Un cambio de oficio hace que el colono revalide su trabajo. Al abandonar un
+objetivo, libera las reservas que ya no necesita. El inspector muestra qué desea,
+qué objetivo eligió y por qué.
 
 `ActionPlan` coordina pasos con estados `RUNNING`, `SUCCEEDED` y `FAILED`, y una
 operación explícita de cancelación. Las razones de fallo son datos del modelo.
 
 ```text
-Orden o trabajo del rol: construir cama
+Intención de contribuir a una obra: construir cama
   → reclamar trabajo
   → reservar madera y destino
   → ir al almacén
@@ -233,32 +230,32 @@ ticks se ejecutan por tiempo real, sin alterar sus reglas.
 
 Orden inicial de fases:
 
-1. Aplicar órdenes pendientes, ordenadas y validadas.
+1. Aplicar los comandos técnicos pendientes en su secuencia validada.
 2. Actualizar necesidades y procesos cuyo próximo vencimiento corresponda.
-3. Evaluar órdenes, tareas de rol e instintos que deban actualizarse.
-4. Asignar trabajos y adquirir reservas.
+3. Evaluar deseos, intenciones e instintos que deban actualizarse.
+4. Reclamar trabajos y adquirir reservas.
 5. Ejecutar movimiento y acciones.
 6. Resolver sus consecuencias y cerrar los hechos del tick.
 7. Publicar cambios y diagnósticos operativos para los inspectores.
 
 Los sistemas tienen frecuencias independientes. Los cambios estructurales se
 aplican en límites definidos, sin modificar colecciones que se están recorriendo.
-Las nuevas órdenes entran en una fase definida de la cola para evitar ejecución
+Los nuevos comandos entran en una fase definida de la cola para evitar ejecución
 recursiva imprevisible. La fase narrativa se incorpora únicamente post-MVP.
 
 La reproducción bajo la misma versión requiere estado inicial, secuencia de
-órdenes, estados aleatorios, orden de iteración y reglas numéricas controlados.
+comandos, estados aleatorios, orden de iteración y reglas numéricas controlados.
 Una semilla aislada no garantiza determinismo. La igualdad entre plataformas
 distintas se verificará antes de prometerla.
 
 ## Eventos operativos del MVP
 
-Una orden solicita algo; un evento registra algo que ya ocurrió. `ItemTransferred`
-se emite después de confirmar una transferencia válida, nunca al proponerla.
-Otros ejemplos son `OrderBlocked`, `JobCompleted` y `AnimalStateChanged`.
+Un evento registra algo que ya ocurrió. `ItemTransferred` se emite después de
+confirmar una transferencia válida. Otros ejemplos son `JobBlocked`,
+`JobCompleted` y `AnimalStateChanged`.
 
 El evento contiene tick, tipo, entidades involucradas, datos operativos y, cuando
-corresponda, ID de la orden o del trabajo. Sirve para inspección y diagnóstico.
+corresponda, ID del trabajo. Sirve para inspección y diagnóstico.
 El registro es acotado y no se interpreta como trama ni se convierte en crónica.
 
 ## Memoria social y relaciones — Segunda iteración post-MVP
@@ -308,9 +305,8 @@ Tormenta confirmada
 ## LLM — Segunda iteración post-MVP
 
 La integración del LLM está planificada para después de completar y validar M6.
-El MVP funciona mediante órdenes, roles e instintos y no tiene director narrativo
-ni crónica. La segunda iteración incorpora primero la base social y narrativa y
-después su integración con el modelo.
+El MVP funciona mediante intenciones, oficios e instintos. La segunda iteración
+incorpora la base social y narrativa antes de integrarla con el modelo.
 
 Un adaptador `narrative-ai` recibe contexto seleccionado del mundo y devuelve
 texto o propuestas estructuradas. Depende de contratos del núcleo; `simulation`
@@ -318,15 +314,15 @@ permanece independiente de SDKs, proveedores y llamadas de red o inferencia.
 
 ```text
 Hechos y relaciones → contexto seleccionado → LLM
-LLM → propuesta → validación contra el mundo actual → orden futura
-Orden ejecutada → hechos confirmados → crónica y continuación del arco
+LLM → propuesta → validación contra el mundo actual → cambio programado
+Cambio aplicado → hechos confirmados → crónica y continuación del arco
 ```
 
 `StoryArc` conserva participantes, hechos de origen, conflicto, etapa actual,
 escenas posibles, condiciones de avance, abandono y vencimiento. El modelo propone
 oportunidades y continuaciones; los agentes, las reglas y el jugador determinan
-lo que efectivamente ocurre. Cada propuesta se limita a mecánicas implementadas
-y respeta las prioridades de órdenes, roles y reglas de los animales.
+lo que efectivamente ocurre. Cada propuesta se limita a mecánicas implementadas.
+Los colonos responden según sus propias intenciones y los animales según sus instintos.
 
 Las consultas son ocasionales y asíncronas, con presupuesto y vencimiento. Una
 respuesta puede llegar con contexto desactualizado y debe revalidarse antes de
@@ -335,8 +331,8 @@ La crónica referencia hechos confirmados; los futuros diálogos reciben únicam
 el conocimiento disponible para su personaje. La validación de un esquema no
 garantiza por sí sola la fidelidad semántica del texto generado.
 
-El guardado post-MVP agrega arcos, propuestas aceptadas, textos y órdenes
-resultantes con su tick de incorporación e identidad para evitar duplicados.
+El guardado post-MVP agrega arcos, propuestas aceptadas, textos y cambios
+programados con su tick de incorporación e identidad para evitar duplicados.
 La reproducción usa las salidas aceptadas registradas: una semilla no asegura
 que una nueva consulta al modelo devuelva el mismo resultado.
 
@@ -374,7 +370,7 @@ DDL implícitamente. La [sección de persistencia del plan](../PLAN.md#persisten
 fija el flujo y el alcance implementado.
 
 En el MVP se incluyen versión, contenido, reloj, próximo ID, estados aleatorios,
-entidades, roles, colas de órdenes, pausas por necesidades, planes, trabajos,
+entidades, oficios, intenciones activas y pausadas, planes, trabajos,
 reservas y estados de instinto. Se guarda el mapa modificado con terreno, pisos,
 estructuras, puertas, recursos, pilas, zonas y obras; la semilla sola no lo sustituye.
 Los índices derivados, habitaciones y cachés de rutas se reconstruyen y validan
