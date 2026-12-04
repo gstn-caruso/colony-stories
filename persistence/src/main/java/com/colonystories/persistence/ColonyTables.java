@@ -92,6 +92,7 @@ final class ColonyTables {
                   role_name VARCHAR NOT NULL, points INTEGER NOT NULL CHECK (points > 0),
                   PRIMARY KEY (colonist_id, role_name))
                 """);
+        ScarcityTables.create(sql);
     }
 
     static void write(Connection db, ColonySnapshot colony, int width) throws SQLException {
@@ -219,6 +220,7 @@ final class ColonyTables {
             }
             row.executeBatch();
         }
+        ScarcityTables.write(db, colony.colonists(), width);
     }
 
     private static void writeJob(PreparedStatement row, int start, Job job, int width) throws SQLException {
@@ -309,6 +311,7 @@ final class ColonyTables {
             }
         }
         List<Colonist> people = new ArrayList<>();
+        var scarcity = schema < 8 ? ScarcityTables.Histories.EMPTY : ScarcityTables.read(db, width, height);
         try (Statement sql = db.createStatement();
                 ResultSet rows = sql.executeQuery("SELECT * FROM colonists ORDER BY id")) {
             while (rows.next()) {
@@ -331,7 +334,8 @@ final class ColonyTables {
                                 paused.getOrDefault(id, Job.IDLE),
                                 experience.getOrDefault(id, Map.of()),
                                 schema < 6 ? 0 : requiredInt(rows, "boldness_adjustment"),
-                                schema < 7 ? 0 : requiredInt(rows, "fatigue")));
+                                schema < 7 ? 0 : requiredInt(rows, "fatigue"),
+                                scarcity.forColonist(id)));
             }
         }
         Map<Cell, FoodPlot> foodPlots = new TreeMap<>();
@@ -374,11 +378,11 @@ final class ColonyTables {
         return value;
     }
 
-    private static int index(Cell cell, int width) {
+    static int index(Cell cell, int width) {
         return cell.y() * width + cell.x();
     }
 
-    private static Cell cell(ResultSet row, String column, int width, int height)
+    static Cell cell(ResultSet row, String column, int width, int height)
             throws SQLException {
         Integer value = row.getObject(column, Integer.class);
         if (value == null) return null;

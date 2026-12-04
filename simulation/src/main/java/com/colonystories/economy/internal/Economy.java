@@ -197,6 +197,16 @@ public final class Economy {
         return meal;
     }
 
+    public boolean isOnlyFreeRation(Cell meal, ToIntFunction<Cell> access) {
+        if (availableUnits(meal, Resource.FOOD, 0) != 1 || access.applyAsInt(meal) < 0) return false;
+        for (var entry : piles.entrySet()) {
+            Cell cell = entry.getKey();
+            if (entry.getValue().resource() == Resource.FOOD && !cell.equals(meal)
+                    && access.applyAsInt(cell) >= 0 && availableUnits(cell, Resource.FOOD, 0) > 0) return false;
+        }
+        return true;
+    }
+
     public Job chopJob(Colonist person, ToIntFunction<Cell> access, long buildingId) {
         return chopJob(person, access, buildingId, trees.keySet());
     }

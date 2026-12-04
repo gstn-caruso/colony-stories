@@ -55,7 +55,9 @@ class ColonyFoodTest {
         assertEquals(0, colony.unitsAt(FOOD, Resource.FOOD));
         assertEquals(1, colony.colonists().stream()
                 .filter(person -> person.hunger() < HUNGER_CRITICAL).count());
-        assertTrue(world.colony().activity(colony.colonists().getLast()).contains("comida accesible"));
+        var stillHungry = colony.colonists().stream().filter(person -> person.hunger() >= HUNGER_CRITICAL)
+                .findFirst().orElseThrow();
+        assertTrue(world.colony().activity(stillHungry).contains("comida accesible"));
     }
 
     @Test

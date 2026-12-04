@@ -178,9 +178,8 @@ final class ColonyGame extends ApplicationAdapter {
         if (screen == Screen.COLONY) {
             header.setBounds(0, mapTop, width, HEADER_HEIGHT);
             bar.setBounds(0, 0, width, TOOLBAR_HEIGHT);
-            minimapPanel.setPosition(width - HUD_GAP, TOOLBAR_HEIGHT + HUD_GAP, Align.bottomRight);
             if (residents != null) residents.setPosition(HUD_GAP, mapTop - HUD_GAP, Align.topLeft);
-            layoutInspector();
+            layoutRightPanels();
             statusPanel.setPosition(HUD_GAP, TOOLBAR_HEIGHT + HUD_GAP);
         } else {
             int menuBottom = displayOptions == null ? 0 : DISPLAY_OPTIONS_HEIGHT;
@@ -190,10 +189,17 @@ final class ColonyGame extends ApplicationAdapter {
         }
     }
 
-    private void layoutInspector() {
-        if (side == null) return;
-        side.setSize(INSPECTOR_WIDTH, side.getPrefHeight());
-        side.setPosition(stage.getWidth() - HUD_GAP, stage.getHeight() - HEADER_HEIGHT - HUD_GAP, Align.topRight);
+    private void layoutRightPanels() {
+        float right = stage.getWidth() - HUD_GAP;
+        float minimapBottom = TOOLBAR_HEIGHT + HUD_GAP;
+        if (side != null) {
+            side.setSize(INSPECTOR_WIDTH, side.getPrefHeight());
+            side.setPosition(right, stage.getHeight() - HEADER_HEIGHT - HUD_GAP, Align.topRight);
+            if (side.getY() < minimapBottom + minimapPanel.getHeight() + HUD_GAP) {
+                right = side.getX() - HUD_GAP;
+            }
+        }
+        minimapPanel.setPosition(right, minimapBottom, Align.bottomRight);
     }
 
     private Label paragraph(String text) {
@@ -707,7 +713,7 @@ final class ColonyGame extends ApplicationAdapter {
                 professionDetails.forEach((role, label) ->
                         label.setText("Nv. " + person.levelIn(role) + " · " + person.experienceIn(role) + " XP"));
             }
-            layoutInspector();
+            layoutRightPanels();
         }
         String status = tool == Tool.BUILD && placement != null && !placement.valid()
                 ? placement.reason() : feedback;
@@ -754,13 +760,15 @@ final class ColonyGame extends ApplicationAdapter {
         if (personId != 0) {
             Colonist p = currentPerson();
             ReadEconomy.Cargo carried = economy.cargo(p.id());
+            String lastRation = useCases.execute(Inspection.LAST_RATION, new Inspection.LastRationRequest(view.colony(), p));
             return p.role().label + "\n" + useCases.execute(Inspection.ACTIVITY, new Inspection.ActivityRequest(world, p))
                     + "\nOsadía: " + p.boldness(view.generationSeed()) + " / 4"
                     + "\nHambre: " + p.hunger() * 100 / MAX_HUNGER + " %"
                     + "   Salud: " + p.health() + " %"
                     + "\nCansancio: " + p.fatigue() + " / " + MAX_FATIGUE
                     + (carried.units() == 0 ? "\nSin carga" : "\nCarga: " + carried.units() + " / "
-                            + economy.carryLimit() + " de " + carried.resource().label);
+                            + economy.carryLimit() + " de " + carried.resource().label)
+                    + (lastRation.isEmpty() ? "" : "\n\n" + lastRation);
         }
         if (buildingId != 0) {
             Building b = currentBuilding();

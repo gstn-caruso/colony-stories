@@ -20,14 +20,14 @@ import java.util.Objects;
 
 /** Adaptador JDBC sin servidor, ORM ni conexiones compartidas con el mundo activo. */
 public final class H2SaveRepository implements SaveRepository {
-    private static final int SCHEMA_VERSION = 7;
+    private static final int SCHEMA_VERSION = 8;
     private static final int CONTENT_VERSION = 1;
     private static final String FILE_SUFFIX = ".mv.db";
 
     @Override
     public void save(Path file, WorldSnapshot snapshot) {
         Objects.requireNonNull(snapshot);
-        if (snapshot.colony() != null) snapshot.colony().validate(snapshot.map(), snapshot.nextEntityId());
+        if (snapshot.colony() != null) snapshot.colony().validate(snapshot.map(), snapshot.nextEntityId(), snapshot.tick());
         Path target = validatePath(file);
         try {
             Files.createDirectories(target.getParent());
@@ -86,7 +86,9 @@ public final class H2SaveRepository implements SaveRepository {
                         readCommands(connection),
                         schema == 1 ? null : ColonyTables.read(connection,
                                 row.getInt("map_width"), row.getInt("map_height"), schema));
-                if (snapshot.colony() != null) snapshot.colony().validate(snapshot.map(), snapshot.nextEntityId());
+                if (snapshot.colony() != null) {
+                    snapshot.colony().validate(snapshot.map(), snapshot.nextEntityId(), snapshot.tick());
+                }
                 if (schema == 2) snapshot = snapshot.withLegacyFoodSupplies();
                 connection.commit();
                 return snapshot;

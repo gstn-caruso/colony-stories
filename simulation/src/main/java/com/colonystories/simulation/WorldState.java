@@ -17,7 +17,7 @@ public final class WorldState {
     private long nextCommandSequence;
 
     private WorldState(WorldSnapshot snapshot) {
-        if (snapshot.colony() != null) snapshot.colony().validate(snapshot.map(), snapshot.nextEntityId());
+        if (snapshot.colony() != null) snapshot.colony().validate(snapshot.map(), snapshot.nextEntityId(), snapshot.tick());
         name = snapshot.name();
         generationSeed = snapshot.generationSeed();
         map = WorldMap.restore(snapshot.map());
@@ -99,7 +99,7 @@ public final class WorldState {
                 if (day != WorldCalendar.dayIndex(followingTick)) {
                     colony.finishDay(WorldCalendar.day(day, generationSeed));
                 }
-                colony.tick();
+                colony.tick(followingTick);
             }
             tick = followingTick;
         }
