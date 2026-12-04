@@ -126,6 +126,10 @@ final class MapPainter {
         WorldCalendar.Reading calendar = world.calendar();
         int x0 = Math.max(0, min.x()), y0 = Math.max(0, min.y());
         int x1 = Math.min(map.width() - 1, max.x()), y1 = Math.min(map.height() - 1, max.y());
+        Map<Cell, Building> floors = new HashMap<>();
+        for (Building site : colony.buildings()) {
+            if (site.type().isFloor()) floors.put(site.origin(), site);
+        }
         for (int row = y0; row <= y1; row++) {
             for (int col = x0; col <= x1; col++) {
                 Cell c = new Cell(col, row);
@@ -140,15 +144,22 @@ final class MapPainter {
                         && map.terrainAt(col + 1, row) == Terrain.SAND) {
                     rect(b, x(c) + tile - 2, y(c), 2, tile, "b9ccb1");
                 }
+                Building floor = floors.get(c);
+                if (floor != null && floor.complete()) drawPiece(b, floor.type(), c, 0, Color.WHITE);
                 if (grid) {
                     rect(b, x(c), y(c), tile, 1, "26392c38");
                     rect(b, x(c), y(c), 1, tile, "26392c38");
                 }
                 StockFilter filter = economy.stockpileAt(c);
                 if (filter != null) {
-                    boolean foodOnly = filter == StockFilter.FOOD;
-                    rect(b, x(c), y(c), tile, tile, foodOnly ? "97556977" : "426f6877");
-                    outline(b, c, foodOnly ? "ebadb3" : "b3d1ab", 1);
+                    String tint = switch (filter) {
+                        case FOOD -> "97556977";
+                        case STONE -> "747c9c77";
+                        default -> "426f6877";
+                    };
+                    rect(b, x(c), y(c), tile, tile, tint);
+                    outline(b, c, filter == StockFilter.STONE ? "c5d0ed"
+                            : filter == StockFilter.FOOD ? "ebadb3" : "b3d1ab", 1);
                 }
             }
         }
@@ -163,9 +174,10 @@ final class MapPainter {
                     || origin.y() > y1 || origin.y() + site.type().height(site.rotation()) <= y0) continue;
             if (!site.complete()) {
                 drawPlan(b, site);
+            } else if (site.type().isFloor()) {
+                continue;
             } else if (!site.type().hasRoof()) {
-                if (site.type() == BuildingType.DOOR
-                        && colony.colonists().stream().anyMatch(person -> person.position().equals(origin))) {
+                if (site.type() == BuildingType.DOOR && colony.doors().get(site.id()).open()) {
                     drawDoor(b, art.door, origin, site.rotation(), Color.WHITE);
                 } else {
                     drawPiece(b, site.type(), origin, site.rotation(), Color.WHITE);
@@ -173,7 +185,7 @@ final class MapPainter {
                 if (site.needsRepair()) outline(b, origin, "f9a263", 3);
             } else if (!showRoofs || site.id() == interiorId
                     || selectedPersonCell != null && site.layout().footprint().contains(selectedPersonCell)) {
-                drawInterior(b, site);
+                drawInterior(b, site, floors, colony.doors().get(site.id()));
             } else {
                 // Sort exteriors with trees and people by the bottom edge of their footprint.
                 int baseRow = Math.max(y0, origin.y());
@@ -183,7 +195,7 @@ final class MapPainter {
         for (int row = y1; row >= y0; row--) {
             List<Building> exteriors = exteriorsByRow.get(row);
             if (exteriors != null) {
-                for (Building site : exteriors) drawExterior(b, site);
+                for (Building site : exteriors) drawExterior(b, site, colony.doors().get(site.id()));
             }
             for (int col = x0; col <= x1; col++) {
                 Cell c = new Cell(col, row);
@@ -207,6 +219,11 @@ final class MapPainter {
                 if (bush != null) {
                     sprite(b, art.bush, x(c) + tile * .03f, y(c), tile * .94f, tile * .7f);
                     if (bush.marked()) outline(b, c, "ffcf72", 2);
+                }
+                Rock rock = economy.rockAt(c);
+                if (rock != null) {
+                    sprite(b, art.boulder, x(c) + tile * .04f, y(c), tile * .92f, tile * .85f);
+                    if (rock.marked()) outline(b, c, "ffcf72", 2);
                 }
                 Plot plot = economy.plotAt(c);
                 if (plot != null) drawFoodPlot(b, c, plot, calendar.day().season());
@@ -258,6 +275,12 @@ final class MapPainter {
                 b.draw(art.pixel, 0, bottom, right, top - bottom);
             }
         }
+        if (!scenery && !colony.dismantling().isEmpty()) {
+            for (Building site : colony.buildings()) {
+                if (!colony.dismantling().containsKey(site.id())) continue;
+                for (Cell cell : site.layout().footprint()) outline(b, cell, "e18d61", 2);
+            }
+        }
         if (selectedCell != null) outline(b, selectedCell, "ffdf93", 2);
         b.setColor(Color.WHITE);
     }
@@ -293,8 +316,9 @@ final class MapPainter {
         if (layout.door() != null) outline(b, layout.door(), "ffe5a2", 3);
     }
 
-    private void drawExterior(Batch b, Building site) {
+    private void drawExterior(Batch b, Building site, DoorState door) {
         buildingSprite(b, site.type(), site.origin(), site.rotation(), Color.WHITE);
+        if (!scenery) outline(b, site.layout().door(), door.open() ? "a8ca99" : "b58f6e", 2);
         if (site.type() == BuildingType.COOP || site.needsRepair()) {
             var layout = site.layout();
             if (site.type() == BuildingType.COOP) drawChicken(b, layout.inside().getFirst());
@@ -313,6 +337,8 @@ final class MapPainter {
         switch (type) {
             case WALL -> b.draw(art.wall, x(origin), y(origin), tile, tile);
             case DOOR -> drawDoor(b, art.closedDoor, origin, rotation, tint);
+            case WOOD_FLOOR -> b.draw(art.floor, x(origin), y(origin), tile, tile);
+            case STONE_FLOOR -> b.draw(art.stoneFloor, x(origin), y(origin), tile, tile);
             case BED -> {
                 float centerX = x(origin) + type.width(rotation) * tile / 2;
                 float centerY = y(origin) + type.height(rotation) * tile / 2;
@@ -329,12 +355,17 @@ final class MapPainter {
         b.draw(texture, x(door), y(door), tile / 2, tile / 2, tile, tile, 1, 1, 90f * rotation);
     }
 
-    private void drawInterior(Batch b, Building site) {
+    private void drawInterior(Batch b, Building site, Map<Cell, Building> floors, DoorState doorState) {
         var layout = site.layout();
-        for (Cell c : layout.footprint()) sprite(b, art.floor, x(c), y(c), tile, tile);
+        for (Cell c : layout.footprint()) {
+            Building floor = floors.get(c);
+            if (floor == null) sprite(b, art.floor, x(c), y(c), tile, tile);
+            else if (floor.complete()) drawPiece(b, floor.type(), c, 0, Color.WHITE);
+            else drawPlan(b, floor);
+        }
         for (Cell c : layout.walls()) sprite(b, art.wall, x(c), y(c), tile, tile);
         Cell door = layout.door();
-        drawDoor(b, art.door, door, site.rotation(), Color.WHITE);
+        drawDoor(b, doorState.open() ? art.door : art.closedDoor, door, site.rotation(), Color.WHITE);
         if (site.type() == BuildingType.CABIN) {
             for (Cell c : layout.inside())
                 sprite(
@@ -384,6 +415,25 @@ final class MapPainter {
             outline(b, door, "ffe5a2", 3);
         }
         if (!valid) outline(b, placement.problem(), "b03c33", 4);
+        b.setColor(Color.WHITE);
+    }
+
+    void tracePreview(Batch b, BuildingType type, Colony.Trace trace) {
+        boolean valid = trace.placement().valid();
+        Color tint = color(valid ? "ffffffad" : "eda08783");
+        Cell min = cell(-tile, bottom - tile);
+        Cell max = cell(right + tile, top + tile);
+        for (Cell cell : trace.cells()) {
+            if (cell.x() < min.x() || cell.x() > max.x() || cell.y() < min.y() || cell.y() > max.y()) continue;
+            drawPiece(b, type, cell, 0, tint);
+            outline(b, cell, valid ? "cbe3c3" : "ffc0a8", 2);
+        }
+        if (!valid) outline(b, trace.placement().problem(), "b03c33", 4);
+        b.setColor(Color.WHITE);
+    }
+
+    void traceAnchor(Batch b, Cell cell) {
+        outline(b, cell, "ffdf93", 3);
         b.setColor(Color.WHITE);
     }
 

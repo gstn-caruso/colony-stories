@@ -20,7 +20,7 @@ import java.util.Objects;
 
 /** Adaptador JDBC sin servidor, ORM ni conexiones compartidas con el mundo activo. */
 public final class H2SaveRepository implements SaveRepository {
-    private static final int SCHEMA_VERSION = 10;
+    private static final int SCHEMA_VERSION = 11;
     private static final int CONTENT_VERSION = 1;
     private static final String FILE_SUFFIX = ".mv.db";
 
@@ -90,6 +90,7 @@ public final class H2SaveRepository implements SaveRepository {
                     snapshot.colony().validate(snapshot.map(), snapshot.nextEntityId(), snapshot.tick());
                 }
                 if (schema == 2) snapshot = snapshot.withLegacyFoodSupplies();
+                if (schema < 11) snapshot = snapshot.withStartingRocks();
                 connection.commit();
                 return snapshot;
             }

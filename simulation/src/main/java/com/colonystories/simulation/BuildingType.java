@@ -1,5 +1,6 @@
 package com.colonystories.simulation;
 
+import com.colonystories.economy.internal.Resource;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -9,18 +10,39 @@ public enum BuildingType {
     COOP("Gallinero", 4, 3, 6, 24),
     WALL("Pared", 1, 1, 1, 4),
     DOOR("Puerta", 1, 1, 2, 8),
-    BED("Cama", 1, 2, 3, 12);
+    BED("Cama", 1, 2, 3, 12),
+    WOOD_FLOOR("Piso de madera", 1, 1, 1, 4, Resource.WOOD),
+    STONE_FLOOR("Piso de piedra", 1, 1, 1, 4, Resource.STONE);
 
     public static final List<BuildingType> ROOFED = List.of(CABIN, DEPOT, COOP);
     public final String label;
-    public final int width, height, wood, work;
+    public final int width, height, wood, work, materialUnits;
+    public final Resource material;
 
     BuildingType(String label, int width, int height, int wood, int work) {
+        this(label, width, height, wood, work, Resource.WOOD);
+    }
+
+    BuildingType(String label, int width, int height, int materialUnits, int work, Resource material) {
         this.label = label;
         this.width = width;
         this.height = height;
-        this.wood = wood;
+        this.material = material;
+        this.materialUnits = materialUnits;
+        wood = material == Resource.WOOD ? materialUnits : 0;
         this.work = work;
+    }
+
+    public boolean isFloor() {
+        return this == WOOD_FLOOR || this == STONE_FLOOR;
+    }
+
+    public int dismantleWork() {
+        return work / 2;
+    }
+
+    public int salvageUnits() {
+        return (materialUnits + 1) / 2;
     }
 
     public int width(int rotation) {
@@ -34,8 +56,13 @@ public enum BuildingType {
     public record Layout(
             List<Cell> footprint, List<Cell> walls, List<Cell> inside, Cell door, Cell approach,
             List<Cell> blocked, List<Cell> workStands) {
-        public boolean needsTreeCleared(Cell cell) {
+        public boolean needsClearingAt(Cell cell) {
             return cell.equals(approach) || footprint.contains(cell);
+        }
+
+        public List<Cell> outsideStands() {
+            return footprint.stream().flatMap(cell -> cell.neighbors().stream())
+                    .distinct().filter(cell -> !footprint.contains(cell)).toList();
         }
     }
 
@@ -72,6 +99,12 @@ public enum BuildingType {
     }
 
     private Layout pieceLayout(Cell origin, int rotation) {
+        if (isFloor()) {
+            List<Cell> stands = new ArrayList<>();
+            stands.add(origin);
+            stands.addAll(origin.neighbors());
+            return new Layout(List.of(origin), List.of(), List.of(), null, null, List.of(), List.copyOf(stands));
+        }
         // The first cell of the bed is its foot, where a resting colonist enters.
         List<Cell> footprint = this == BED
                 ? List.of(rotate(origin, 0, 0, rotation), rotate(origin, 0, 1, rotation))

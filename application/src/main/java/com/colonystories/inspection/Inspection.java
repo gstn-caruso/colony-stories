@@ -69,12 +69,17 @@ public final class Inspection {
         @Override
         public Selection execute(CellRequest input) {
             Cell cell = input.cell();
+            Building building = input.world().colony().buildingAt(cell);
+            if (building == null) building = input.world().colony().floorAt(cell);
+            if (building != null && input.view().colonists().stream()
+                    .anyMatch(person -> person.id() == input.previousPersonId() && person.position().equals(cell))) {
+                return new Selection(0, building.id(), cell);
+            }
             for (Colonist person : input.view().colonists()) {
                 if (person.position().equals(cell) && person.id() != input.previousPersonId()) {
                     return new Selection(person.id(), 0, null);
                 }
             }
-            Building building = input.world().colony().buildingAt(cell);
             return new Selection(0, building == null ? 0 : building.id(), cell);
         }
     }

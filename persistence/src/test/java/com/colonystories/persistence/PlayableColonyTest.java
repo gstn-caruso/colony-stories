@@ -138,7 +138,7 @@ class PlayableColonyTest {
         until(world, () -> building(colony, cabin).complete());
         var layout = building(colony, cabin).layout();
         assertTrue(layout.walls().stream().noneMatch(colony::walkable));
-        assertTrue(colony.walkable(layout.door()));
+        assertFalse(colony.walkable(layout.door()));
         until(
                 world,
                 () ->
@@ -404,6 +404,7 @@ class PlayableColonyTest {
 
         assertEquals(6, colony.roomSize(foot));
         assertEquals(0, colony.roomSize(door.plus(0, -1)));
+        assertTrue(colony.setDoorOpen(doorId, true));
         assertTrue(colony.walkable(door));
         assertFalse(colony.walkable(room.min()));
         assertFalse(colony.walkable(foot));

@@ -24,7 +24,7 @@ final class PixelArt implements Disposable {
     private static final int BUILDING_PIXELS_PER_TILE = 16;
 
     enum CommandIcon {
-        INSPECT, CHOP, STOCK, BUILD, CLEAR, HARVEST, PLANT, GRID, ROOF
+        INSPECT, CHOP, STOCK, BUILD, CLEAR, HARVEST, PLANT, QUARRY, GRID, ROOF
     }
 
     private final Pixmap atlas = new Pixmap(512, 256, Pixmap.Format.RGBA8888);
@@ -39,6 +39,7 @@ final class PixelArt implements Disposable {
     final EnumMap<CommandIcon, TextureRegion> commands = new EnumMap<>(CommandIcon.class);
     final TextureRegion logs, berries, bush, wall, floor, door, closedDoor, berth, emblem, pixel;
     final TextureRegion appleTree, floweringTree, fruitingTree, bareTree, hen, eggs;
+    final TextureRegion stones, boulder, stoneFloor;
 
     PixelArt() {
         for (Terrain terrain : Terrain.values()) {
@@ -57,6 +58,9 @@ final class PixelArt implements Disposable {
         bush = bush();
         wall = timber();
         floor = boards();
+        stoneFloor = paving();
+        stones = stone(false);
+        boulder = stone(true);
         door = entrance();
         closedDoor = closedDoor();
         berth = bed();
@@ -80,7 +84,11 @@ final class PixelArt implements Disposable {
     }
 
     TextureRegion pile(Goods resource) {
-        return resource == Goods.FOOD ? berries : logs;
+        return switch (resource) {
+            case FOOD -> berries;
+            case WOOD -> logs;
+            case STONE -> stones;
+        };
     }
 
     TextureRegion building(BuildingType type, int rotation) {
@@ -223,6 +231,11 @@ final class PixelArt implements Disposable {
                 c.line(3, 18, 19, 18);
                 c.line(11, 18, 11, 8, 15, 4, 19, 4, 18, 8, 14, 11, 11, 11);
                 c.line(11, 14, 7, 13, 4, 10, 3, 6, 7, 7, 10, 10, 11, 13);
+            }
+            case QUARRY -> {
+                c.line(4, 16, 6, 10, 10, 8, 14, 10, 17, 15, 15, 18, 6, 18, 4, 16);
+                c.line(10, 8, 10, 4, 15, 3, 19, 6);
+                c.line(14, 10, 15, 6);
             }
             case GRID -> {
                 c.map.drawRectangle(3, 3, 16, 16);
@@ -458,6 +471,34 @@ final class PixelArt implements Disposable {
             c.box(0, y, 24, 1, "9f855e");
             c.box((y * 3 + 4) % 24, y + 1, 1, 5, "a88b62");
             c.box((y + 8) % 24, y + 3, 5, 1, "ccaf7b");
+        }
+        return finish(c);
+    }
+
+    private TextureRegion paving() {
+        Canvas c = new Canvas(24, 24);
+        c.box(0, 0, 24, 24, "626a67");
+        c.box(1, 1, 10, 10, "a4a79b");
+        c.box(12, 1, 11, 10, "909991");
+        c.box(1, 12, 12, 11, "8d978d");
+        c.box(14, 12, 9, 11, "a6aca0");
+        c.box(2, 2, 8, 1, "bdc0b2");
+        c.box(15, 13, 7, 1, "bdc0b2");
+        return finish(c);
+    }
+
+    private TextureRegion stone(boolean large) {
+        Canvas c = new Canvas(24, 20);
+        c.oval(0, 13, 24, 7, "41514165");
+        if (large) {
+            c.oval(2, 4, 20, 14, "505c5d");
+            c.oval(4, 2, 15, 12, "7d8986");
+            c.oval(6, 2, 11, 7, "b2b9aa");
+            c.line(10, 8, 13, 11, 12, 14);
+        } else {
+            c.oval(2, 9, 11, 8, "64716f");
+            c.oval(11, 9, 11, 8, "82908a");
+            c.oval(6, 4, 11, 9, "a9b2a6");
         }
         return finish(c);
     }

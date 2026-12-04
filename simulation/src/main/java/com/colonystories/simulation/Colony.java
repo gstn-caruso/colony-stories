@@ -2,7 +2,9 @@ package com.colonystories.simulation;
 
 import com.colonystories.economy.internal.Economy;
 import com.colonystories.economy.internal.FoodPlot;
+import com.colonystories.economy.internal.ItemStack;
 import com.colonystories.economy.internal.Resource;
+import com.colonystories.economy.internal.Rock;
 import com.colonystories.economy.internal.Stockpile;
 import static com.colonystories.economy.internal.Economy.*;
 
@@ -11,6 +13,7 @@ import static com.colonystories.simulation.ColonySnapshot.*;
 import com.colonystories.simulation.BuildingType.Layout;
 import com.colonystories.simulation.ColonySnapshot.*;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumMap;
@@ -20,7 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.function.LongSupplier;
+import java.util.function.IntToLongFunction;
 import java.util.function.Predicate;
 
 /** Player designations and the physical work cycle. Only the simulation thread writes here. */
@@ -28,38 +31,46 @@ public final class Colony {
     private final WorldMap map;
     private final int width, height;
     private final long seed;
-    private final LongSupplier allocateId;
+    private final IntToLongFunction reserveIds;
     private final Economy economy;
     private final TreeMap<Long, Building> buildings = new TreeMap<>();
     private final TreeMap<Long, Colonist> people = new TreeMap<>();
     private final Map<Role, Integer> professionSlots = new EnumMap<>(Role.class);
     private final Map<Long, Layout> layouts = new HashMap<>();
     private final Map<Cell, Long> buildingIds = new HashMap<>();
+    private final Map<Cell, Long> floorIds = new HashMap<>();
+    private final Map<Long, DoorState> doors = new TreeMap<>();
+    private final Map<Long, Integer> dismantling = new TreeMap<>();
+    private final List<PendingReturn> pendingReturns = new ArrayList<>();
+    private final Set<Long> doorsOpenedThisTick = new HashSet<>();
     private final Set<Cell> blocked = new HashSet<>();
     private final Map<Cell, Routes> routes = new HashMap<>();
     private Rooms rooms;
 
-    Colony(WorldMap map, int width, int height, long seed, ColonySnapshot state, LongSupplier allocateId) {
+    Colony(WorldMap map, int width, int height, long seed, ColonySnapshot state, IntToLongFunction reserveIds) {
         this.map = map;
         this.width = width;
         this.height = height;
         this.seed = seed;
-        this.allocateId = allocateId;
+        this.reserveIds = reserveIds;
         economy = new Economy(state, width, height, people.values(), buildings.values(),
-                this::buildingAt, site -> layouts.get(site.id()).inside());
+                this::buildingAt, site -> layouts.get(site.id()).inside(), this::isDismantling);
         for (Building site : state.buildings()) {
             addBuilding(site);
             if (site.complete()) blocked.addAll(layouts.get(site.id()).blocked());
         }
         for (Colonist person : state.colonists()) people.put(person.id(), person);
         professionSlots.putAll(state.professionSlots());
+        doors.putAll(state.doors());
+        dismantling.putAll(state.dismantling());
+        pendingReturns.addAll(state.pendingReturns());
     }
 
     public ColonySnapshot snapshot() {
         Economy.View resources = economy.view();
         return new ColonySnapshot(resources.trees(), resources.bushes(), resources.piles(),
                 resources.stockpiles(), List.copyOf(buildings.values()), List.copyOf(people.values()),
-                resources.foodPlots(), professionSlots);
+                resources.foodPlots(), professionSlots, resources.rocks(), doors, dismantling, pendingReturns);
     }
 
     public boolean assign(long id, Role role) {
@@ -146,8 +157,24 @@ public final class Colony {
         return true;
     }
 
+    public boolean markRock(Cell cell, boolean marked) {
+        if (!economy.markRock(cell, marked)) return false;
+        if (!marked) cancelJobs(job -> job.action() == Action.QUARRY
+                && job.buildingId() == 0 && cell.equals(job.source()));
+        return true;
+    }
+
+    public String rockBlockage(Cell cell) {
+        if (!economy.hasRock(cell)) return "";
+        if (economy.storageSpace(cell, Resource.STONE, 0) < Rock.YIELD)
+            return "Falta espacio para dejar la piedra";
+        if (!anyoneCanReach(cell.neighbors())) return "No hay acceso a la roca";
+        return "";
+    }
+
     public boolean plant(Cell cell, FoodPlot.Kind kind) {
-        if (!economy.plant(cell, kind, c -> fertile(c) && walkable(c) && buildingAt(c) == null)) return false;
+        if (!economy.plant(cell, kind, c -> fertile(c) && walkable(c)
+                && buildingAt(c) == null && floorAt(c) == null)) return false;
         cancelJobs(job -> isStorageTransferTo(job, cell));
         return true;
     }
@@ -193,11 +220,20 @@ public final class Colony {
         return id == null ? null : buildings.get(id);
     }
 
+    public Building floorAt(Cell cell) {
+        Long id = floorIds.get(cell);
+        return id == null ? null : buildings.get(id);
+    }
+
+    private Map<Cell, Long> occupancy(BuildingType type) {
+        return type.isFloor() ? floorIds : buildingIds;
+    }
+
     private void addBuilding(Building site) {
         Layout layout = site.layout();
         buildings.put(site.id(), site);
         layouts.put(site.id(), layout);
-        for (Cell cell : layout.footprint()) buildingIds.put(cell, site.id());
+        for (Cell cell : layout.footprint()) occupancy(site.type()).put(cell, site.id());
     }
 
     public record Placement(Cell problem, String reason) {
@@ -208,12 +244,14 @@ public final class Colony {
 
     public Placement preview(BuildingType type, Cell origin, int rotation) {
         Layout proposal = type.layout(origin, rotation);
-        Placement ground = previewGround(proposal.footprint());
+        Placement ground = previewGround(type, proposal.footprint());
         if (!ground.valid()) return ground;
+        if (type.isFloor()) return previewFloor(origin);
         List<Cell> entries = entrances(proposal);
         Cell approach = proposal.approach();
+        List<Cell> doorSides = type == BuildingType.DOOR ? doorSides(origin, rotation) : List.of();
         return previewAccess(proposal.footprint(), proposal.blocked(), entries,
-                approach == null ? origin : approach, approach, List.of());
+                approach == null ? origin : approach, approach, doorSides);
     }
 
     public Placement previewRoom(RoomPlan room, Cell door) {
@@ -222,22 +260,154 @@ public final class Colony {
         if (room.max().x() - room.min().x() < 2 || room.max().y() - room.min().y() < 2)
             return new Placement(room.min(), "Dibujá al menos 3 × 3 casillas");
         List<Cell> perimeter = room.perimeter();
-        Placement ground = previewGround(perimeter);
+        Placement ground = previewGround(BuildingType.WALL, perimeter);
         if (!ground.valid() || door == null) return ground;
         int rotation = room.doorRotation(door);
         if (rotation < 0) return new Placement(door, "Elegí un lado del cuarto entre las esquinas");
         List<Cell> walls = perimeter.stream().filter(cell -> !cell.equals(door)).toList();
-        int dx = rotation, dy = 1 - rotation;
-        return previewAccess(perimeter, walls, List.of(door), door, null,
-                List.of(door.plus(dx, dy), door.plus(-dx, -dy)));
+        return previewAccess(perimeter, walls, List.of(door), door, null, doorSides(door, rotation));
     }
 
-    private Placement previewGround(List<Cell> footprint) {
+    private static List<Cell> doorSides(Cell door, int rotation) {
+        int dx = rotation % 2, dy = 1 - dx;
+        return List.of(door.plus(dx, dy), door.plus(-dx, -dy));
+    }
+
+    public record Trace(List<Cell> cells, int cost, Placement placement) {
+        public Trace {
+            cells = List.copyOf(cells);
+        }
+    }
+
+    public enum TraceShape {
+        LINE, AREA, FILL;
+
+        public static TraceShape defaultFor(BuildingType type) {
+            return type.isFloor() ? AREA : LINE;
+        }
+    }
+
+    public Trace previewTrace(BuildingType type, Cell from, Cell to) {
+        return previewTrace(type, from, to, TraceShape.defaultFor(type));
+    }
+
+    public Trace previewTrace(BuildingType type, Cell from, Cell to, TraceShape shape) {
+        if (!type.isFloor() && (type != BuildingType.WALL || shape != TraceShape.LINE))
+            throw new IllegalArgumentException("Trazado inválido");
+        if (!contains(from)) return new Trace(List.of(), 0, new Placement(from, "Fuera del mapa"));
+        if (!contains(to)) return new Trace(List.of(), 0, new Placement(to, "Fuera del mapa"));
+        if (shape == TraceShape.FILL && !openForFloorFill(to)) {
+            String reason = previewGround(type, List.of(to)).reason();
+            if (reason.isEmpty()) reason = "Elegí suelo libre para rellenar";
+            return new Trace(List.of(), 0, new Placement(to, reason));
+        }
+        List<Cell> cells = switch (shape) {
+            case LINE -> lineCells(type, from, to);
+            case AREA -> areaCells(from, to);
+            case FILL -> fillCells(to);
+        };
+        Placement placement = new Placement(null, "");
+        if (!cells.isEmpty()) placement = type.isFloor() ? previewFloorTrace(cells) : previewWallTrace(cells);
+        return new Trace(cells, cells.size() * type.materialUnits, placement);
+    }
+
+    private List<Cell> lineCells(BuildingType type, Cell from, Cell to) {
+        int horizontal = Math.abs(to.x() - from.x());
+        int vertical = Math.abs(to.y() - from.y());
+        Cell end = horizontal >= vertical ? new Cell(to.x(), from.y()) : new Cell(from.x(), to.y());
+        int dx = Integer.compare(end.x(), from.x()), dy = Integer.compare(end.y(), from.y());
+        Building anchor = type.isFloor() ? floorAt(from) : buildingAt(from);
+        boolean reuseAnchor = anchor != null && anchor.type() == type && !isDismantling(anchor);
+        List<Cell> cells = new ArrayList<>();
+        if (!reuseAnchor) cells.add(from);
+        Cell cell = from;
+        while (!cell.equals(end)) {
+            cell = cell.plus(dx, dy);
+            cells.add(cell);
+        }
+        return cells;
+    }
+
+    private static List<Cell> areaCells(Cell from, Cell to) {
+        List<Cell> cells = new ArrayList<>();
+        RoomPlan area = new RoomPlan(from, to);
+        for (int y = area.min().y(); y <= area.max().y(); y++) {
+            for (int x = area.min().x(); x <= area.max().x(); x++) cells.add(new Cell(x, y));
+        }
+        return cells;
+    }
+
+    private List<Cell> fillCells(Cell start) {
+        List<Cell> cells = new ArrayList<>();
+        Set<Cell> visited = new HashSet<>();
+        ArrayDeque<Cell> pending = new ArrayDeque<>();
+        visited.add(start);
+        pending.add(start);
+        while (!pending.isEmpty()) {
+            Cell cell = pending.removeFirst();
+            cells.add(cell);
+            for (Cell neighbor : cell.neighbors()) {
+                if (visited.add(neighbor) && openForFloorFill(neighbor)) pending.addLast(neighbor);
+            }
+        }
+        return cells;
+    }
+
+    private boolean openForFloorFill(Cell cell) {
+        if (!contains(cell) || !map.terrainAt(cell.x(), cell.y()).walkable() || floorAt(cell) != null) return false;
+        Building structure = buildingAt(cell);
+        if (structure == null) return true;
+        Layout layout = layouts.get(structure.id());
+        return !layout.walls().contains(cell) && !cell.equals(layout.door());
+    }
+
+    private Placement previewFloorTrace(List<Cell> cells) {
+        for (Cell cell : cells) {
+            Placement ground = previewGround(BuildingType.WOOD_FLOOR, List.of(cell));
+            if (!ground.valid()) return ground;
+            Placement access = previewFloor(cell);
+            if (!access.valid()) return access;
+        }
+        return new Placement(null, "");
+    }
+
+    private Placement previewFloor(Cell cell) {
+        Building structure = buildingAt(cell);
+        if (economy.hasPlot(cell) && structure == null) return new Placement(cell, "Hay un cultivo");
+        if (!anyoneCanReach(BuildingType.WOOD_FLOOR.layout(cell, 0).workStands()))
+            return new Placement(cell, "No hay acceso al piso");
+        return new Placement(null, "");
+    }
+
+    private Placement previewWallTrace(List<Cell> cells) {
+        Placement ground = previewGround(BuildingType.WALL, cells);
+        if (!ground.valid()) return ground;
+        Placement access = wallAccess(cells);
+        if (access.valid()) return access;
+        for (int length = 1; length <= cells.size(); length++) {
+            Placement prefix = wallAccess(cells.subList(0, length));
+            if (!prefix.valid()) return new Placement(cells.get(length - 1), prefix.reason());
+        }
+        return access;
+    }
+
+    private Placement wallAccess(List<Cell> cells) {
+        List<Cell> entries = cells.stream().flatMap(cell -> cell.neighbors().stream()).distinct().toList();
+        return previewAccess(cells, cells, entries, cells.getFirst(), null, List.of());
+    }
+
+    private boolean contains(Cell cell) {
+        return map.contains(cell.x(), cell.y());
+    }
+
+    private Placement previewGround(BuildingType type, List<Cell> footprint) {
         for (Cell cell : footprint) {
             if (!map.contains(cell.x(), cell.y())) return new Placement(cell, "Fuera del mapa");
             if (!map.terrainAt(cell.x(), cell.y()).walkable())
                 return new Placement(cell, "Hay agua");
-            if (buildingAt(cell) != null) return new Placement(cell, "Hay otra obra o edificio");
+            Building onLayer = type.isFloor() ? floorAt(cell) : buildingAt(cell);
+            Building otherLayer = type.isFloor() ? buildingAt(cell) : floorAt(cell);
+            if (onLayer != null || hasActiveWork(otherLayer)) return new Placement(cell, "Hay otra obra o edificio");
         }
         return new Placement(null, "");
     }
@@ -263,7 +433,7 @@ public final class Colony {
         }
         Predicate<Cell> openAfterClearing = cell -> map.contains(cell.x(), cell.y())
                 && map.terrainAt(cell.x(), cell.y()).walkable() && !blocked.contains(cell)
-                && (clearedGround.contains(cell) || !economy.hasTree(cell));
+                && (clearedGround.contains(cell) || (!economy.hasTree(cell) && !economy.hasRock(cell)));
         Predicate<Cell> open = cell -> openAfterClearing.test(cell) && !plannedBlocked.contains(cell);
         Cell entry = entries.stream().filter(open).findFirst().orElse(null);
         if (entry == null) return new Placement(focus, "Entrada inaccesible");
@@ -271,11 +441,9 @@ public final class Colony {
         for (Cell side : doorSides) {
             if (future.distance(side) < 0) return new Placement(side, "Dejá paso a ambos lados de la puerta");
         }
-        if (!doorSides.isEmpty()) {
-            for (Cell wall : newBlocked) {
-                if (wall.neighbors().stream().noneMatch(cell -> future.distance(cell) >= 0))
-                    return new Placement(wall, "Dejá paso junto a cada pared");
-            }
+        for (Cell wall : newBlocked) {
+            if (wall.neighbors().stream().noneMatch(cell -> future.distance(cell) >= 0))
+                return new Placement(wall, "Dejá paso junto a cada pieza");
         }
         Routes beforeWalls = null;
         for (Colonist person : people.values()) {
@@ -290,7 +458,9 @@ public final class Colony {
             }
             if (!canReach) return new Placement(focus, "Entrada inaccesible");
         }
-        for (Layout layout : layouts.values()) {
+        for (Building site : buildings.values()) {
+            if (site.complete() && site.type().isFloor()) continue;
+            Layout layout = layouts.get(site.id());
             if ((layout.approach() != null && footprint.contains(layout.approach()))
                     || entrances(layout).stream().noneMatch(cell -> future.distance(cell) >= 0))
                 return new Placement(layout.footprint().getFirst(), "Bloquea otra entrada");
@@ -303,8 +473,9 @@ public final class Colony {
     public long place(BuildingType type, Cell origin, int rotation) {
         Placement check = preview(type, origin, rotation);
         if (!check.valid()) throw new IllegalArgumentException(check.reason());
-        long id = addPlan(type, origin, rotation);
-        reprioritizeDeliveries(layouts.get(id).footprint());
+        long id = reserveIds.applyAsLong(1);
+        addPlan(id, type, origin, rotation);
+        reprioritizeDeliveries(type, layouts.get(id).footprint());
         return id;
     }
 
@@ -312,63 +483,242 @@ public final class Colony {
         if (door == null) throw new IllegalArgumentException("Elegí dónde va la puerta");
         Placement check = previewRoom(room, door);
         if (!check.valid()) throw new IllegalArgumentException(check.reason());
-        for (Cell cell : room.perimeter()) {
-            if (!cell.equals(door)) addPlan(BuildingType.WALL, cell, 0);
+        List<Cell> perimeter = room.perimeter();
+        long id = reserveIds.applyAsLong(perimeter.size());
+        for (Cell cell : perimeter) {
+            if (!cell.equals(door)) addPlan(id++, BuildingType.WALL, cell, 0);
         }
-        long id = addPlan(BuildingType.DOOR, door, room.doorRotation(door));
-        reprioritizeDeliveries(room.perimeter());
+        addPlan(id, BuildingType.DOOR, door, room.doorRotation(door));
+        reprioritizeDeliveries(BuildingType.WALL, perimeter);
         return id;
     }
 
-    private long addPlan(BuildingType type, Cell origin, int rotation) {
-        long id = allocateId.getAsLong();
+    public List<Long> placeTrace(BuildingType type, Cell from, Cell to) {
+        return placeTrace(type, from, to, TraceShape.defaultFor(type));
+    }
+
+    public List<Long> placeTrace(BuildingType type, Cell from, Cell to, TraceShape shape) {
+        Trace trace = previewTrace(type, from, to, shape);
+        if (!trace.placement().valid()) throw new IllegalArgumentException(trace.placement().reason());
+        if (trace.cells().isEmpty()) return List.of();
+        long id = reserveIds.applyAsLong(trace.cells().size());
+        List<Long> ids = new ArrayList<>(trace.cells().size());
+        for (Cell cell : trace.cells()) {
+            addPlan(id, type, cell, 0);
+            ids.add(id++);
+        }
+        reprioritizeDeliveries(type, trace.cells());
+        return List.copyOf(ids);
+    }
+
+    private void addPlan(long id, BuildingType type, Cell origin, int rotation) {
         Building site = new Building(id, type, origin, rotation, false, 0, 0, FULL_CONDITION);
         addBuilding(site);
-        return id;
     }
 
-    private void reprioritizeDeliveries(List<Cell> footprint) {
+    private void reprioritizeDeliveries(BuildingType type, List<Cell> footprint) {
         // Cargo stays with its carrier when a new construction takes priority over storage.
         cancelJobs(job -> job.transfers() && job.buildingId() == 0
-                && (job.resource() == Resource.WOOD || footprint.contains(job.destination())));
+                && (job.resource() == type.material || (!type.isFloor() && footprint.contains(job.destination()))));
     }
 
     public boolean cancel(long id) {
         Building site = buildings.get(id);
         if (site == null || site.complete()) return false;
         Layout layout = layouts.get(id);
+        removeBuilding(site);
+        cancelJobs(job -> job.buildingId() == id);
         if (site.delivered() > 0) {
-            List<Cell> fallback = site.type().hasRoof() ? layout.inside() : layout.footprint();
-            Cell door = layout.door();
-            Cell dropCell = door != null && walkable(door) ? door
-                    : fallback.stream().filter(this::walkable).findFirst().orElse(null);
-            if (dropCell == null || !economy.returnWood(dropCell, site.delivered(),
-                    () -> routesFrom(dropCell)::distance)) return false;
+            Cell anchor = layout.door() == null ? site.origin() : layout.door();
+            PendingReturn pending = new PendingReturn(anchor, site.material(), site.delivered());
+            if (!tryReturn(pending)) pendingReturns.add(pending);
         }
-        buildings.remove(id);
-        layouts.remove(id);
-        layout.footprint().forEach(buildingIds::remove);
-        cancelJobs(job -> job.buildingId() == id || (job.action() == Action.PICK_UP && job.buildingId() == 0
-                && layout.footprint().contains(job.source())));
         return true;
+    }
+
+    private void removeBuilding(Building site) {
+        long id = site.id();
+        Layout layout = layouts.remove(id);
+        buildings.remove(id);
+        layout.footprint().forEach(occupancy(site.type())::remove);
+        doors.remove(id);
+        dismantling.remove(id);
+        if (site.complete()) {
+            blocked.removeAll(layout.blocked());
+            if (site.type() == BuildingType.COOP) economy.removeCoop(layout.inside().getFirst());
+            if (!layout.walls().isEmpty() || layout.door() != null) rooms = null;
+            navigationChanged();
+        }
+    }
+
+    private boolean tryReturn(PendingReturn pending) {
+        Cell anchor = pending.anchor();
+        List<Cell> starts = new ArrayList<>();
+        starts.add(anchor);
+        starts.addAll(anchor.neighbors());
+        Map<Resource, Integer> products = Map.of(pending.material(), pending.units());
+        List<Routes> attempted = new ArrayList<>();
+        for (Cell start : starts) {
+            if (!routePassable(start) || !anyoneCanReach(List.of(start))
+                    || attempted.stream().anyMatch(route -> route.distance(start) >= 0)) continue;
+            if (start.equals(anchor) && buildingAt(anchor) == null && !hasActiveWork(floorAt(anchor))
+                    && economy.isReturnGround(anchor, pending.material())
+                    && economy.deliver(anchor, pending.material(), pending.units(), 0)) return true;
+            Map<Cell, ItemStack> drops = planReturns(start, List.of(), products);
+            if (drops != null) {
+                economy.depositReturns(drops);
+                return true;
+            }
+            attempted.add(routesFrom(start));
+        }
+        return false;
+    }
+
+    private Map<Cell, ItemStack> planReturns(Cell start, List<Cell> excluded, Map<Resource, Integer> products) {
+        Routes access = routesFrom(start);
+        List<Cell> candidates = new ArrayList<>();
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                Cell cell = new Cell(x, y);
+                Building floor = floorAt(cell);
+                if (access.distance(cell) >= 0 && !excluded.contains(cell) && buildingAt(cell) == null
+                        && !hasActiveWork(floor)) candidates.add(cell);
+            }
+        }
+        candidates.sort(Comparator.comparingInt(access::distance));
+        return economy.planReturns(candidates, products);
+    }
+
+    private boolean isDismantling(Building site) {
+        return dismantling.containsKey(site.id());
+    }
+
+    private boolean hasActiveWork(Building site) {
+        return site != null && (!site.complete() || isDismantling(site) || site.delivered() > 0
+                || people.values().stream().anyMatch(person -> {
+                    Job job = person.job();
+                    return job.buildingId() == site.id() && (job.transfers() || job.action() == Action.WORK);
+                }));
+    }
+
+    private boolean hasOtherLayerWork(Building site) {
+        return layouts.get(site.id()).footprint().stream()
+                .map(cell -> site.type().isFloor() ? buildingAt(cell) : floorAt(cell)).anyMatch(this::hasActiveWork);
+    }
+
+    public boolean designateDismantling(long id) {
+        Building site = buildings.get(id);
+        if (site == null || !site.complete() || isDismantling(site) || hasOtherLayerWork(site)) return false;
+        dismantling.put(id, 0);
+        Layout layout = layouts.get(id);
+        Cell nest = site.type() == BuildingType.COOP ? layout.inside().getFirst() : null;
+        cancelJobs(job -> job.buildingId() == id
+                || (job.action() == Action.HARVEST && job.destination().equals(nest))
+                || (site.type() == BuildingType.DEPOT && job.transfers() && job.buildingId() == 0
+                        && layout.inside().contains(job.destination())));
+        return true;
+    }
+
+    public boolean cancelDismantling(long id) {
+        if (dismantling.remove(id) == null) return false;
+        cancelJobs(job -> job.action() == Action.DISMANTLE && job.buildingId() == id);
+        return true;
+    }
+
+    public boolean setDoorOpen(long id, boolean open) {
+        DoorState current = doors.get(id);
+        if (current == null) return false;
+        Cell door = layouts.get(id).door();
+        DoorState next = open ? DoorState.HELD_OPEN : occupied(door) ? DoorState.CLOSING : DoorState.CLOSED;
+        if (next == current) return false;
+        doors.put(id, next);
+        return true;
+    }
+
+    private boolean occupied(Cell cell) {
+        return people.values().stream().anyMatch(person -> person.position().equals(cell));
+    }
+
+    private Building doorwayAt(Cell cell) {
+        Building site = buildingAt(cell);
+        return site != null && doors.containsKey(site.id()) && cell.equals(layouts.get(site.id()).door()) ? site : null;
+    }
+
+    private Colonist move(Colonist person, Cell next) {
+        Building doorway = doorwayAt(next);
+        if (doorway != null && doors.get(doorway.id()) == DoorState.CLOSED) {
+            doors.put(doorway.id(), DoorState.AUTO_OPEN);
+            doorsOpenedThisTick.add(doorway.id());
+            return person;
+        }
+        return person.move(next);
     }
 
     public boolean siteNeedsClearing(long id) {
         Building site = buildings.get(id);
         if (site == null || site.complete()) return false;
         Layout layout = layouts.get(id);
-        if (layout.approach() != null && economy.hasTree(layout.approach())) return true;
+        if (layout.approach() != null && (economy.hasTree(layout.approach()) || economy.hasRock(layout.approach()))) return true;
         for (Cell cell : layout.footprint()) {
-            if (economy.hasTree(cell) || economy.hasBush(cell) || economy.hasPlot(cell) || economy.hasPile(cell))
+            if (economy.hasTree(cell) || economy.hasRock(cell) || economy.hasBush(cell)
+                    || (!site.type().isFloor() && (economy.hasPlot(cell) || economy.hasPile(cell))))
                 return true;
         }
         return false;
     }
 
+    public String siteBlockage(long id) {
+        Building site = buildings.get(id);
+        if (site == null) return "";
+        Layout layout = layouts.get(id);
+        if (isDismantling(site)) {
+            List<Cell> stands = dismantlingStands(layout);
+            if (!anyoneCanReach(stands)) return "No hay acceso para desmontar";
+            if (dismantling.get(id) < site.type().dismantleWork()) return "";
+            if (layout.footprint().stream().anyMatch(this::occupied)) return "Espera que los ocupantes salgan";
+            if (!hasSalvageSpace(site, stands)) return "Falta espacio accesible para dejar los materiales";
+            return "";
+        }
+        if (site.complete() && !site.needsRepair()) return "";
+        if (!anyoneCanReach(layout.workStands())) return "No hay acceso a la obra";
+        if (siteNeedsClearing(id)) {
+            List<Cell> cells = new ArrayList<>(layout.footprint());
+            if (layout.approach() != null) cells.add(layout.approach());
+            for (Cell cell : cells) {
+                if (!economy.hasRock(cell)) continue;
+                String blockage = rockBlockage(cell);
+                if (!blockage.isEmpty()) return blockage;
+            }
+            if (cells.stream().anyMatch(economy::hasRock)) return "Hay que extraer la piedra";
+            if (cells.stream().anyMatch(economy::hasTree)) return "Hay que talar los árboles de la obra";
+            if (cells.stream().anyMatch(economy::hasPile)) return "Hay que retirar las pilas de la obra";
+            return "Hay que despejar la vegetación de la obra";
+        }
+        if (!site.complete() && site.progress() + 1 == site.workNeeded()
+                && people.values().stream().anyMatch(person -> mustVacate(layout, person.position())))
+            return "Espera que los ocupantes salgan";
+        if (hasOtherLayerWork(site)) return "Hay otra obra activa en la misma casilla";
+        if (site.delivered() < site.cost()) {
+            int reserved = site.cost() - site.delivered()
+                    - people.values().stream().filter(person -> person.job().buildingId() == site.id())
+                            .mapToInt(person -> person.job().units()).sum();
+            return reserved > 0 ? "Falta " + site.material().label : "Espera la entrega de " + site.material().label;
+        }
+        return "";
+    }
+
     public boolean walkable(Cell cell) {
-        return map.contains(cell.x(), cell.y())
+        if (!routePassable(cell)) return false;
+        Building doorway = doorwayAt(cell);
+        return doorway == null || doors.get(doorway.id()).open();
+    }
+
+    private boolean routePassable(Cell cell) {
+        // A closed door is usable in a route. The next movement tick first opens it.
+        return contains(cell)
                 && map.terrainAt(cell.x(), cell.y()).walkable()
                 && !economy.hasTree(cell)
+                && !economy.hasRock(cell)
                 && !blocked.contains(cell);
     }
 
@@ -381,9 +731,14 @@ public final class Colony {
         return routes.computeIfAbsent(
                 cell, start -> {
                     boolean leavingBed = isBedFoot(start);
-                    return new Routes(width, height, start, candidate -> walkable(candidate)
+                    return new Routes(width, height, start, candidate -> routePassable(candidate)
                             || leavingBed && candidate.equals(start));
                 });
+    }
+
+    private boolean anyoneCanReach(List<Cell> cells) {
+        return people.values().stream().anyMatch(person ->
+                cells.stream().anyMatch(cell -> routesFrom(person.position()).distance(cell) >= 0));
     }
 
     private boolean isBedFoot(Cell cell) {
@@ -402,7 +757,8 @@ public final class Colony {
 
     public boolean assignBedOwner(long bedId, long ownerId) {
         Building bed = buildings.get(bedId);
-        if (bed == null || bed.type() != BuildingType.BED || !bed.complete() || bed.ownerId() == ownerId) return false;
+        if (bed == null || bed.type() != BuildingType.BED || !bed.complete() || isDismantling(bed)
+                || bed.ownerId() == ownerId) return false;
         if (ownerId != 0 && !people.containsKey(ownerId)) throw new IllegalArgumentException("Colono desconocido");
         buildings.put(bedId, bed.withOwner(ownerId));
         if (ownerId != 0) {
@@ -419,7 +775,8 @@ public final class Colony {
 
     public boolean coopHasPasture(Cell nest) {
         Building coop = buildingAt(nest);
-        if (coop == null || coop.type() != BuildingType.COOP || !coop.complete() || coop.condition() == 0) {
+        if (coop == null || coop.type() != BuildingType.COOP || !coop.complete() || isDismantling(coop)
+                || coop.condition() == 0) {
             return false;
         }
         Cell entry = layouts.get(coop.id()).approach();
@@ -438,6 +795,8 @@ public final class Colony {
     }
 
     void tick(long tick) {
+        doorsOpenedThisTick.clear();
+        pendingReturns.removeIf(this::tryReturn);
         wearOccupiedBuildings();
         people.replaceAll((id, person) -> person.updateNeeds(tick, seed));
         for (Colonist person : people.values()) seekFood(person, tick);
@@ -445,6 +804,8 @@ public final class Colony {
         for (Role role : Role.PROFESSIONS) claimWork(role);
         claimWork(Role.FREE);
         people.replaceAll((id, person) -> execute(person));
+        doors.replaceAll((id, state) -> (state == DoorState.AUTO_OPEN || state == DoorState.CLOSING)
+                && !doorsOpenedThisTick.contains(id) && !occupied(layouts.get(id).door()) ? DoorState.CLOSED : state);
     }
 
     private void claimWork(Role role) {
@@ -532,7 +893,8 @@ public final class Colony {
             boolean owned = site.ownerId() == person.id();
             if (!owned && preferred) continue;
             Cell bed = site.type() == BuildingType.BED ? layout.footprint().getFirst()
-                    : availableStand(person, access, layout.inside());
+                    : availableStand(person, access, layout.inside().stream()
+                            .filter(cell -> !dismantlingAt(cell)).toList());
             if (bed == null || economy.reservedStand(person, bed)) continue;
             int distance = access.distance(bed);
             if (distance < 0 && site.type() == BuildingType.BED) {
@@ -549,10 +911,11 @@ public final class Colony {
     }
 
     private boolean canRestAt(Colonist person, Building site) {
-        if (site == null || !site.complete()) return false;
+        if (site == null || !site.complete() || isDismantling(site)) return false;
         if (site.type() == BuildingType.CABIN) return true;
         if (site.type() != BuildingType.BED || (site.ownerId() != 0 && site.ownerId() != person.id())) return false;
-        return roomSize(layouts.get(site.id()).footprint().getFirst()) > 0;
+        Cell foot = layouts.get(site.id()).footprint().getFirst();
+        return !dismantlingAt(foot) && roomSize(foot) > 0;
     }
 
     private static List<Cell> bedEntrances(Layout layout) {
@@ -566,19 +929,27 @@ public final class Colony {
     }
 
     private Colonist stepAside(Colonist person) {
+        if (dismantlingAt(person.position()) && person.job().action() != Action.MOVE
+                && person.job().action() != Action.EAT) {
+            Building site = buildingAt(person.position());
+            if (site == null || !isDismantling(site)) site = floorAt(person.position());
+            Layout layout = layouts.get(site.id());
+            Cell exit = availableStand(person, routesFrom(person.position()), dismantlingStands(layout));
+            if (exit != null) return person.assign(new Job(Action.MOVE, 0, null, exit, 0));
+        }
         if (person.job().action().interruptsWork() || person.job().action() == Action.MOVE) return person;
         Building site = buildingAt(person.position());
         if (site == null || site.complete() || site.progress() + 1 < site.workNeeded()
                 || siteNeedsClearing(site.id())) return person;
         Layout layout = layouts.get(site.id());
-        if (!layout.blocked().contains(person.position())) return person;
+        if (!mustVacate(layout, person.position())) return person;
         Cell exit = constructionExit(person, layout, routesFrom(person.position()));
         return exit == null ? person : person.assign(new Job(Action.MOVE, 0, null, exit, 0));
     }
 
     private void wearOccupiedBuildings() {
         for (Building site : buildings.values()) {
-            if (!site.complete() || site.condition() == 0) continue;
+            if (!site.complete() || site.condition() == 0 || site.type().isFloor()) continue;
             int uses = 0;
             for (Colonist person : people.values()) {
                 if (layouts.get(site.id()).footprint().contains(person.position())) uses++;
@@ -617,7 +988,9 @@ public final class Colony {
     private Job availableWork(Colonist person, Role profession, Routes access) {
         if (person.cargo() > 0 && profession != Role.HAUL && profession != Role.BUILD) return null;
         Job best = switch (profession) {
-            case GATHER, FARM -> economy.harvestJob(person, access::distance, cell -> harvestProfession(cell) == profession);
+            case GATHER -> closer(economy.harvestJob(person, access::distance, cell -> harvestProfession(cell) == profession),
+                    economy.quarryJob(person, access::distance, 0, economy.view().rocks().keySet()), access);
+            case FARM -> economy.harvestJob(person, access::distance, cell -> harvestProfession(cell) == profession);
             case LUMBER -> economy.chopJob(person, access::distance, 0);
             case HAUL -> economy.storageJob(person, access::distance);
             case BUILD, FREE -> null;
@@ -625,7 +998,12 @@ public final class Colony {
         Job siteWork = null;
         Job repairWork = null;
         for (Building site : buildings.values()) {
-            if (site.complete() && !site.needsRepair()) continue;
+            if (isDismantling(site)) {
+                if (profession == Role.BUILD && person.cargo() == 0)
+                    siteWork = closer(siteWork, dismantleJob(person, access, site), access);
+                continue;
+            }
+            if (site.complete() && (!site.needsRepair() || hasOtherLayerWork(site))) continue;
             Job candidate = null;
             if (!site.complete() && person.cargo() == 0 && profession != Role.BUILD) {
                 candidate = clearanceJob(person, access, site, profession);
@@ -670,8 +1048,9 @@ public final class Colony {
             return drop.action() == Action.IDLE ? drop : drop.withReason(JobReason.SECURE_CARGO);
         }
         for (Building site : buildings.values()) {
-            if (!site.complete() || site.type() != BuildingType.CABIN) continue;
-            Cell stand = availableStand(person, access, layouts.get(site.id()).inside());
+            if (!site.complete() || site.type() != BuildingType.CABIN || isDismantling(site)) continue;
+            Cell stand = availableStand(person, access,
+                    layouts.get(site.id()).inside().stream().filter(cell -> !dismantlingAt(cell)).toList());
             if (stand != null) return new Job(Action.SHELTER, site.id(), null, stand, 0);
         }
         return Job.IDLE;
@@ -714,15 +1093,22 @@ public final class Colony {
             return economy.chopJob(person, access::distance, site.id(), treeCells);
         }
         Job best = null;
-        if (profession == Role.HAUL) {
+        if (profession == Role.GATHER) {
+            List<Cell> rockCells = new ArrayList<>(layout.footprint());
+            if (layout.approach() != null) rockCells.add(layout.approach());
+            best = economy.quarryJob(person, access::distance, site.id(), rockCells);
+        }
+        if (profession == Role.HAUL && !site.type().isFloor()) {
             Cell stand = constructionStand(person, access, layout);
-            int woodNeeded = unreservedWoodNeeded(person, site);
+            int needed = unreservedMaterialNeeded(person, site);
             for (Cell cell : layout.footprint()) {
-                best = closer(best, economy.clearPile(person, access::distance, cell, stand, site.id(), woodNeeded), access);
+                best = closer(best, economy.clearPile(person, access::distance, cell, stand,
+                        site.id(), site.material(), needed), access);
             }
         } else {
             for (Cell cell : layout.footprint()) {
-                if (harvestProfession(cell) == profession && access.distance(cell) >= 0
+                if ((!site.type().isFloor() || economy.hasBush(cell)) && harvestProfession(cell) == profession
+                        && access.distance(cell) >= 0
                         && economy.canHarvest(person, cell, true)) {
                     best = closer(best, new Job(Action.HARVEST, site.id(), null, cell, 0), access);
                 }
@@ -735,15 +1121,15 @@ public final class Colony {
         Cell stand = constructionStand(person, access, layouts.get(site.id()));
         if (stand == null) return null;
         if (profession == Role.HAUL) {
-            return economy.transferJob(person, access::distance, stand, site.id(), Resource.WOOD,
-                    unreservedWoodNeeded(person, site), 3);
+            return economy.transferJob(person, access::distance, stand, site.id(), site.material(),
+                    unreservedMaterialNeeded(person, site), 3);
         }
         boolean ready = site.progress() < site.suppliedWork()
                 && (site.progress() + 1 < site.workNeeded() || !siteNeedsClearing(site.id()));
         return ready ? new Job(Action.WORK, site.id(), null, stand, 0) : null;
     }
 
-    private int unreservedWoodNeeded(Colonist person, Building site) {
+    private int unreservedMaterialNeeded(Colonist person, Building site) {
         int missing = site.cost() - site.delivered();
         for (Colonist other : people.values()) {
             if (other.id() != person.id() && other.job().buildingId() == site.id())
@@ -756,7 +1142,7 @@ public final class Colony {
         long supply = -1;
         for (Building site : buildings.values()) {
             Layout layout = layouts.get(site.id());
-            if (site.complete() || site.delivered() == site.cost()
+            if (site.complete() || site.material() != Resource.WOOD || site.delivered() == site.cost()
                     || entrances(layout).stream().noneMatch(cell -> access.distance(cell) >= 0)) continue;
             if (supply < 0) supply = reachableConstructionWood(person, access);
             int missing = site.cost() - site.delivered();
@@ -780,13 +1166,56 @@ public final class Colony {
         return supply;
     }
 
+    private boolean dismantlingAt(Cell cell) {
+        Long structure = buildingIds.get(cell);
+        Long floor = floorIds.get(cell);
+        return (structure != null && dismantling.containsKey(structure))
+                || (floor != null && dismantling.containsKey(floor));
+    }
+
+    private List<Cell> dismantlingStands(Layout layout) {
+        return layout.outsideStands().stream().filter(cell -> !dismantlingAt(cell)).toList();
+    }
+
+    private Job dismantleJob(Colonist person, Routes access, Building site) {
+        Layout layout = layouts.get(site.id());
+        Cell stand = availableStand(person, access, dismantlingStands(layout));
+        if (stand == null) return null;
+        if (dismantling.get(site.id()) == site.type().dismantleWork()
+                && (layout.footprint().stream().anyMatch(this::occupied) || salvageDrops(site, stand) == null)) return null;
+        return new Job(Action.DISMANTLE, site.id(), null, stand, 0);
+    }
+
+    private Map<Cell, ItemStack> salvageDrops(Building site, Cell stand) {
+        Layout layout = layouts.get(site.id());
+        Map<Resource, Integer> products = new EnumMap<>(Resource.class);
+        products.put(site.type().material, site.type().salvageUnits());
+        if (site.delivered() > 0) products.merge(site.material(), site.delivered(), Integer::sum);
+        if (site.type() == BuildingType.COOP)
+            products.put(Resource.FOOD, economy.plotAt(layout.inside().getFirst()).units());
+        return planReturns(stand, layout.footprint(), products);
+    }
+
+    private boolean hasSalvageSpace(Building site, List<Cell> stands) {
+        List<Cell> checked = new ArrayList<>();
+        for (Colonist person : people.values()) {
+            Routes access = routesFrom(person.position());
+            if (checked.stream().anyMatch(cell -> access.distance(cell) >= 0)) continue;
+            Cell stand = stands.stream().filter(cell -> access.distance(cell) >= 0).findFirst().orElse(null);
+            if (stand == null) continue;
+            if (salvageDrops(site, stand) != null) return true;
+            checked.add(stand);
+        }
+        return false;
+    }
+
     private Colonist execute(Colonist person) {
         Job job = person.job();
         if (job.action() == Action.IDLE && !isBedFoot(person.position())) return person;
         Routes access = routesFrom(person.position());
         if (job.action() == Action.IDLE) {
             Cell exit = restEntrance(access, layouts.get(buildingAt(person.position()).id()));
-            return exit == null ? person : person.move(exit);
+            return exit == null ? person : move(person, exit);
         }
         if (job.action() == Action.REST) {
             Building bed = buildings.get(job.buildingId());
@@ -794,7 +1223,7 @@ public final class Colony {
             if (bed.type() == BuildingType.BED && !person.inBed()) {
                 Cell entrance = restEntrance(access, layouts.get(bed.id()));
                 if (entrance == null) return resumePausedJob(person, access);
-                return person.move(person.position().equals(entrance) ? job.destination() : access.step(entrance));
+                return move(person, person.position().equals(entrance) ? job.destination() : access.step(entrance));
             }
         }
         if (!reachable(job, access)) {
@@ -807,7 +1236,7 @@ public final class Colony {
             return person.assign(Job.IDLE);
         }
         if (!person.position().equals(job.nextGoal())) {
-            return person.move(access.step(job.nextGoal()));
+            return move(person, access.step(job.nextGoal()));
         }
         return switch (job.action()) {
             case SHELTER -> person;
@@ -816,6 +1245,11 @@ public final class Colony {
                 if (!economy.chop(job.source(), person.id())) yield person;
                 navigationChanged();
                 yield person.assign(Job.IDLE).gainExperience(Role.LUMBER, TREE_WOOD).learnFrom(job, seed, 1);
+            }
+            case QUARRY -> {
+                if (!economy.quarry(job.source(), person.id())) yield person;
+                navigationChanged();
+                yield person.assign(Job.IDLE).gainExperience(Role.GATHER, Rock.YIELD).learnFrom(job, seed, 1);
             }
             case HARVEST -> {
                 Role profession = harvestProfession(job.destination());
@@ -850,6 +1284,7 @@ public final class Colony {
                 yield resumePausedJob(resolveSharing(person.finishMeal(), true), access);
             }
             case WORK -> work(person);
+            case DISMANTLE -> dismantle(person);
             case MOVE, IDLE -> person.assign(Job.IDLE);
         };
     }
@@ -892,15 +1327,21 @@ public final class Colony {
         return switch (job.action()) {
             case CHOP -> economy.canFell(person, job.source(), job.buildingId())
                     && !economy.reservedStand(person, job.destination());
+            case QUARRY -> economy.canQuarry(person, job.source(), job.buildingId())
+                    && !economy.reservedStand(person, job.destination());
             case HARVEST -> economy.canHarvest(person, job.destination(), site != null);
             case PICK_UP -> person.cargo() == 0
                     && economy.availableUnits(job.source(), job.resource(), person.id()) >= job.units()
                     && hasDeliverySpace(person, job, site);
             case DELIVER -> person.cargoType() == job.resource() && person.cargo() >= job.units()
                     && hasDeliverySpace(person, job, site);
-            case WORK -> site != null && site.progress() < site.suppliedWork()
+            case WORK -> site != null && !isDismantling(site) && !hasOtherLayerWork(site)
+                    && site.progress() < site.suppliedWork()
                     && !economy.reservedStand(person, job.destination());
-            case SHELTER -> site != null && site.complete() && !economy.reservedStand(person, job.destination());
+            case DISMANTLE -> site != null && isDismantling(site) && dismantlingStands(layouts.get(site.id()))
+                    .contains(job.destination()) && !economy.reservedStand(person, job.destination());
+            case SHELTER -> site != null && site.complete() && !isDismantling(site)
+                    && !economy.reservedStand(person, job.destination());
             case MOVE -> true;
             case IDLE, EAT, REST -> false;
         };
@@ -908,14 +1349,14 @@ public final class Colony {
 
     private boolean hasDeliverySpace(Colonist person, Job job, Building site) {
         if (site == null) return economy.storageSpace(job.destination(), job.resource(), person.id()) >= job.units();
-        return (!site.complete() || site.needsRepair())
-                && unreservedWoodNeeded(person, site) >= job.units()
+        return (!site.complete() || site.needsRepair()) && !isDismantling(site) && !hasOtherLayerWork(site)
+                && job.resource() == site.material() && unreservedMaterialNeeded(person, site) >= job.units()
                 && !economy.reservedStand(person, job.destination());
     }
 
     private boolean needsConstructionFelling(Colonist person, Job job, Routes access) {
         Building site = buildings.get(job.buildingId());
-        return site != null && !site.complete() && (layouts.get(site.id()).needsTreeCleared(job.source())
+        return site != null && !site.complete() && (layouts.get(site.id()).needsClearingAt(job.source())
                 || constructionNeedingWood(person, access) != 0);
     }
 
@@ -925,23 +1366,46 @@ public final class Colony {
         if (!site.complete() && site.progress() + 1 == site.workNeeded()) {
             Layout layout = layouts.get(site.id());
             if (siteNeedsClearing(site.id())) return person.assign(Job.IDLE);
-            if (people.values().stream().anyMatch(p -> layout.blocked().contains(p.position())))
+            if (people.values().stream().anyMatch(p -> mustVacate(layout, p.position())))
                 return person;
-            layout.footprint().forEach(economy::removeStockpile);
+            if (!site.type().isFloor()) layout.footprint().forEach(economy::removeStockpile);
             blocked.addAll(layout.blocked());
             if (!layout.walls().isEmpty() || layout.door() != null) rooms = null;
-            navigationChanged();
+            if (!site.type().isFloor()) navigationChanged();
         }
         Building next = site.work();
         buildings.put(site.id(), next);
         if (!site.complete() && next.complete()) {
-            cancelJobs(job -> (job.action() == Action.CHOP || job.action() == Action.HARVEST)
+            cancelJobs(job -> (job.action() == Action.CHOP || job.action() == Action.HARVEST || job.action() == Action.QUARRY)
                     && job.buildingId() == site.id());
+            if (site.layout().door() != null) doors.put(site.id(), DoorState.CLOSED);
             if (site.type() == BuildingType.COOP) economy.addCoop(layouts.get(site.id()).inside().getFirst());
         }
         Colonist experienced = person.gainExperience(Role.BUILD, 1);
         return next.progress() >= next.suppliedWork()
                 ? experienced.assign(Job.IDLE).learnFrom(person.job(), seed, 1) : experienced;
+    }
+
+    private static boolean mustVacate(Layout layout, Cell cell) {
+        return layout.blocked().contains(cell) || cell.equals(layout.door());
+    }
+
+    private Colonist dismantle(Colonist person) {
+        Job work = person.job();
+        Building site = buildings.get(work.buildingId());
+        int progress = dismantling.get(site.id());
+        if (progress < site.type().dismantleWork()) {
+            dismantling.put(site.id(), ++progress);
+            person = person.gainExperience(Role.BUILD, 1);
+            if (progress < site.type().dismantleWork()) return person;
+        }
+        if (layouts.get(site.id()).footprint().stream().anyMatch(this::occupied)) return person.assign(Job.IDLE);
+        Map<Cell, ItemStack> drops = salvageDrops(site, person.position());
+        if (drops == null) return person.assign(Job.IDLE);
+        cancelJobs(job -> job.buildingId() == site.id());
+        economy.depositReturns(drops);
+        removeBuilding(site);
+        return person.assign(Job.IDLE).learnFrom(work, seed, 1);
     }
 
     public record Activity(String description, String reason, boolean lacksFood, boolean lacksBed) {}
@@ -973,11 +1437,13 @@ public final class Colony {
                     case COOP -> "Recogiendo huevos";
                 };
             }
+            case QUARRY -> person.position().equals(job.destination()) ? "Extrayendo piedra" : "Caminando a la roca";
             case PICK_UP -> "Buscando " + job.units() + " de " + job.resource().label;
             case DELIVER -> "Llevando " + job.units() + " de " + job.resource().label + " · " + target;
             case EAT -> "Yendo a comer";
             case REST -> person.inBed() ? "Durmiendo" : "Yendo a dormir";
             case WORK -> (site.complete() ? "Reparando " : "Construyendo ") + target;
+            case DISMANTLE -> "Desmontando " + target;
             case MOVE -> "Despejando la obra";
             case SHELTER ->
                     person.position().equals(job.destination())
@@ -995,8 +1461,10 @@ public final class Colony {
         String verb = switch (job.action()) {
             case CHOP -> "talar";
             case HARVEST -> harvestProfession(job.destination()) == Role.FARM ? "cosechar" : "recolectar";
+            case QUARRY -> "extraer piedra";
             case PICK_UP, DELIVER -> "transportar";
             case WORK -> buildings.get(job.buildingId()).complete() ? "reparar" : "construir";
+            case DISMANTLE -> "desmontar";
             default -> "";
         };
         return switch (job.reason()) {
@@ -1015,9 +1483,9 @@ public final class Colony {
 
     private String waiting(Colonist person) {
         for (Building site : buildings.values()) {
-            if ((!site.complete() || site.needsRepair()) && site.cost() > site.delivered()) {
+            if (!isDismantling(site) && (!site.complete() || site.needsRepair()) && site.cost() > site.delivered()) {
                 int missing = site.cost() - site.delivered();
-                return (missing == 1 ? "Falta " : "Faltan ") + missing + " de madera";
+                return (missing == 1 ? "Falta " : "Faltan ") + missing + " de " + site.material().label;
             }
         }
         return person.role() == Role.HAUL

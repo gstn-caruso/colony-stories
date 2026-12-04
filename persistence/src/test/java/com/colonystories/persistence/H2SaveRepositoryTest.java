@@ -171,6 +171,7 @@ class H2SaveRepositoryTest {
             sql.execute("DROP TABLE hunger_memories, ration_shares_received, ration_decisions");
             sql.execute("DROP TABLE profession_experience, profession_slots");
             sql.execute("DROP TABLE paused_jobs, food_plots, colony_tiles, colonists, buildings");
+            sql.execute("DROP TABLE colony_rocks, pending_returns");
             sql.execute("DROP TABLE colony");
             sql.executeUpdate("UPDATE world_metadata SET schema_version = 1");
         }
@@ -213,7 +214,7 @@ class H2SaveRepositoryTest {
         try (Connection db = rawConnection(file); Statement sql = db.createStatement();
                 ResultSet rows = sql.executeQuery("SELECT schema_version FROM world_metadata")) {
             assertTrue(rows.next());
-            assertEquals(10, rows.getInt(1));
+            assertEquals(11, rows.getInt(1));
         }
     }
 
