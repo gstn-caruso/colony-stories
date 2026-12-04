@@ -60,20 +60,30 @@ Cada árbol da 6 unidades de madera. La cabaña cuesta 8 y tiene dos plazas. El
 depósito cuesta 12 y ofrece seis casillas interiores de acopio. Un colono carga
 hasta 4 unidades por viaje. El inspector muestra la actividad, los materiales y el avance.
 
-Los especialistas tienen prioridad sobre las tareas de su oficio. Si quedan
-tareas pendientes, ayudan primero los colonos sin oficio fijo y luego los
-especialistas que estén libres. Cada colono gana XP por el trabajo que realiza,
-también cuando ayuda en otro oficio. Cada 20 XP sube un nivel en ese oficio.
-Seleccioná a un colono para ver su actividad, cómo se siente respecto de cada
-oficio y qué nivel y XP tiene en cada uno. Puede gustarle más de un oficio por
-igual.
+Cada colono elige entre los trabajos disponibles que puede alcanzar. Prefiere
+los que más le interesan. Si le interesan por igual, desempata por experiencia,
+distancia por ruta y el orden Recolección, Tala, Agricultura, Transporte y
+Construcción. Las condiciones de cada trabajo, como la estación y la madurez
+de un cultivo, determinan cuándo está disponible para elegir.
+
+La osadía va de 0 a 4 y empieza entre 1 y 3 según la semilla y el ID del colono.
+Mientras tenga trabajo de su oficio, necesita que otro le interese 3 niveles
+más si su osadía es 0 o 1, 2 niveles más si es 2 y 1 nivel más si es 3 o 4. Cuando
+se queda sin trabajo de su oficio, puede ayudar en otro y conserva su puesto.
+Completar un trabajo fuera de su oficio suma 1 de osadía. Abandonarlo por perder
+la ruta resta 1. Recoger y entregar una carga cuenta como un solo trabajo. Comer
+y cancelar una designación conservan la osadía.
+
+Seleccioná a un colono para ver su actividad, el motivo de su elección, su
+osadía y sus preferencias. Gana XP por el trabajo que realiza en cada oficio y
+sube un nivel cada 20 XP.
 
 El uso del edificio desgasta su estado. Por debajo del 75 %, una reparación
-requiere 2 unidades de madera. Los colonos libres priorizan las reparaciones con
-material disponible y después atienden los planos en orden de colocación.
+requiere 2 unidades de madera. A la misma distancia se atienden primero las
+reparaciones que pueden avanzar.
 
 Cada colono empieza con una ración en la pila del claro. Recolectar un arbusto
-da cuatro raciones y lo agota. Cuando un colono tiene hambre, reserva una ración
+da cuatro raciones y lo agota. Con hambre crítica, un colono reserva una ración
 en una pila accesible, pausa su tarea, come y retoma el trabajo si sigue siendo
 posible. El inspector muestra su hambre, salud y si le falta comida accesible.
 El hambre al máximo reduce la salud hasta que el colono consigue comer.
@@ -96,9 +106,10 @@ combina la semilla de la partida con las normales de Tandil Aero. [SMN, 1991–2
   pasto libre y accesible cerca de la entrada. Los días largos favorecen la
   postura y el tiempo extremo la frena. [Extensión de la Universidad de Minnesota](https://extension.umn.edu/agriculture/animals-and-livestock/poultry/raising-chickens-for-eggs)
 
-Los agricultores y los colonos sin oficio fijo recogen la producción madura. La
-cosecha genera pilas físicas de raciones. Los transportistas y los colonos libres
-las retiran en lotes de hasta cuatro y las llevan a un acopio **Comida** o **Todo**,+o a un depósito terminado. Si se llena el acopio, las raciones esperan en el
+Recoger la producción madura es trabajo de Agricultura y genera pilas físicas
+de raciones. Quien elige transportarlas las retira en lotes de hasta cuatro y
+las lleva a un acopio **Comida** o **Todo**, o a un depósito terminado. Si se
+llena el acopio, las raciones esperan en el
 suelo. El inspector permite distinguir la producción pendiente de las raciones
 que ya están listas para retirar.
 
@@ -109,11 +120,12 @@ que ya están listas para retirar.
 guardar, descartar o volver al juego. **Recuperar partida** lista las colonias
 por nombre y fecha. **Continuar** abre la más reciente. Ambas opciones restauran
 el juego en pausa, incluso durante una entrega, una reparación o un viaje para
-comer. También se guardan los cupos y la experiencia de cada colono, además de la
-humedad, el crecimiento y la cosecha pendiente. La fecha y el clima se
-reconstruyen con el tick y la semilla. Las colonias anteriores
-a la comida reciben una provisión inicial y arbustos en casillas accesibles al
-recuperar la partida.
+comer. Se guardan los cupos, la experiencia y el ajuste de osadía de cada colono,
+los motivos de sus tareas activa y pausada, y la humedad, el crecimiento y la
+cosecha pendiente. La fecha y el clima se reconstruyen con el tick y la semilla.
+Las partidas anteriores al esquema 6 conservan los trabajos en curso y usan la
+osadía inicial de cada colono. Las colonias anteriores a la comida también
+reciben una provisión inicial y arbustos en casillas accesibles.
 
 Para usar otra carpeta de guardados o generar la distribución de escritorio:
 

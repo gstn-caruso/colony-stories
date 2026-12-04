@@ -131,19 +131,25 @@ class SeasonalFoodTest {
         Cell nest = BuildingType.COOP.layout(coopOrigin, 0).inside().getFirst();
         assertEquals(Kind.COOP, colony.snapshot().foodPlots().get(nest).kind());
         assertTrue(colony.coopHasPasture(nest));
-        colony.assign(1, Role.GATHER);
+        colony.assign(1, Role.FARM);
         colony.assign(2, Role.HAUL);
 
         boolean collectedVegetables = false;
         boolean collectedEggs = false;
         boolean hauledEggs = false;
+        int previousNestUnits = 0;
         for (int i = 0; i < 55 * WorldCalendar.TICKS_PER_DAY && !hauledEggs; i++) {
             world.advanceTicks(1);
             var snapshot = colony.snapshot();
+            int nestUnits = snapshot.unitsAt(nest, Resource.FOOD);
             collectedVegetables |= snapshot.unitsAt(vegetables, Resource.FOOD) > 0;
-            collectedEggs |= snapshot.unitsAt(nest, Resource.FOOD) > 0;
-            hauledEggs = snapshot.colonists().stream().map(Colonist::job).anyMatch(job ->
-                    job.action() == Action.PICK_UP && nest.equals(job.source()) && food.equals(job.destination()));
+            collectedEggs |= nestUnits > 0;
+            if (nestUnits < previousNestUnits) {
+                hauledEggs = snapshot.colonists().stream().anyMatch(person -> nest.equals(person.position())
+                        && person.job().action() == Action.DELIVER && person.cargoType() == Resource.FOOD
+                        && food.equals(person.job().destination()));
+            }
+            previousNestUnits = nestUnits;
         }
         assertTrue(collectedVegetables);
         assertTrue(collectedEggs);

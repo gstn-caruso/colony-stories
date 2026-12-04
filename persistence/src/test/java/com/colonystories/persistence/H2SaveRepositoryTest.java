@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.colonystories.simulation.BuildingType;
 import com.colonystories.simulation.Cell;
 import com.colonystories.simulation.ColonySnapshot.Action;
+import com.colonystories.simulation.ColonySnapshot.JobReason;
 import com.colonystories.simulation.ColonySnapshot.Role;
 import com.colonystories.economy.internal.Resource;
 import com.colonystories.economy.internal.Stockpile;
@@ -204,7 +205,7 @@ class H2SaveRepositoryTest {
         try (Connection db = rawConnection(file); Statement sql = db.createStatement();
                 ResultSet rows = sql.executeQuery("SELECT schema_version FROM world_metadata")) {
             assertTrue(rows.next());
-            assertEquals(5, rows.getInt(1));
+            assertEquals(6, rows.getInt(1));
         }
     }
 
@@ -222,6 +223,7 @@ class H2SaveRepositoryTest {
         assertEquals(old.snapshot(), world.snapshot());
         assertTrue(world.colony().setProfessionSlots(Role.LUMBER, 2));
         assertTrue(world.colony().markTree(new Cell(26, 32), true));
+        assertTrue(world.colony().markTree(new Cell(26, 34), true));
         world.advanceTicks(60);
         WorldSnapshot trained = world.snapshot();
         assertEquals(Role.GATHER, trained.colony().colonists().getFirst().role());
@@ -235,6 +237,40 @@ class H2SaveRepositoryTest {
         reloaded.advanceTicks(120);
         world.advanceTicks(120);
         assertEquals(world.snapshot(), reloaded.snapshot());
+    }
+
+    @Test
+    void versionFiveKeepsInProgressWorkAndStartsWithSeededBoldness() throws Exception {
+        Path file = directory.resolve("intenciones-anteriores.mv.db");
+        WorldState original = WorldState.newColony("Tala pendiente", 42);
+        var initial = original.snapshot().colony().colonists().getFirst();
+        Cell tree = new Cell(26, 32);
+        assertTrue(original.colony().markTree(tree, true));
+        original.advanceTicks(1);
+        var working = original.snapshot().colony().colonists().getFirst();
+        assertEquals(Action.CHOP, working.job().action());
+
+        repository.save(file, original.snapshot());
+        try (Connection db = rawConnection(file); Statement sql = db.createStatement()) {
+            sql.execute("ALTER TABLE colonists DROP COLUMN boldness_adjustment, choice_reason");
+            sql.execute("ALTER TABLE paused_jobs DROP COLUMN choice_reason");
+            sql.executeUpdate("UPDATE world_metadata SET schema_version = 5");
+        }
+
+        WorldState loaded = WorldState.restore(repository.load(file));
+        var recovered = loaded.snapshot().colony().colonists().getFirst();
+        assertEquals(initial.boldness(42), recovered.boldness(42));
+        assertEquals(0, recovered.boldnessAdjustment());
+        assertEquals(working.position(), recovered.position());
+        assertEquals(working.job().action(), recovered.job().action());
+        assertEquals(working.job().source(), recovered.job().source());
+        assertEquals(working.job().destination(), recovered.job().destination());
+        assertEquals(JobReason.ONGOING_WORK, recovered.job().reason());
+
+        loaded.advanceTicks(60);
+        assertFalse(loaded.snapshot().colony().trees().containsKey(tree));
+        repository.save(file, loaded.snapshot());
+        assertEquals(loaded.snapshot(), repository.load(file));
     }
 
     @Test

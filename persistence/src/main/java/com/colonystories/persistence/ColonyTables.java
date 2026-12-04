@@ -64,12 +64,15 @@ final class ColonyTables {
         sql.execute("ALTER TABLE colonists ADD COLUMN IF NOT EXISTS job_kind VARCHAR");
         sql.execute("ALTER TABLE colonists ADD COLUMN IF NOT EXISTS hunger INTEGER");
         sql.execute("ALTER TABLE colonists ADD COLUMN IF NOT EXISTS health INTEGER");
+        sql.execute("ALTER TABLE colonists ADD COLUMN IF NOT EXISTS boldness_adjustment INTEGER");
+        sql.execute("ALTER TABLE colonists ADD COLUMN IF NOT EXISTS choice_reason VARCHAR");
         sql.execute("""
                 CREATE TABLE IF NOT EXISTS paused_jobs (
                   colonist_id BIGINT PRIMARY KEY REFERENCES colonists(id) ON DELETE CASCADE,
                   action_name VARCHAR NOT NULL, building_id BIGINT NOT NULL, source_cell INTEGER,
                   destination_cell INTEGER, units INTEGER NOT NULL, resource_kind VARCHAR)
                 """);
+        sql.execute("ALTER TABLE paused_jobs ADD COLUMN IF NOT EXISTS choice_reason VARCHAR");
         sql.execute("""
                 CREATE TABLE IF NOT EXISTS food_plots (
                   world_id INTEGER NOT NULL REFERENCES colony(world_id) ON DELETE CASCADE,
@@ -145,9 +148,9 @@ final class ColonyTables {
                 db.prepareStatement(
                         """
                         INSERT INTO colonists(world_id,id,person_name,position,role_name,cargo,action_name,
-                                              building_id,source_cell,destination_cell,units,job_kind,
-                                              cargo_kind,hunger,health)
-                        VALUES (1,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                                              building_id,source_cell,destination_cell,units,job_kind,choice_reason,
+                                              cargo_kind,hunger,health,boldness_adjustment)
+                        VALUES (1,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                         """)) {
             for (Colonist person : colony.colonists()) {
                 row.setLong(1, person.id());
@@ -156,16 +159,17 @@ final class ColonyTables {
                 row.setString(4, person.role().name());
                 row.setInt(5, person.cargo());
                 writeJob(row, 6, person.job(), width);
-                row.setString(12, name(person.cargoType()));
-                row.setInt(13, person.hunger());
-                row.setInt(14, person.health());
+                row.setString(13, name(person.cargoType()));
+                row.setInt(14, person.hunger());
+                row.setInt(15, person.health());
+                row.setInt(16, person.boldnessAdjustment());
                 row.addBatch();
             }
             row.executeBatch();
         }
         try (PreparedStatement row = db.prepareStatement("""
                 INSERT INTO paused_jobs(colonist_id,action_name,building_id,source_cell,destination_cell,
-                                        units,resource_kind) VALUES (?,?,?,?,?,?,?)
+                                        units,resource_kind,choice_reason) VALUES (?,?,?,?,?,?,?,?)
                 """)) {
             for (Colonist person : colony.colonists()) {
                 if (person.pausedJob().equals(Job.IDLE)) continue;
@@ -222,6 +226,7 @@ final class ColonyTables {
         row.setObject(start + 3, job.destination() == null ? null : index(job.destination(), width));
         row.setInt(start + 4, job.units());
         row.setString(start + 5, name(job.resource()));
+        row.setString(start + 6, job.reason().name());
     }
 
     static ColonySnapshot read(Connection db, int width, int height, int schema) throws SQLException {
@@ -282,7 +287,7 @@ final class ColonyTables {
                     ResultSet rows = sql.executeQuery("SELECT * FROM paused_jobs")) {
                 while (rows.next()) {
                     paused.put(rows.getLong("colonist_id"),
-                            readJob(rows, width, height, resource(rows.getString("resource_kind"))));
+                            readJob(rows, width, height, resource(rows.getString("resource_kind")), schema));
                 }
             }
         }
@@ -307,7 +312,7 @@ final class ColonyTables {
             while (rows.next()) {
                 Job job = readJob(rows, width, height, legacy
                         ? (rows.getInt("units") == 0 ? null : Resource.WOOD)
-                        : resource(rows.getString("job_kind")));
+                        : resource(rows.getString("job_kind")), schema);
                 long id = rows.getLong("id");
                 int cargo = rows.getInt("cargo");
                 people.add(
@@ -322,7 +327,8 @@ final class ColonyTables {
                                 legacy ? 0 : requiredInt(rows, "hunger"),
                                 legacy ? ColonySnapshot.MAX_HEALTH : requiredInt(rows, "health"),
                                 paused.getOrDefault(id, Job.IDLE),
-                                experience.getOrDefault(id, Map.of())));
+                                experience.getOrDefault(id, Map.of()),
+                                schema < 6 ? 0 : requiredInt(rows, "boldness_adjustment")));
             }
         }
         Map<Cell, FoodPlot> foodPlots = new TreeMap<>();
@@ -339,10 +345,16 @@ final class ColonyTables {
         return new ColonySnapshot(trees, bushes, piles, zones, buildings, people, foodPlots, slots);
     }
 
-    private static Job readJob(ResultSet row, int width, int height, Resource resource) throws SQLException {
-        return new Job(Action.valueOf(row.getString("action_name")), row.getLong("building_id"),
-                cell(row, "source_cell", width, height), cell(row, "destination_cell", width, height),
-                row.getInt("units"), resource);
+    private static Job readJob(ResultSet row, int width, int height, Resource resource, int schema) throws SQLException {
+        Action action = Action.valueOf(row.getString("action_name"));
+        long building = row.getLong("building_id");
+        Cell source = cell(row, "source_cell", width, height);
+        Cell destination = cell(row, "destination_cell", width, height);
+        int units = row.getInt("units");
+        if (schema < 6) return new Job(action, building, source, destination, units, resource);
+        String reason = row.getString("choice_reason");
+        if (reason == null) throw new SaveException("Falta el motivo de la tarea");
+        return new Job(action, building, source, destination, units, resource, JobReason.valueOf(reason));
     }
 
     private static String name(Enum<?> value) {

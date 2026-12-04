@@ -18,14 +18,14 @@ los controles y las pruebas se describen en el [README](README.md).
   pendiente para M4. La captura ya produce una copia independiente del mundo.
 - Los comandos para ejecutar y probar están en el [README](README.md#verificación-y-módulos).
 
-Siguiente hito previsto al cierre de M0: M1, ciudadanos con roles y órdenes. No comenzar narrativa ni LLM.
-
 ## Objetivo del producto
 
 Construir un juego de gestión de ciudades 2D que empieza con un asentamiento y
 crece hasta una red de ciudades que compiten por recursos, mercados y rutas
-entre regiones. El MVP valida órdenes, trabajo por roles, necesidades básicas
-y animales con comportamiento instintivo en el primer asentamiento.
+entre regiones. En el primer asentamiento, cada colono decide qué hacer a partir
+de sus deseos, necesidades y oportunidades. El jugador organiza la colonia
+mediante cupos de oficio, designaciones, zonas y planos. Los animales actúan por
+instinto.
 
 La prioridad inicial será un circuito sencillo y controlable en una colonia
 pequeña. La cantidad máxima de habitantes se decidirá con mediciones; todavía
@@ -52,8 +52,8 @@ envíos o desarrollar producción propia.
 
 ## Iteraciones
 
-- **Iteración 1 — MVP (M0–M6):** reglas sencillas; ciudadanos que siguen órdenes
-  o tareas de su rol; animales que actúan por instinto. Sin generación narrativa.
+- **Iteración 1 — MVP (M0–M6)**. Colonos que forman sus propias intenciones y
+  animales que actúan por instinto.
 - **Post-MVP:** ampliar la economía urbana al comercio entre ciudades y regiones,
   y sumar competencia comercial a partir de esos flujos.
 
@@ -68,22 +68,23 @@ ampliaciones narrativas posteriores al MVP.
 - Calendario austral con ciclo día y noche, clima diario, huertas, frutales y gallineros.
 - Paredes, puertas, camas, planos de construcción y habitaciones identificables.
 - Almacenes como zonas de acopio con filtros y prioridad.
-- Órdenes explícitas y roles iniciales de transportista, constructor y recolector.
+- Deseos, intenciones y oficios que orientan la elección de trabajos.
 - Hambre, cansancio y estado de salud básico, con reglas por umbrales.
 - Movimiento en cuatro direcciones, recolección, transporte, comida, descanso,
   construcción y desmontaje.
 - Inventarios y reservas de recursos y lugares.
 - Una especie animal con reglas de instinto: alimentarse, huir, descansar y deambular.
-- Pausa, controles de velocidad, inspección de órdenes, roles y estados, y guardado/carga.
+- Pausa, controles de velocidad, inspección de deseos, intenciones, roles y estados,
+  y guardado/carga.
 
 Quedan para futuras iteraciones el combate complejo, el mundo regional,
 multijugador, sociedades de miles de habitantes, modding ejecutable y gráficos 3D.
 También quedan para ampliaciones posteriores los efectos de los techos, niveles verticales,
 fluidos y crecimiento de la vegetación silvestre.
 También quedan fuera del MVP personalidad, recuerdos sociales, relaciones,
-selección por utilidad, director narrativo, incidentes con fines de trama,
-crónicas y generación de historias, incluso mediante plantillas. El registro
-operativo de órdenes, errores y acciones sirve para inspección y diagnóstico.
+director narrativo, incidentes con fines de trama, crónicas y generación de
+historias, incluso mediante plantillas. El registro operativo de trabajos,
+errores y acciones sirve para inspección y diagnóstico.
 
 ## Mapa y mundo del MVP
 
@@ -107,8 +108,9 @@ está en [Mapa 2D, objetos y construcción](docs/MAPA_Y_CONSTRUCCION.md).
    transacción por guardado. El mundo activo permanece en memoria; el MVP conserva
    solo el diagnóstico operativo necesario y no se reconstruye reproduciendo eventos.
 6. Contenido definido como datos; validación de referencias al cargarlo.
-7. Control sencillo: órdenes explícitas por encima de tareas del rol, pausas por
-   necesidades críticas definidas mediante reglas y animales con prioridades de especie.
+7. Cada colono elige una intención según lo que quiere o necesita y lo que puede
+   hacer. El oficio influye en qué trabajos considera. Las necesidades críticas
+   pueden interrumpir el trabajo y los animales siguen reglas de su especie.
 
 ## Persistencia con H2
 
@@ -141,11 +143,11 @@ indicadas en el punto de cierre:
 | --- | --- |
 | `world_metadata` | Versión de esquema y contenido, tick, próximo ID y estados aleatorios |
 | `map_cells` | Índice de casilla y terreno; pisos pendientes de M2 |
-| `pending_commands` | Órdenes técnicas programadas; las órdenes de ciudadanos se agregan en M1 |
+| `pending_commands` | Órdenes técnicas programadas |
 | `structures`, `natural_resources` | Huellas, orientación, puertas y recursos restantes |
 | `item_stacks` | Tipo, cantidad y ubicación única |
-| `citizens`, `animals` | Estado de agentes, roles, necesidades e instintos |
-| `orders`, `action_plans` | Instrucciones pendientes, acción actual y continuidad |
+| `citizens`, `animals` | Estado de agentes, roles, necesidades, intenciones e instintos |
+| `action_plans` | Acción actual y estado necesario para continuar |
 | `jobs`, `reservations` | Asignaciones, cantidades y capacidad comprometida |
 | `construction_sites` | Planos, materiales entregados y progreso |
 | `stockpile_zones` y sus casillas y filtros | Acopios físicos y prioridades |
@@ -181,26 +183,40 @@ Aceptación: el proyecto compila, ejecuta un escenario sin entorno gráfico y do
 ejecuciones con el mismo estado inicial, versión, semilla y órdenes producen
 el mismo estado lógico final. Documentar los comandos reales de build y ejecución.
 
-## M1 — Órdenes y roles de ciudadanos
+## M1 — Deseos, intenciones y oficios
 
 El juego ya permite abrir puestos de Recolección, Tala, Agricultura, Transporte
 y Construcción. Los colonos cubren las vacantes según sus preferencias, su
 experiencia y la distancia al trabajo. Las partidas conservan los cupos y la
 experiencia por oficio.
 
-- [ ] Crear dos ciudadanos con posición, inventario, rol y cola de órdenes.
-- [x] Definir roles mediante tipos de trabajo y prioridades fijas.
-- [ ] Ejecutar primero una orden explícita válida; en su ausencia, reclamar una
-      tarea permitida por el rol; si no hay ninguna, esperar.
+- [x] Crear dos ciudadanos con posición, carga y oficio.
+- [x] Incorporar cupos de oficio que los colonos cubren según sus preferencias y experiencia.
+- [x] Elegir entre tareas alcanzables por interés, experiencia, distancia por
+      ruta y orden estable de los oficios. Las condiciones de cada tarea, como
+      la madurez de una cosecha, definen cuándo aparece entre las opciones.
+- [x] Cada colono comienza con una osadía de 1 a 3 según la semilla y su ID. La
+      escala va de 0 a 4. Si tiene trabajo de su oficio, exige a otro 3 niveles
+      más de interés con osadía de 0–1, 2 niveles con osadía de 2 y 1 nivel con
+      osadía de 3–4. Si su oficio se queda sin trabajo, puede ayudar en otro.
+- [x] Un éxito fuera del oficio suma 1 de osadía y abandonar por pérdida de ruta
+      resta 1. Cada tarea cuenta una vez, incluido el transporte completo.
+      Las cancelaciones y las interrupciones por hambre conservan la osadía.
+- [x] Con hambre crítica, reservar una ración accesible, pausar el trabajo y
+      revalidarlo después de comer. Si el trabajo dejó de ser viable, elegir
+      otro alcanzable o esperar.
 - [x] Introducir un trabajo de transporte, una pila de recursos y reservas por cantidad.
 - [ ] Ejecutar acciones con finalización, fallo e interrupción explícitos.
-- [ ] Permitir cancelar órdenes y cambiar el rol liberando las reservas afectadas.
-- [ ] Mostrar orden, rol, tarea, estado y motivo de bloqueo en el diagnóstico.
+- [ ] Liberar las reservas al abandonar un trabajo y revalidarlo si cambia el oficio.
+- [x] Mostrar la actividad, su motivo y la osadía en el inspector.
+- [x] Guardar el ajuste de osadía y los motivos activo y pausado en H2. Al cargar
+      partidas anteriores, conservar los trabajos en curso y usar la osadía inicial.
 
-Aceptación: una orden explícita válida tiene precedencia sobre una tarea del rol;
-un ciudadano solo reclama automáticamente trabajos permitidos por su rol. Dos
-ciudadanos que intentan transportar el mismo recurso no lo duplican. Cancelar
-libera las reservas. Una orden imposible informa su bloqueo sin inventar un objetivo.
+El escenario de elección usa dos colonos con el mismo oficio, los mismos
+intereses y las mismas oportunidades. El cauto tala y el osado elige cosechar
+cuando hay una huerta madura. El transporte conserva la cantidad total incluso
+al perder una ruta. El escenario de hambre compara la partida continua y la
+recuperada cuando el trabajo anterior sigue disponible o se cancela durante la pausa.
 
 ## M2 — Mapa, recursos y construcción
 
@@ -233,8 +249,8 @@ libera las reservas. Una orden imposible informa su bloqueo sin inventar un obje
 ### M2.4 — Necesidades básicas
 
 - [ ] Añadir hambre, cansancio y salud básica con reglas sencillas de estado.
-- [ ] Comer y descansar por umbrales; pausar y reanudar órdenes según la regla
-      explícita de necesidades críticas, utilizando comida o cama reservadas.
+- [ ] Comer y descansar por umbrales, pausando y revalidando la intención previa
+      y usando comida o una cama reservada.
 
 Aceptación: se puede extraer madera y piedra, acopiarlas y construir un recinto
 con puerta, piso y cama. La obra consume una sola vez los materiales y no crea
@@ -250,16 +266,16 @@ reservas. El escenario completo está en la especificación del mapa.
 - [ ] Añadir cámara con desplazamiento y zoom, selección de casillas y entidades.
 - [ ] Previsualizar huellas, rotar muebles y explicar las ubicaciones inválidas.
 - [ ] Trazar paredes y pintar pisos, recolección y zonas de acopio por área.
-- [ ] Dar órdenes de movimiento, transporte, construcción, desmontaje y puertas.
-- [ ] Asignar roles y consultar, cancelar o reemplazar órdenes de ciudadanos.
+- [ ] Gestionar obras, desmontajes y puertas desde el mapa.
+- [x] Gestionar cupos de oficio desde el panel de habitantes.
 - [ ] Implementar pausa y velocidades sin cambiar las reglas del mundo.
-- [ ] Inspeccionar necesidades, rol, orden, tarea y acción actual.
+- [ ] Inspeccionar necesidades, deseos, intención, oficio, tarea y acción actual.
 - [ ] Inspeccionar capas de casilla, cantidades, filtros, materiales entregados y progreso de obra.
-- [ ] Mostrar qué instrucción o regla explica una acción y los motivos de bloqueo.
+- [ ] Mostrar el motivo de una decisión y sus bloqueos.
 
-Aceptación: se puede organizar y observar la colonia desde una ventana. La misma
-secuencia de órdenes aplicada a la simulación con ventana y sin ventana produce
-el mismo estado lógico al alcanzar el mismo tick.
+El jugador puede organizar y observar la colonia desde una ventana. Al aplicar
+la misma secuencia de designaciones y comandos, la simulación con ventana y sin
+ventana alcanza el mismo estado lógico al llegar al mismo tick.
 
 ## M4 — Contenido y persistencia
 
@@ -269,12 +285,12 @@ el mismo estado lógico al alcanzar el mismo tick.
 - [ ] Verificar los paquetes finales en las plataformas de escritorio objetivo.
 - [ ] Capturar copias independientes en un límite de tick y guardarlas mediante
       un único escritor en segundo plano, sin consultar el mundo mutable durante la escritura.
-- [ ] Guardar reloj, IDs, entidades, roles, colas de órdenes, trabajos, reservas,
-      planes, necesidades y todos los estados aleatorios.
+- [ ] Guardar reloj, IDs, entidades, roles, intenciones, trabajos, reservas, planes,
+      necesidades y todos los estados aleatorios.
 - [ ] Guardar mapa modificado, dimensiones, semilla, pisos, estructuras, puertas,
       pilas, zonas y obras en curso; reconstruir y validar índices derivados.
 - [x] Guardar las órdenes técnicas pendientes y su secuencia.
-- [ ] Extender el guardado a las colas de órdenes y tareas de ciudadanos de M1–M2.
+- [ ] Verificar que las intenciones y tareas de M1–M2 se retomen al cargar.
 - [ ] Cargar contenido declarativo con IDs y errores comprensibles.
 - [x] Crear el esquema H2 inicial con claves foráneas y restricciones de terreno y metadatos.
 - [ ] Agregar restricciones de cantidades, ubicación y referencias de las nuevas entidades.
@@ -323,9 +339,9 @@ indefinidamente. Guardar y cargar conserva la continuidad de su comportamiento.
 - [ ] Optimizar únicamente los cuellos de botella observados y repetir las mediciones afectadas.
 - [ ] Empaquetar una distribución de escritorio y documentar cómo ejecutarla.
 
-Aceptación: una sesión permite dar órdenes, asignar roles, construir, sostener a
-los ciudadanos y observar animales por instinto. El MVP funciona sin sistemas de
-generación de historias. El informe de rendimiento indica hardware, escenario,
+En una sesión de validación, el jugador abre cupos, coloca planos y designa
+zonas. Los colonos deciden qué trabajos tomar y cómo cubrir sus necesidades.
+Los animales actúan por instinto. El informe de rendimiento indica hardware, escenario,
 población, duración y métricas, sin extrapolar resultados a escalas que no se probaron.
 
 ## Ampliación narrativa con LLM (post-MVP)
@@ -379,7 +395,7 @@ Las pruebas deben verificar reglas y resultados, con énfasis en:
 - Ausencia de estados imposibles, como inventarios negativos o trabajos con dos propietarios.
 - Reproducción de escenarios bajo la misma versión y orden de ejecución.
 - Continuidad al guardar y cargar acciones en curso.
-- Precedencia de órdenes sobre tareas del rol y respeto de los trabajos permitidos.
+- Elección de intenciones según deseos, necesidades y oportunidades alcanzables.
 - Pausa y reanudación por necesidades críticas según reglas explícitas.
 - Prioridades de instinto y continuidad de estados de los animales.
 - Compatibilidad de capas y huellas de varias casillas dentro de los límites del mapa.
@@ -388,8 +404,8 @@ Las pruebas deben verificar reglas y resultados, con énfasis en:
 - Continuidad de mapa, obras y puertas al guardar y cargar.
 - Guardados H2 consistentes, reversión ante fallo y carga de versiones compatibles.
 
-La revisión manual del MVP cubre cámara, legibilidad, selección, asignación de
-roles, órdenes y explicación de estados. La ampliación económica debe verificar
+La revisión manual del MVP cubre cámara, legibilidad, selección, cupos de oficio
+y motivos de las decisiones y bloqueos. La ampliación económica debe verificar
 existencias en tránsito, tiempos de entrega y los efectos de embargos y rutas
 alternativas. La ampliación narrativa agrega pruebas de recuerdos, relaciones y
 propuestas, además de la revisión de la crónica.
@@ -406,12 +422,3 @@ propuestas, además de la revisión de la crónica.
 - Modelo local o API, proveedor, límites de contexto y presupuesto del LLM:
   decidir al iniciar la ampliación narrativa, con mediciones sobre escenarios del MVP.
 - Personalidad, relaciones, efectos y decaimiento de recuerdos: ampliación narrativa.
-
-## Próxima tarea concreta
-
-Completar M1 con órdenes directas cancelables que tengan prioridad sobre las
-tareas del oficio. Extender la instantánea y el esquema H2 para verificar que
-guardar y cargar a mitad de una orden conserve su ejecución. Mantener las tareas
-posteriores de M2–M6 y la escritura en segundo plano como pendientes explícitos.
-La generación narrativa y la integración del LLM quedan para la ampliación
-narrativa posterior al MVP.
