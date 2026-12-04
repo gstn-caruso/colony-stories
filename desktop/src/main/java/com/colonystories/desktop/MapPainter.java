@@ -162,7 +162,15 @@ final class MapPainter {
             if (origin.x() > x1 || origin.x() + site.type().width(site.rotation()) <= x0
                     || origin.y() > y1 || origin.y() + site.type().height(site.rotation()) <= y0) continue;
             if (!site.complete()) {
-                drawPlan(b, site.layout());
+                drawPlan(b, site);
+            } else if (!site.type().hasRoof()) {
+                if (site.type() == BuildingType.DOOR
+                        && colony.colonists().stream().anyMatch(person -> person.position().equals(origin))) {
+                    drawDoor(b, art.door, origin, site.rotation(), Color.WHITE);
+                } else {
+                    drawPiece(b, site.type(), origin, site.rotation(), Color.WHITE);
+                }
+                if (site.needsRepair()) outline(b, origin, "f9a263", 3);
             } else if (!showRoofs || site.id() == interiorId
                     || selectedPersonCell != null && site.layout().footprint().contains(selectedPersonCell)) {
                 drawInterior(b, site);
@@ -235,6 +243,10 @@ final class MapPainter {
                                 y(c) + tile * .15f,
                                 tile * .52f,
                                 tile * .4f);
+                    if (p.job().action() == Action.REST && c.equals(p.job().destination())) {
+                        small.setColor(color("f9e7b1"));
+                        small.draw(b, "z", x(c) + tile * .73f, y(c) + tile * 1.04f);
+                    }
                 }
             }
         }
@@ -268,14 +280,17 @@ final class MapPainter {
         }
     }
 
-    private void drawPlan(Batch b, BuildingType.Layout layout) {
+    private void drawPlan(Batch b, Building site) {
+        var layout = site.layout();
         for (Cell c : layout.footprint()) {
             rect(b, x(c), y(c), tile, tile, "476e7599");
             outline(b, c, "cbe3c39a", 1);
         }
         for (Cell c : layout.walls())
             rect(b, x(c) + tile * .15f, y(c) + tile * .15f, tile * .7f, tile * .7f, "d3ddbd66");
-        outline(b, layout.door(), "ffe5a2", 3);
+        if (!site.type().hasRoof())
+            drawPiece(b, site.type(), site.origin(), site.rotation(), color("b4dbd1a0"));
+        if (layout.door() != null) outline(b, layout.door(), "ffe5a2", 3);
     }
 
     private void drawExterior(Batch b, Building site) {
@@ -293,23 +308,33 @@ final class MapPainter {
                 type.width(rotation) * tile, type.height(rotation) * tile);
     }
 
+    private void drawPiece(Batch b, BuildingType type, Cell origin, int rotation, Color tint) {
+        b.setColor(tint);
+        switch (type) {
+            case WALL -> b.draw(art.wall, x(origin), y(origin), tile, tile);
+            case DOOR -> drawDoor(b, art.closedDoor, origin, rotation, tint);
+            case BED -> {
+                float centerX = x(origin) + type.width(rotation) * tile / 2;
+                float centerY = y(origin) + type.height(rotation) * tile / 2;
+                float width = tile * .9f, height = tile * 2;
+                b.draw(art.berth, centerX - width / 2, centerY - height / 2, width / 2, height / 2,
+                        width, height, 1, 1, 90f * rotation);
+            }
+            default -> throw new IllegalArgumentException("Pieza de construcción desconocida");
+        }
+    }
+
+    private void drawDoor(Batch b, TextureRegion texture, Cell door, int rotation, Color tint) {
+        b.setColor(tint);
+        b.draw(texture, x(door), y(door), tile / 2, tile / 2, tile, tile, 1, 1, 90f * rotation);
+    }
+
     private void drawInterior(Batch b, Building site) {
         var layout = site.layout();
         for (Cell c : layout.footprint()) sprite(b, art.floor, x(c), y(c), tile, tile);
         for (Cell c : layout.walls()) sprite(b, art.wall, x(c), y(c), tile, tile);
         Cell door = layout.door();
-        b.setColor(Color.WHITE);
-        b.draw(
-                art.door,
-                x(door),
-                y(door),
-                tile / 2,
-                tile / 2,
-                tile,
-                tile,
-                1,
-                1,
-                90f * site.rotation());
+        drawDoor(b, art.door, door, site.rotation(), Color.WHITE);
         if (site.type() == BuildingType.CABIN) {
             for (Cell c : layout.inside())
                 sprite(
@@ -337,10 +362,27 @@ final class MapPainter {
         for (Cell c : layout.footprint()) {
             rect(b, x(c), y(c), tile, tile, fill);
         }
-        buildingSprite(b, type, origin, rotation, color(valid ? "ffffffad" : "eda08783"));
+        Color tint = color(valid ? "ffffffad" : "eda08783");
+        if (type.hasRoof()) buildingSprite(b, type, origin, rotation, tint);
+        else drawPiece(b, type, origin, rotation, tint);
         for (Cell c : layout.footprint()) outline(b, c, edge, 1);
-        outline(b, layout.door(), "fff2a2", 4);
-        outline(b, layout.approach(), "fff2a2", 2);
+        if (layout.door() != null) outline(b, layout.door(), "fff2a2", 4);
+        if (layout.approach() != null) outline(b, layout.approach(), "fff2a2", 2);
+        if (!valid) outline(b, placement.problem(), "b03c33", 4);
+        b.setColor(Color.WHITE);
+    }
+
+    void roomPreview(Batch b, RoomPlan room, Cell door, MapSnapshot bounds, Colony.Placement placement) {
+        boolean valid = placement == null || placement.valid();
+        for (Cell cell : room.perimeter()) {
+            if (!bounds.contains(cell.x(), cell.y())) continue;
+            rect(b, x(cell), y(cell), tile, tile, valid ? "638c8177" : "dc947a77");
+            outline(b, cell, valid ? "cbe3c3" : "ffc0a8", 2);
+        }
+        if (door != null && room.doorRotation(door) >= 0) {
+            drawPiece(b, BuildingType.DOOR, door, room.doorRotation(door), Color.WHITE);
+            outline(b, door, "ffe5a2", 3);
+        }
         if (!valid) outline(b, placement.problem(), "b03c33", 4);
         b.setColor(Color.WHITE);
     }

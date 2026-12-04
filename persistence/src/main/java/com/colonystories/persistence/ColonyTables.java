@@ -65,6 +65,7 @@ final class ColonyTables {
         sql.execute("ALTER TABLE colonists ADD COLUMN IF NOT EXISTS hunger INTEGER");
         sql.execute("ALTER TABLE colonists ADD COLUMN IF NOT EXISTS health INTEGER");
         sql.execute("ALTER TABLE colonists ADD COLUMN IF NOT EXISTS fatigue INTEGER");
+        sql.execute("ALTER TABLE buildings ADD COLUMN IF NOT EXISTS owner_id BIGINT DEFAULT 0 NOT NULL");
         sql.execute("ALTER TABLE colonists ADD COLUMN IF NOT EXISTS boldness_adjustment INTEGER");
         sql.execute("ALTER TABLE colonists ADD COLUMN IF NOT EXISTS generosity_adjustment INTEGER");
         sql.execute("ALTER TABLE colonists ADD COLUMN IF NOT EXISTS choice_reason VARCHAR");
@@ -131,8 +132,8 @@ final class ColonyTables {
         try (PreparedStatement row =
                 db.prepareStatement(
                         """
-                        INSERT INTO buildings(world_id,id,kind,origin,rotation,complete,delivered,progress,condition_points)
-                        VALUES (1,?,?,?,?,?,?,?,?)
+                        INSERT INTO buildings(world_id,id,kind,origin,rotation,complete,delivered,progress,condition_points,owner_id)
+                        VALUES (1,?,?,?,?,?,?,?,?,?)
                         """)) {
             for (Building site : colony.buildings()) {
                 row.setLong(1, site.id());
@@ -143,6 +144,7 @@ final class ColonyTables {
                 row.setInt(6, site.delivered());
                 row.setInt(7, site.progress());
                 row.setInt(8, site.condition());
+                row.setLong(9, site.ownerId());
                 row.addBatch();
             }
             row.executeBatch();
@@ -284,7 +286,8 @@ final class ColonyTables {
                                 rows.getBoolean("complete"),
                                 rows.getInt("delivered"),
                                 rows.getInt("progress"),
-                                rows.getInt("condition_points")));
+                                rows.getInt("condition_points"),
+                                schema < 10 ? 0 : rows.getLong("owner_id")));
             }
         }
         Map<Long, Job> paused = new TreeMap<>();

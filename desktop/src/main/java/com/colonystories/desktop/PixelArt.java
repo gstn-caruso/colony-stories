@@ -37,7 +37,7 @@ final class PixelArt implements Disposable {
     final TextureRegion[] settlers = new TextureRegion[2];
     final TextureRegion[] lettuces = new TextureRegion[2];
     final EnumMap<CommandIcon, TextureRegion> commands = new EnumMap<>(CommandIcon.class);
-    final TextureRegion logs, berries, bush, wall, floor, door, berth, emblem, pixel;
+    final TextureRegion logs, berries, bush, wall, floor, door, closedDoor, berth, emblem, pixel;
     final TextureRegion appleTree, floweringTree, fruitingTree, bareTree, hen, eggs;
 
     PixelArt() {
@@ -58,8 +58,9 @@ final class PixelArt implements Disposable {
         wall = timber();
         floor = boards();
         door = entrance();
+        closedDoor = closedDoor();
         berth = bed();
-        for (BuildingType type : BuildingType.values()) buildings.put(type, loadBuilding(type));
+        for (BuildingType type : BuildingType.ROOFED) buildings.put(type, loadBuilding(type));
         lettuces[0] = lettuce(false);
         lettuces[1] = lettuce(true);
         appleTree = appleTree(false, false, false);
@@ -482,6 +483,19 @@ final class PixelArt implements Disposable {
         c.box(2, 0, 2, 24, "c39760");
         c.box(20, 0, 2, 24, "c39760");
         c.box(5, 18, 14, 3, "ceb181");
+        return finish(c);
+    }
+
+    private TextureRegion closedDoor() {
+        Canvas c = new Canvas(24, 24);
+        c.box(0, 0, 24, 24, "ab8e63");
+        c.box(2, 4, 20, 16, "604634");
+        for (int x = 3; x < 21; x += 5) {
+            c.box(x, 5, 4, 14, "9b6e48");
+            c.box(x, 6, 1, 12, "b48556");
+        }
+        c.box(2, 18, 20, 2, "d9b577");
+        c.box(17, 10, 2, 2, "efca7e");
         return finish(c);
     }
 

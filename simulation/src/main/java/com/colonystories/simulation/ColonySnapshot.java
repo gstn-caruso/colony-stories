@@ -147,7 +147,8 @@ public record ColonySnapshot(
             }
             if ((job.transfers() && job.buildingId() != 0) || job.action() == Action.WORK || job.action() == Action.SHELTER) {
                 Building target = sites.get(job.buildingId());
-                if (target == null || !target.layout().inside().contains(job.destination())) {
+                if (target == null || !(job.action() == Action.SHELTER ? target.layout().inside()
+                        : target.layout().workStands()).contains(job.destination())) {
                     throw new IllegalArgumentException("Destino de obra inválido");
                 }
                 int incoming = deliveries.merge(target.id(), job.units(), Integer::sum);
@@ -194,9 +195,8 @@ public record ColonySnapshot(
                     }
                 }
                 case REST -> {
-                    Building cabin = sites.get(job.buildingId());
-                    if (cabin == null || !cabin.complete() || cabin.type() != BuildingType.CABIN
-                            || !cabin.layout().inside().contains(job.destination())) {
+                    Building bed = sites.get(job.buildingId());
+                    if (bed == null || !bed.complete() || !validRestDestination(bed, person, job.destination())) {
                         throw new IllegalArgumentException("Plaza de descanso inválida");
                     }
                 }
@@ -204,6 +204,20 @@ public record ColonySnapshot(
             }
         }
         for (Colonist person : colonists) validateScarcity(person, peopleById, map, tick);
+        for (Building site : buildings) {
+            if (site.ownerId() != 0 && !peopleById.containsKey(site.ownerId())) {
+                throw new IllegalArgumentException("Dueño de cama desconocido");
+            }
+        }
+    }
+
+    private static boolean validRestDestination(Building bed, Colonist person, Cell destination) {
+        return switch (bed.type()) {
+            case CABIN -> bed.layout().inside().contains(destination);
+            case BED -> (bed.ownerId() == 0 || bed.ownerId() == person.id())
+                    && bed.layout().footprint().getFirst().equals(destination);
+            default -> false;
+        };
     }
 
     private static void validateScarcity(Colonist person, Map<Long, Colonist> people, MapSnapshot map, long tick) {
@@ -565,7 +579,13 @@ public record ColonySnapshot(
             boolean complete,
             int delivered,
             int progress,
-            int condition) {
+            int condition,
+            long ownerId) {
+        public Building(long id, BuildingType type, Cell origin, int rotation, boolean complete,
+                int delivered, int progress, int condition) {
+            this(id, type, origin, rotation, complete, delivered, progress, condition, 0);
+        }
+
         public Building {
             Objects.requireNonNull(type);
             Objects.requireNonNull(origin);
@@ -580,7 +600,9 @@ public record ColonySnapshot(
                     || progress >= work
                     || progress > suppliedWork(type, complete, delivered)
                     || condition < 0
-                    || condition > FULL_CONDITION) {
+                    || condition > FULL_CONDITION
+                    || ownerId < 0
+                    || (ownerId != 0 && (type != BuildingType.BED || !complete))) {
                 throw new IllegalArgumentException("Edificio inválido");
             }
         }
@@ -612,7 +634,7 @@ public record ColonySnapshot(
 
         Building receive(int units) {
             return new Building(
-                    id, type, origin, rotation, complete, delivered + units, progress, condition);
+                    id, type, origin, rotation, complete, delivered + units, progress, condition, ownerId);
         }
 
         Building wear(int uses) {
@@ -624,15 +646,20 @@ public record ColonySnapshot(
                     true,
                     delivered,
                     progress,
-                    Math.max(0, condition - uses));
+                    Math.max(0, condition - uses),
+                    ownerId);
         }
 
         Building work() {
             if (progress + 1 == workNeeded()) {
-                return new Building(id, type, origin, rotation, true, 0, 0, FULL_CONDITION);
+                return new Building(id, type, origin, rotation, true, 0, 0, FULL_CONDITION, ownerId);
             }
             return new Building(
-                    id, type, origin, rotation, complete, delivered, progress + 1, condition);
+                    id, type, origin, rotation, complete, delivered, progress + 1, condition, ownerId);
+        }
+
+        Building withOwner(long ownerId) {
+            return new Building(id, type, origin, rotation, complete, delivered, progress, condition, ownerId);
         }
     }
 }

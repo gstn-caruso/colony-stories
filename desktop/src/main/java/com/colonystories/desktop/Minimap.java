@@ -98,6 +98,7 @@ final class Minimap extends Actor implements Disposable {
                 case CABIN -> CABIN;
                 case DEPOT -> DEPOT;
                 case COOP -> COOP;
+                case WALL, DOOR, BED -> CABIN;
             } : PLAN);
             batch.draw(pixel, x + site.origin().x() * cellWidth, y + site.origin().y() * cellHeight,
                     site.type().width(site.rotation()) * cellWidth, site.type().height(site.rotation()) * cellHeight);

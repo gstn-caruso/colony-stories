@@ -193,6 +193,7 @@ class H2SaveRepositoryTest {
             sql.execute("DROP TABLE paused_jobs, food_plots");
             sql.execute("ALTER TABLE colony_tiles DROP COLUMN bush_marked, bush_units, stack_kind, stack_units, stock_filter");
             sql.execute("ALTER TABLE colonists DROP COLUMN cargo_kind, job_kind, hunger, health");
+            sql.execute("ALTER TABLE buildings DROP COLUMN owner_id");
             sql.executeUpdate("UPDATE colony_tiles SET wood = 7, stockpile = TRUE WHERE cell = " + stockpileIndex);
             sql.executeUpdate("UPDATE world_metadata SET schema_version = 2");
         }
@@ -212,7 +213,7 @@ class H2SaveRepositoryTest {
         try (Connection db = rawConnection(file); Statement sql = db.createStatement();
                 ResultSet rows = sql.executeQuery("SELECT schema_version FROM world_metadata")) {
             assertTrue(rows.next());
-            assertEquals(9, rows.getInt(1));
+            assertEquals(10, rows.getInt(1));
         }
     }
 

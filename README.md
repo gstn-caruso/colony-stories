@@ -37,6 +37,14 @@ Central en la primera ejecución. Desde la raíz del proyecto:
    vacantes según sus preferencias y experiencia. Si hay empate, pesa la cercanía
    al trabajo. Conservan su oficio mientras tengan un puesto.
 
+Para hacer un dormitorio, elegí **Construir → Cuarto** y arrastrá entre dos
+esquinas. Un rectángulo de 4 × 4 deja lugar para una cama y para que el colono
+se acerque. Hacé clic en un lado para ubicar la puerta. Luego elegí
+**Construir → Cama**, colocala adentro y usá **R** si querés girarla. Cada
+pared cuesta 1 de madera, la puerta cuesta 2 y la cama cuesta 3.
+Cuando la cama esté terminada, elegí a su dueño desde el inspector o dejala
+**Sin dueño** para que cualquiera pueda reservarla cuando esté libre.
+
 | Control | Acción |
 |---|---|
 | Flechas o WASD | Mover la cámara |
@@ -104,9 +112,10 @@ compartir de nuevo. El inspector muestra el valor actual, el que pesó en la
 última decisión, los demás motivos y el estado de la cesión.
 
 El cansancio sube 1 punto por tick despierto, hasta 120. A partir de 90, el
-colono pausa su tarea y reserva la plaza libre más cercana por ruta en una
-cabaña terminada. En cama recupera 6 puntos por tick hasta llegar a cero. Si
-no encuentra una plaza alcanzable, sigue con su actividad. El hambre crítica
+colono pausa su tarea y reserva una plaza alcanzable. Da prioridad a su cama
+en un cuarto cerrado con puerta. Entre las camas compartidas y las plazas de
+cabaña, elige la más cercana por ruta. En cama recupera 6 puntos por tick
+hasta llegar a cero. Si no encuentra una plaza alcanzable, sigue con su actividad. El hambre crítica
 interrumpe el descanso cuando hay una ración alcanzable. El colono conserva
 la carga y puede retomar la tarea original después de comer o dormir.
 
@@ -143,7 +152,7 @@ guardar, descartar o volver al juego. **Recuperar partida** lista las colonias
 por nombre y fecha. **Continuar** abre la más reciente. Ambas opciones restauran
 el juego en pausa, incluso durante una entrega, una reparación, un viaje para
 comer o el descanso. Se guardan los cupos, la experiencia, la osadía, la entrega,
-el cansancio, las plazas reservadas, las tareas activas y pausadas con sus motivos,
+el cansancio, los dueños de las camas, las plazas reservadas, las tareas activas y pausadas con sus motivos,
 la humedad, el crecimiento, la cosecha pendiente y los recuerdos y decisiones
 sobre la última ración. La fecha y el clima se reconstruyen con el tick y la semilla.
 Las partidas del esquema 8 conservan sus recuerdos y cesiones. La entrega empieza

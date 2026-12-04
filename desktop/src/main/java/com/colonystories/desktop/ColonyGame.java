@@ -109,6 +109,8 @@ final class ColonyGame extends ApplicationAdapter {
     private StockFilter stockFilter = StockFilter.WOOD;
     private Crop planting = Crop.VEGETABLE;
     private BuildingType blueprint = BuildingType.CABIN;
+    private boolean drawingRoom;
+    private RoomPlan roomDraft;
     private long personId, buildingId;
     private Cell selected, hover, dragStart;
     private Label clock, wood, food, cargo, details, notice;
@@ -420,6 +422,8 @@ final class ColonyGame extends ApplicationAdapter {
         personId = buildingId = 0;
         showRoofs = showInterior = showResidents = false;
         selected = hover = null;
+        drawingRoom = false;
+        roomDraft = null;
         rotation = 0;
         grid = false;
         map.reset();
@@ -612,13 +616,21 @@ final class ColonyGame extends ApplicationAdapter {
         details.setWidth(INSPECTOR_WIDTH - PANEL_PADDING * 2);
         side.add(details).row();
         if (tool == Tool.BUILD) {
-            for (BuildingType type : BuildingType.values()) {
+            side.add(ui.button("Cuarto", drawingRoom, () -> {
+                drawingRoom = true;
+                roomDraft = null;
+                updatePreview();
+                hud();
+            })).height(36).padTop(7).row();
+            for (BuildingType type : List.of(BuildingType.BED, BuildingType.CABIN, BuildingType.DEPOT, BuildingType.COOP)) {
                 side.add(
                                 ui.button(
                                         type.label + "  ·  " + type.wood + " madera",
-                                        blueprint == type,
+                                        !drawingRoom && blueprint == type,
                                         () -> {
                                             blueprint = type;
+                                            drawingRoom = false;
+                                            roomDraft = null;
                                             updatePreview();
                                             hud();
                                         }))
@@ -626,10 +638,9 @@ final class ColonyGame extends ApplicationAdapter {
                         .padTop(7)
                         .row();
             }
-            side.add(ui.button("Girar plano   [R]", false, this::rotate))
-                    .height(36)
-                    .padTop(7)
-                    .row();
+            if (!drawingRoom) {
+                side.add(ui.button("Girar plano   [R]", false, this::rotate)).height(36).padTop(7).row();
+            }
         } else if (tool == Tool.STOCK) {
             Table filters = new Table();
             for (StockFilter filter : StockFilter.values()) {
@@ -648,6 +659,7 @@ final class ColonyGame extends ApplicationAdapter {
             }
             side.add(ui.button("Construir gallinero", false, () -> {
                 blueprint = BuildingType.COOP;
+                drawingRoom = false;
                 setTool(Tool.BUILD);
             })).height(36).padTop(7).row();
         } else if (buildingId != 0 && !currentBuilding().complete()) {
@@ -671,7 +683,10 @@ final class ColonyGame extends ApplicationAdapter {
                     .padTop(12)
                     .row();
         } else if (buildingId != 0) {
-            if (showRoofs) {
+            if (currentBuilding().type() == BuildingType.BED) {
+                bedOwnerButton(side, "Sin dueño", 0);
+                for (Colonist person : view.colony().colonists()) bedOwnerButton(side, person.name(), person.id());
+            } else if (showRoofs && currentBuilding().type().hasRoof()) {
                 side.add(ui.button(showInterior ? "Ver exterior" : "Ver interior", showInterior, () -> {
                     showInterior = !showInterior;
                     hud();
@@ -686,6 +701,15 @@ final class ColonyGame extends ApplicationAdapter {
                 }
             })).height(36).padTop(12).row();
         }
+    }
+
+    private void bedOwnerButton(Table side, String label, long ownerId) {
+        side.add(ui.button(label, currentBuilding().ownerId() == ownerId, () -> {
+            if (useCases.execute(Blueprints.ASSIGN_BED_OWNER, new Blueprints.BedOwnership(world, buildingId, ownerId))) {
+                changed();
+                hud();
+            }
+        })).height(36).padTop(7).row();
     }
 
     private void updateHud() {
@@ -723,14 +747,24 @@ final class ColonyGame extends ApplicationAdapter {
     }
 
     private String inspectorText() {
-        if (tool == Tool.BUILD)
+        if (tool == Tool.BUILD) {
+            if (drawingRoom) {
+                return roomDraft == null
+                        ? "Arrastrá entre dos esquinas para dibujar el cuarto. Dibujá al menos 3 × 4 para colocar una cama."
+                        : "Hacé clic en un lado para ubicar la puerta. El cuarto cuesta "
+                        + (roomDraft.perimeter().size() + 1) + " de madera. Tocá Cuarto para volver a dibujar.";
+            }
+            if (blueprint == BuildingType.BED)
+                return "Colocá la cama de dos casillas. Los colonos la usan cuando el cuarto está cerrado.";
             return switch (blueprint) {
                         case CABIN -> "Refugio con dos plazas.";
                         case DEPOT -> "Las casillas interiores guardan madera y comida.";
                         case COOP -> "Aloja dos gallinas. Dejá pasto libre cerca de la entrada para el forrajeo.";
+                        default -> throw new IllegalStateException("Tipo de plano inesperado");
                     }
                     + "\nHuella de " + blueprint.width(rotation) + " × " + blueprint.height(rotation)
                     + " casillas.\nEl borde amarillo señala la entrada.";
+        }
         if (tool == Tool.CHOP)
             return "Hacé clic en un árbol o arrastrá para marcar varios. Cada árbol talado deja "
                     + economy.treeWood()
@@ -764,6 +798,9 @@ final class ColonyGame extends ApplicationAdapter {
                         + b.workNeeded()
                         + (clearing ? "\nTerreno pendiente de despeje" : "");
             }
+            if (b.type() == BuildingType.BED) return bedText(b);
+            if (b.type() == BuildingType.WALL) return "Pared terminada";
+            if (b.type() == BuildingType.DOOR) return "Los colonos pueden atravesar esta puerta.";
             var inside = b.layout().inside();
             String use;
             if (b.type() == BuildingType.COOP) {
@@ -843,6 +880,20 @@ final class ColonyGame extends ApplicationAdapter {
         return "";
     }
 
+    private String bedText(Building bed) {
+        Cell foot = bed.layout().footprint().getFirst();
+        int room = useCases.execute(Blueprints.ROOM_SIZE, new Blueprints.RoomProbe(world, foot));
+        String status = room > 0 ? "Cuarto de " + room + " casillas\nLibre" : "Necesita un cuarto cerrado con puerta";
+        String owner = "Sin dueño";
+        for (Colonist person : view.colony().colonists()) {
+            if (person.id() == bed.ownerId()) owner = person.name();
+            if (person.job().action() == Action.REST && person.job().buildingId() == bed.id()) {
+                status = person.name() + (person.position().equals(foot) ? " está durmiendo" : " reservó esta cama");
+            }
+        }
+        return status + "\nDueño: " + owner;
+    }
+
     private Colonist currentPerson() {
         return view.colony().colonists().stream()
                 .filter(p -> p.id() == personId)
@@ -869,6 +920,7 @@ final class ColonyGame extends ApplicationAdapter {
 
     private void setTool(Tool next) {
         tool = next;
+        roomDraft = null;
         personId = buildingId = 0;
         showInterior = false;
         selected = null;
@@ -898,16 +950,24 @@ final class ColonyGame extends ApplicationAdapter {
     }
 
     private void rotate() {
+        if (drawingRoom) return;
         rotation = (rotation + 1) % 4;
         updatePreview();
         updateHud();
     }
 
     private void updatePreview() {
-        placement =
-                tool == Tool.BUILD && hover != null
-                        ? useCases.execute(Blueprints.PREVIEW, new Blueprints.PlacementRequest(world, blueprint, hover, rotation))
-                        : null;
+        placement = null;
+        if (tool != Tool.BUILD || hover == null) return;
+        if (!drawingRoom) {
+            placement = useCases.execute(Blueprints.PREVIEW, new Blueprints.PlacementRequest(world, blueprint, hover, rotation));
+        } else if (roomDraft != null) {
+            if (roomDraft.doorRotation(hover) >= 0)
+                placement = useCases.execute(Blueprints.PREVIEW_ROOM, new Blueprints.RoomRequest(world, roomDraft, hover));
+        } else if (dragStart != null && !dragStart.equals(hover)) {
+            placement = useCases.execute(Blueprints.PREVIEW_ROOM,
+                    new Blueprints.RoomRequest(world, new RoomPlan(dragStart, hover), null));
+        }
     }
 
     private void say(String text) {
@@ -1012,6 +1072,10 @@ final class ColonyGame extends ApplicationAdapter {
                 feedback = "";
             }
             case BUILD -> {
+                if (drawingRoom) {
+                    placeRoom(from, to);
+                    return;
+                }
                 try {
                     buildingId = useCases.execute(Blueprints.PLACE, new Blueprints.PlacementRequest(world, blueprint, to, rotation));
                 } catch (IllegalArgumentException rejection) {
@@ -1046,6 +1110,34 @@ final class ColonyGame extends ApplicationAdapter {
                 };
             }
         }
+        hud();
+    }
+
+    private void placeRoom(Cell from, Cell to) {
+        if (roomDraft == null) {
+            RoomPlan proposal = new RoomPlan(from, to);
+            var check = useCases.execute(Blueprints.PREVIEW_ROOM, new Blueprints.RoomRequest(world, proposal, null));
+            if (!check.valid()) {
+                say(check.reason());
+                return;
+            }
+            roomDraft = proposal;
+            feedback = "";
+            updatePreview();
+            hud();
+            return;
+        }
+        try {
+            buildingId = useCases.execute(Blueprints.PLACE_ROOM, new Blueprints.RoomRequest(world, roomDraft, to));
+        } catch (IllegalArgumentException rejection) {
+            say(rejection.getMessage());
+            return;
+        }
+        roomDraft = null;
+        selected = to;
+        tool = Tool.INSPECT;
+        changed();
+        feedback = "Plano del cuarto colocado.";
         hud();
     }
 
@@ -1102,6 +1194,7 @@ final class ColonyGame extends ApplicationAdapter {
                     || start == null
                     || !onMap(p)
                     || button != Input.Buttons.LEFT) return false;
+            updatePreview();
             mapAction(start, map.cell(p.x, p.y));
             return true;
         }
@@ -1189,7 +1282,13 @@ final class ColonyGame extends ApplicationAdapter {
         batch.begin();
         if (screen == Screen.COLONY) {
             map.draw(batch, view, economy, grid, showRoofs, personId, showInterior ? buildingId : 0, selected);
-            if (hover != null && tool == Tool.BUILD && placement != null)
+            if (tool == Tool.BUILD && drawingRoom) {
+                RoomPlan outline = roomDraft;
+                if (outline == null && hover != null)
+                    outline = new RoomPlan(dragStart == null ? hover : dragStart, hover);
+                if (outline != null)
+                    map.roomPreview(batch, outline, roomDraft != null ? hover : null, view.map(), placement);
+            } else if (hover != null && tool == Tool.BUILD && placement != null)
                 map.preview(batch, blueprint, hover, rotation, placement);
             else if (hover != null && tool.selectsArea())
                 map.selection(batch, dragStart == null ? hover : dragStart, hover,
