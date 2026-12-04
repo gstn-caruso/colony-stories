@@ -751,6 +751,7 @@ final class ColonyGame extends ApplicationAdapter {
             Colonist p = currentPerson();
             ReadEconomy.Cargo carried = economy.cargo(p.id());
             return p.role().label + "\n" + useCases.execute(Inspection.ACTIVITY, new Inspection.ActivityRequest(world, p))
+                    + "\nOsadía: " + p.boldness(view.generationSeed()) + " / 4"
                     + "\nHambre: " + p.hunger() * 100 / MAX_HUNGER + " %"
                     + "   Salud: " + p.health() + " %"
                     + (carried.units() == 0 ? "\nSin carga" : "\nCarga: " + carried.units() + " / "

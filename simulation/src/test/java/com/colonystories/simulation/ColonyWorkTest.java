@@ -52,7 +52,7 @@ class ColonyWorkTest {
     void theSpecialistClaimsWorkFirstAndTheFreeColonistCoversTheOtherJob() {
         Cell looseWood = new Cell(3, 4);
         Cell tree = new Cell(4, 3);
-        for (Role specialist : List.of(Role.HAUL, Role.GATHER)) {
+        for (Role specialist : List.of(Role.HAUL, Role.LUMBER)) {
             var settlers = List.of(person(1, Role.FREE), person(2, specialist));
             var world =
                     flat(
@@ -252,11 +252,6 @@ class ColonyWorkTest {
 
         colony.place(BuildingType.CABIN, new Cell(4, 2), 2);
         world.advanceTicks(150);
-        Building cabin = colony.snapshot().buildings().getLast();
-        assertEquals(cabin.cost(), cabin.delivered());
-        assertEquals(0, cabin.progress());
-        colony.assign(2, Role.FREE);
-        world.advanceTicks(60);
         assertTrue(colony.snapshot().buildings().getLast().complete());
         assertEquals(
                 4, colony.snapshot().piles().values().stream().mapToInt(ItemStack::units).sum());
@@ -292,7 +287,7 @@ class ColonyWorkTest {
         Building firstPlan =
                 new Building(3, BuildingType.CABIN, new Cell(3, 7), 0, false, 8, 0, FULL_CONDITION);
         Building damaged = new Building(4, BuildingType.DEPOT, DEPOT, 2, true, 0, 0, 7400);
-        var settlers = List.of(person(1, Role.FREE), person(2, Role.GATHER));
+        var settlers = List.of(person(1, Role.HAUL), person(2, Role.BUILD));
         var funded = flat(List.of(firstPlan, damaged), Map.of(OUTDOOR, 2), settlers);
         funded.advanceTicks(1);
         assertEquals(

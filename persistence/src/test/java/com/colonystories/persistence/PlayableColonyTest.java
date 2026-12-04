@@ -246,10 +246,16 @@ class PlayableColonyTest {
 
     @Test
     void savingOnTheWayToEatPreservesTheRationAndThePausedWork() {
+        verifyMealRoundTrip(false);
+        verifyMealRoundTrip(true);
+    }
+
+    private void verifyMealRoundTrip(boolean cancelWhileEating) {
         WorldState world = WorldState.newColony("Primera cosecha", 42);
         Colony colony = world.colony();
         Cell bush = new Cell(29, 27);
         Cell foodStockpile = new Cell(38, 34);
+        assertTrue(colony.assign(1, Role.FARM));
         assertTrue(colony.markBush(bush, true));
         assertTrue(colony.addStockpile(foodStockpile, Stockpile.FOOD));
         world.advanceTicks(HUNGER_CRITICAL - 2);
@@ -259,11 +265,16 @@ class PlayableColonyTest {
         Cell tree = new Cell(26, 34);
         assertTrue(colony.markTree(tree, true));
         world.advanceTicks(1);
-        Job felling = colony.snapshot().colonists().getFirst().job();
+        var working = colony.snapshot().colonists().getFirst();
+        Job felling = working.job();
         assertEquals(Action.CHOP, felling.action());
+        assertEquals(JobReason.HELPING, felling.reason());
+        assertNotEquals(0, working.boldnessAdjustment());
         world.advanceTicks(1);
         var eating = colony.snapshot().colonists().getFirst();
         assertEquals(Action.EAT, eating.job().action());
+        assertEquals(JobReason.CRITICAL_HUNGER, eating.job().reason());
+        assertEquals(working.boldnessAdjustment(), eating.boldnessAdjustment());
         assertEquals(felling, eating.pausedJob());
         Path file = directory.resolve("hambre.mv.db");
 
@@ -271,10 +282,17 @@ class PlayableColonyTest {
         WorldState restored = WorldState.restore(saves.load(file));
 
         assertEquals(world.snapshot(), restored.snapshot());
+        if (cancelWhileEating) {
+            assertTrue(world.colony().markTree(tree, false));
+            assertTrue(restored.colony().markTree(tree, false));
+            assertEquals(Job.IDLE, restored.colony().snapshot().colonists().getFirst().pausedJob());
+        }
         restored.advanceTicks(100);
         world.advanceTicks(100);
         assertEquals(world.snapshot(), restored.snapshot());
-        assertFalse(restored.snapshot().colony().trees().containsKey(tree));
+        assertEquals(cancelWhileEating, restored.snapshot().colony().trees().containsKey(tree));
+        Colonist after = restored.snapshot().colony().colonists().getFirst();
+        assertEquals(Math.min(4, working.boldness(42) + (cancelWhileEating ? 0 : 1)), after.boldness(42));
         assertEquals(4, restored.snapshot().colony().unitsAt(foodStockpile, Resource.FOOD));
     }
 

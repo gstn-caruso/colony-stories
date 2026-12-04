@@ -312,17 +312,26 @@ public final class Economy {
                 destinations.addAll(interiorCells.apply(site));
         }
         destinations.addAll(stockpiles.keySet());
+        Job best = null;
+        int bestRank = 0;
+        int nearest = Integer.MAX_VALUE;
         for (Cell cell : destinations) {
             if (access.applyAsInt(cell) < 0) continue;
             for (Resource resource : Resource.values()) {
                 int rank = storageRank(cell, resource);
-                if (rank == 0) continue;
+                if (rank == 0 || rank < bestRank) continue;
                 Job job = transferJob(person, access, cell, 0, resource,
                         storageSpace(cell, resource, person.id()), rank);
-                if (job != null) return job;
+                if (job == null) continue;
+                int distance = access.applyAsInt(job.action() == Action.PICK_UP ? job.source() : cell);
+                if (rank > bestRank || distance < nearest) {
+                    best = job;
+                    bestRank = rank;
+                    nearest = distance;
+                }
             }
         }
-        return null;
+        return best;
     }
 
     public int storageSpace(Cell cell, Resource resource, long owner) {

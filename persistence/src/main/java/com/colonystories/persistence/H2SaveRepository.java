@@ -20,7 +20,7 @@ import java.util.Objects;
 
 /** Adaptador JDBC sin servidor, ORM ni conexiones compartidas con el mundo activo. */
 public final class H2SaveRepository implements SaveRepository {
-    private static final int SCHEMA_VERSION = 5;
+    private static final int SCHEMA_VERSION = 6;
     private static final int CONTENT_VERSION = 1;
     private static final String FILE_SUFFIX = ".mv.db";
 

@@ -106,6 +106,12 @@ public final class Colony {
         }
     }
 
+    private record WorkChoice(Job job, Role profession, int interest, int experience, int distance) {
+        private static final Comparator<WorkChoice> ORDER = Comparator.comparingInt(WorkChoice::interest).reversed()
+                .thenComparing(Comparator.comparingInt(WorkChoice::experience).reversed())
+                .thenComparingInt(WorkChoice::distance);
+    }
+
     private void fillProfessionVacancies() {
         while (true) {
             ProfessionCandidate best = null;
@@ -114,9 +120,9 @@ public final class Colony {
                 if (occupiedSlots(role) >= entry.getValue()) continue;
                 for (Colonist person : people.values()) {
                     if (person.role() != Role.FREE) continue;
-                    Job work = chooseWork(person, role);
-                    int distance = work == null ? Integer.MAX_VALUE
-                            : routesFrom(person.position()).distance(work.nextGoal());
+                    Routes access = routesFrom(person.position());
+                    Job work = availableWork(person, role, access);
+                    int distance = work == null ? Integer.MAX_VALUE : access.distance(work.nextGoal());
                     var candidate = new ProfessionCandidate(person, role, professionFit(person, role), distance);
                     if (candidate.comesBefore(best)) best = candidate;
                 }
@@ -326,23 +332,18 @@ public final class Colony {
     void tick() {
         wearOccupiedBuildings();
         people.replaceAll((id, person) -> stepAside(seekFood(person.updateNeeds())));
-        // Give each profession first claim on its work, then let generalists cover the gaps.
-        boolean fixedAssignments = professionSlots.isEmpty();
-        for (Role role : Role.PROFESSIONS) claimWork(role, role, fixedAssignments);
-        claimWork(Role.FREE, Role.FREE, true);
-        if (!fixedAssignments) {
-            for (Role role : Role.PROFESSIONS) claimWork(role, Role.FREE, true);
-        }
+        for (Role role : Role.PROFESSIONS) claimWork(role);
+        claimWork(Role.FREE);
         people.replaceAll((id, person) -> execute(person));
     }
 
-    private void claimWork(Role role, Role focus, boolean mayWait) {
+    private void claimWork(Role role) {
         for (Colonist person : people.values()) {
             Action current = person.job().action();
             if (person.role() != role || (current != Action.IDLE && current != Action.SHELTER)) continue;
-            Job job = chooseWork(person, focus);
-            if (job == null && mayWait) job = idleJob(person);
-            if (job != null) people.put(person.id(), person.assign(job));
+            Job job = chooseWork(person);
+            if (job == null) job = idleJob(person);
+            if (!job.equals(person.job())) people.put(person.id(), person.assign(job));
         }
     }
 
@@ -374,58 +375,72 @@ public final class Colony {
         }
     }
 
-    private boolean canHarvest(Role focus, Cell cell) {
-        if (focus == Role.FREE) return true;
-        if (focus == Role.GATHER && professionSlots.isEmpty()) return true;
-        return focus == (economy.hasPlot(cell) ? Role.FARM : Role.GATHER);
+    private Job chooseWork(Colonist person) {
+        Routes access = routesFrom(person.position());
+        Role own = person.role();
+        Job ownWork = own == Role.FREE ? null : availableWork(person, own, access);
+        Map<Role, ProfessionInterest> interests = person.professionInterests(seed);
+        int boldness = person.boldness(seed);
+        int requiredGap = boldness <= 1 ? 3 : boldness == 2 ? 2 : 1;
+        int minimumToDeviate = ownWork == null ? 0 : interests.get(own).ordinal() + requiredGap;
+
+        WorkChoice best = null;
+        for (Role profession : Role.PROFESSIONS) {
+            int interest = interests.get(profession).ordinal();
+            if (profession != own && interest < minimumToDeviate) continue;
+            Job job = profession == own ? ownWork : availableWork(person, profession, access);
+            if (job == null) continue;
+            var candidate = new WorkChoice(job, profession, interest, person.experienceIn(profession),
+                    access.distance(job.nextGoal()));
+            if (best == null || WorkChoice.ORDER.compare(candidate, best) < 0) best = candidate;
+        }
+        if (best == null) return null;
+        JobReason reason;
+        if (own == Role.FREE) reason = JobReason.AVAILABLE_WORK;
+        else if (best.profession() == own) reason = JobReason.OWN_PROFESSION;
+        else reason = ownWork == null ? JobReason.HELPING : JobReason.PREFERRED_WORK;
+        return best.job().withReason(reason);
     }
 
-    private Job chooseWork(Colonist person, Role focus) {
-        Routes access = routesFrom(person.position());
-        boolean canChop = focus == Role.FREE || focus == Role.LUMBER
-                || (focus == Role.GATHER && professionSlots.isEmpty());
-        boolean canHaul = focus == Role.FREE || focus == Role.HAUL;
-        boolean canBuild = focus == Role.FREE || focus == Role.BUILD;
-        Job harvest = null;
-        if ((focus == Role.FREE || focus == Role.GATHER || focus == Role.FARM) && person.cargo() == 0) {
-            harvest = economy.harvestJob(person, access::distance, cell -> canHarvest(focus, cell));
-            if (harvest != null && (focus != Role.FREE || person.hunger() >= HUNGER_CRITICAL)) {
-                return harvest;
+    private Job availableWork(Colonist person, Role profession, Routes access) {
+        if (person.cargo() > 0 && profession != Role.HAUL && profession != Role.BUILD) return null;
+        Job best = switch (profession) {
+            case GATHER, FARM -> economy.harvestJob(person, access::distance, cell -> harvestProfession(cell) == profession);
+            case LUMBER -> economy.chopJob(person, access::distance, 0);
+            case HAUL -> economy.storageJob(person, access::distance);
+            case BUILD, FREE -> null;
+        };
+        Job siteWork = null;
+        Job repairWork = null;
+        for (Building site : buildings.values()) {
+            if (site.complete() && !site.needsRepair()) continue;
+            Job candidate = null;
+            if (!site.complete() && person.cargo() == 0 && profession != Role.BUILD) {
+                candidate = clearanceJob(person, access, site, profession);
             }
-        }
-        if (person.cargo() == 0) {
-            for (Building site : buildings.values()) {
-                if (site.complete()) continue;
-                Job clearance = clearanceJob(person, access, site, focus, canChop, canHaul);
-                if (clearance != null) return clearance;
+            if (profession == Role.HAUL || profession == Role.BUILD) {
+                candidate = closer(candidate, siteJob(person, access, site, profession), access);
             }
+            if (site.complete()) repairWork = closer(repairWork, candidate, access);
+            else siteWork = closer(siteWork, candidate, access);
         }
-        if (canHaul || canBuild) {
-            for (boolean repairs : List.of(true, false)) {
-                for (Building site : buildings.values()) {
-                    if (site.complete() != repairs || (repairs && !site.needsRepair())) continue;
-                    Job job = siteJob(person, access, site, canBuild, canHaul);
-                    if (job != null) return job;
-                }
-            }
+        siteWork = closer(repairWork, siteWork, access);
+        best = closer(siteWork, best, access);
+        if (best == null && profession == Role.LUMBER) {
+            long site = constructionNeedingWood(person, access);
+            if (site != 0) return economy.chopJob(person, access::distance, site);
         }
-        Job chop = null;
-        if (harvest != null) return harvest;
-        if (canChop && person.cargo() == 0) {
-            chop = economy.chopJob(person, access::distance, 0);
-            if (chop != null && (focus != Role.FREE || anotherColonistIsHauling(person))) return chop;
-            long construction = constructionNeedingWood(person, access);
-            if (construction != 0) {
-                if (chop != null) return chop;
-                chop = economy.chopJob(person, access::distance, construction);
-                if (chop != null) return chop;
-            }
-        }
-        if (canHaul) {
-            Job store = economy.storageJob(person, access::distance);
-            if (store != null) return store;
-        }
-        return chop;
+        return best;
+    }
+
+    private static Job closer(Job best, Job candidate, Routes access) {
+        if (candidate == null) return best;
+        if (best == null || access.distance(candidate.nextGoal()) < access.distance(best.nextGoal())) return candidate;
+        return best;
+    }
+
+    private Role harvestProfession(Cell cell) {
+        return economy.hasPlot(cell) ? Role.FARM : Role.GATHER;
     }
 
     private Job idleJob(Colonist person) {
@@ -436,20 +451,16 @@ public final class Colony {
                 && layouts.get(underfoot.id()).walls().contains(person.position())) {
             return new Job(Action.MOVE, 0, null, layouts.get(underfoot.id()).door(), 0);
         }
-        if (person.cargo() > 0) return economy.putDownCargo(person, access::distance);
+        if (person.cargo() > 0) {
+            Job drop = economy.putDownCargo(person, access::distance);
+            return drop.action() == Action.IDLE ? drop : drop.withReason(JobReason.SECURE_CARGO);
+        }
         for (Building site : buildings.values()) {
             if (!site.complete() || site.type() != BuildingType.CABIN) continue;
             Cell stand = availableStand(person, access, site);
             if (stand != null) return new Job(Action.SHELTER, site.id(), null, stand, 0);
         }
         return Job.IDLE;
-    }
-
-    private boolean anotherColonistIsHauling(Colonist person) {
-        for (Colonist other : people.values()) {
-            if (other.id() != person.id() && other.job().transfers()) return true;
-        }
-        return false;
     }
 
     private Cell availableStand(Colonist person, Routes access, Building site) {
@@ -465,39 +476,41 @@ public final class Colony {
         return best;
     }
 
-    private Job clearanceJob(Colonist person, Routes access, Building site, Role focus,
-            boolean canChop, boolean canHaul) {
+    private Job clearanceJob(Colonist person, Routes access, Building site, Role profession) {
         Layout layout = layouts.get(site.id());
-        if (canChop) {
+        if (profession == Role.LUMBER) {
             List<Cell> treeCells = new ArrayList<>(layout.footprint());
             treeCells.add(layout.approach());
-            Job chop = economy.chopJob(person, access::distance, site.id(), treeCells);
-            if (chop != null) return chop;
+            return economy.chopJob(person, access::distance, site.id(), treeCells);
         }
-        for (Cell cell : layout.footprint()) {
-            if (canHarvest(focus, cell) && access.distance(cell) >= 0 && economy.canHarvest(person, cell, true))
-                return new Job(Action.HARVEST, site.id(), null, cell, 0);
-        }
-        if (canHaul) {
+        Job best = null;
+        if (profession == Role.HAUL) {
             Cell stand = availableStand(person, access, site);
             int woodNeeded = unreservedWoodNeeded(person, site);
             for (Cell cell : layout.footprint()) {
-                Job haul = economy.clearPile(person, access::distance, cell, stand, site.id(), woodNeeded);
-                if (haul != null) return haul;
+                best = closer(best, economy.clearPile(person, access::distance, cell, stand, site.id(), woodNeeded), access);
+            }
+        } else {
+            for (Cell cell : layout.footprint()) {
+                if (harvestProfession(cell) == profession && access.distance(cell) >= 0
+                        && economy.canHarvest(person, cell, true)) {
+                    best = closer(best, new Job(Action.HARVEST, site.id(), null, cell, 0), access);
+                }
             }
         }
-        return null;
+        return best;
     }
 
-    private Job siteJob(Colonist person, Routes access, Building site, boolean canBuild, boolean canHaul) {
+    private Job siteJob(Colonist person, Routes access, Building site, Role profession) {
         Cell stand = availableStand(person, access, site);
         if (stand == null) return null;
-        if (canBuild && site.progress() < site.suppliedWork()
-                && (site.progress() + 1 < site.workNeeded() || !siteNeedsClearing(site.id()))) {
-            return new Job(Action.WORK, site.id(), null, stand, 0);
+        if (profession == Role.HAUL) {
+            return economy.transferJob(person, access::distance, stand, site.id(), Resource.WOOD,
+                    unreservedWoodNeeded(person, site), 3);
         }
-        return canHaul ? economy.transferJob(person, access::distance, stand, site.id(), Resource.WOOD,
-                unreservedWoodNeeded(person, site), 3) : null;
+        boolean ready = site.progress() < site.suppliedWork()
+                && (site.progress() + 1 < site.workNeeded() || !siteNeedsClearing(site.id()));
+        return ready ? new Job(Action.WORK, site.id(), null, stand, 0) : null;
     }
 
     private int unreservedWoodNeeded(Colonist person, Building site) {
@@ -539,27 +552,30 @@ public final class Colony {
     private Colonist execute(Colonist person) {
         Job job = person.job();
         if (job.action() == Action.IDLE) return person;
+        Routes access = routesFrom(person.position());
+        if (!reachable(job, access)) {
+            if (job.action() == Action.EAT) return resumeAfterMeal(person, false);
+            return person.assign(Job.IDLE).learnFrom(job, seed, -1);
+        }
         if (job.action() == Action.CHOP && job.buildingId() != 0
-                && !needsConstructionFelling(person, job, routesFrom(person.position()))) {
+                && !needsConstructionFelling(person, job, access)) {
             return person.assign(Job.IDLE);
         }
         if (!person.position().equals(job.nextGoal())) {
-            Cell step = routesFrom(person.position()).step(job.nextGoal());
-            if (step != null) return person.move(step);
-            return person.assign(resumableWork(person));
+            return person.move(access.step(job.nextGoal()));
         }
         return switch (job.action()) {
             case SHELTER -> person;
             case CHOP -> {
                 if (!economy.chop(job.source(), person.id())) yield person;
                 navigationChanged();
-                yield person.assign(Job.IDLE).gainExperience(Role.LUMBER, TREE_WOOD);
+                yield person.assign(Job.IDLE).gainExperience(Role.LUMBER, TREE_WOOD).learnFrom(job, seed, 1);
             }
             case HARVEST -> {
-                Role profession = economy.hasPlot(job.destination()) ? Role.FARM : Role.GATHER;
+                Role profession = harvestProfession(job.destination());
                 int units = economy.harvest(job.destination(), person.id(), job.buildingId() != 0);
                 if (units < 0) yield person;
-                yield person.assign(Job.IDLE).gainExperience(profession, units);
+                yield person.assign(Job.IDLE).gainExperience(profession, units).learnFrom(job, seed, 1);
             }
             case PICK_UP -> {
                 economy.removeUnits(job.source(), job.units());
@@ -571,7 +587,7 @@ public final class Colony {
                                 job.buildingId(),
                                 null,
                                 job.destination(),
-                                job.units(), job.resource()));
+                                job.units(), job.resource(), job.reason()));
             }
             case DELIVER -> {
                 if (job.buildingId() == 0) {
@@ -581,34 +597,45 @@ public final class Colony {
                     buildings.compute(job.buildingId(), (id, site) -> site.receive(job.units()));
                 }
                 yield person.carry(job.resource(), person.cargo() - job.units(), Job.IDLE)
-                        .gainExperience(Role.HAUL, job.units());
+                        .gainExperience(Role.HAUL, job.units()).learnFrom(job, seed, 1);
             }
             case EAT -> {
                 economy.removeUnits(job.destination(), job.units());
-                yield person.finishMeal(resumableWork(person));
+                yield resumeAfterMeal(person, true);
             }
             case WORK -> work(person);
             case MOVE, IDLE -> person.assign(Job.IDLE);
         };
     }
 
-    private Job resumableWork(Colonist person) {
-        Job paused = person.pausedJob();
-        return canResume(person, paused) ? paused : Job.IDLE;
+    private static boolean reachable(Job job, Routes access) {
+        return access.distance(job.destination()) >= 0
+                && (job.action() != Action.PICK_UP || access.distance(job.source()) >= 0);
     }
 
-    private boolean canResume(Colonist person, Job job) {
-        if (job.action() == Action.IDLE) return false;
+    private Colonist resumeAfterMeal(Colonist person, boolean ate) {
+        Job paused = person.pausedJob();
+        Job next = Job.IDLE;
         Routes access = routesFrom(person.position());
-        if (access.distance(job.destination()) < 0) return false;
+        if (canReserveAgain(person, paused)) {
+            if (!reachable(paused, access)) {
+                person = person.learnFrom(paused, seed, -1);
+            } else if (paused.action() != Action.CHOP || paused.buildingId() == 0
+                    || needsConstructionFelling(person, paused, access)) {
+                next = paused;
+            }
+        }
+        return ate ? person.finishMeal(next) : person.assign(next);
+    }
+
+    private boolean canReserveAgain(Colonist person, Job job) {
         Building site = buildings.get(job.buildingId());
         if (job.buildingId() != 0 && site == null) return false;
         return switch (job.action()) {
             case CHOP -> economy.canFell(person, job.source(), job.buildingId())
-                    && !economy.reservedStand(person, job.destination())
-                    && (site == null || needsConstructionFelling(person, job, access));
+                    && !economy.reservedStand(person, job.destination());
             case HARVEST -> economy.canHarvest(person, job.destination(), site != null);
-            case PICK_UP -> access.distance(job.source()) >= 0 && person.cargo() == 0
+            case PICK_UP -> person.cargo() == 0
                     && economy.availableUnits(job.source(), job.resource(), person.id()) >= job.units()
                     && hasDeliverySpace(person, job, site);
             case DELIVER -> person.cargoType() == job.resource() && person.cargo() >= job.units()
@@ -653,7 +680,8 @@ public final class Colony {
             if (site.type() == BuildingType.COOP) economy.addCoop(layouts.get(site.id()).inside().getFirst());
         }
         Colonist experienced = person.gainExperience(Role.BUILD, 1);
-        return next.progress() >= next.suppliedWork() ? experienced.assign(Job.IDLE) : experienced;
+        return next.progress() >= next.suppliedWork()
+                ? experienced.assign(Job.IDLE).learnFrom(person.job(), seed, 1) : experienced;
     }
 
     public String activity(Colonist person) {
@@ -685,12 +713,35 @@ public final class Colony {
                             : "Volviendo a la cabaña";
             case IDLE -> waiting(person);
         };
+        String reason = choiceReason(job);
+        if (!reason.isEmpty()) activity += "\n" + reason;
         return person.hunger() >= HUNGER_CRITICAL && job.action() != Action.EAT
                 ? activity + "\nSin comida accesible" : activity;
     }
 
+    private String choiceReason(Job job) {
+        String verb = switch (job.action()) {
+            case CHOP -> "talar";
+            case HARVEST -> harvestProfession(job.destination()) == Role.FARM ? "cosechar" : "recolectar";
+            case PICK_UP, DELIVER -> "transportar";
+            case WORK -> buildings.get(job.buildingId()).complete() ? "reparar" : "construir";
+            default -> "";
+        };
+        return switch (job.reason()) {
+            case NONE -> "";
+            case ONGOING_WORK -> "Continúa el trabajo en curso";
+            case OWN_PROFESSION -> "Eligió " + verb + " porque es su oficio";
+            case PREFERRED_WORK -> "Prefirió " + verb + " porque le atraía más";
+            case HELPING -> "Eligió " + verb + " al no encontrar trabajo de su oficio";
+            case AVAILABLE_WORK -> "Eligió " + verb + " entre los trabajos disponibles";
+            case CRITICAL_HUNGER -> "Necesita comer";
+            case CLEAR_PATH -> "Deja paso para terminar la obra";
+            case SHELTER -> "Busca refugio mientras espera trabajo";
+            case SECURE_CARGO -> "Busca un lugar donde dejar su carga";
+        };
+    }
+
     private String waiting(Colonist person) {
-        if (person.role() == Role.GATHER && professionSlots.isEmpty()) return "Espera una tarea de recolección accesible";
         for (Building site : buildings.values()) {
             if ((!site.complete() || site.needsRepair()) && site.cost() > site.delivered()) {
                 int missing = site.cost() - site.delivered();
