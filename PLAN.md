@@ -206,8 +206,10 @@ experiencia por oficio.
       revalidarlo después de comer. Si el trabajo dejó de ser viable, elegir
       otro alcanzable o esperar.
 - [x] Introducir un trabajo de transporte, una pila de recursos y reservas por cantidad.
-- [ ] Ejecutar acciones con finalización, fallo e interrupción explícitos.
-- [ ] Liberar las reservas al abandonar un trabajo y revalidarlo si cambia el oficio.
+- [x] Ejecutar acciones con finalización, fallo e interrupción explícitos.
+- [x] Liberar las reservas al abandonar un trabajo y revalidarlo si cambia el oficio.
+      La reasignación manual libera el trabajo anterior. Cerrar un cupo deja
+      continuar el trabajo vigente mientras siga siendo viable.
 - [x] Mostrar la actividad, su motivo y la osadía en el inspector.
 - [x] Guardar el ajuste de osadía y los motivos activo y pausado en H2. Al cargar
       partidas anteriores, conservar los trabajos en curso y usar la osadía inicial.
@@ -222,12 +224,20 @@ recuperada cuando el trabajo anterior sigue disponible o se cancela durante la p
 
 ### M2.1 — Terreno, ocupación y rutas
 
-- [ ] Completar el mapa por capas: terreno, pisos, estructuras, objetos, zonas y planos.
-- [ ] Definir suelo edificable, costos de terreno y agua no transitable.
-- [ ] Generar un mapa sencillo por semilla con zona inicial y recursos accesibles.
-- [ ] Implementar A* en cuatro direcciones, con presupuesto de trabajo y resultado inaccesible.
-- [ ] Revalidar pasos y actualizar rutas al construir, desmontar o cambiar una puerta.
-- [ ] Aplicar capacidades distintas: ciudadanos abren puertas; animales solo cruzan abiertas.
+- [x] Completar el mapa por capas con terreno, pisos, estructuras, objetos, zonas y planos.
+- [x] Definir suelo edificable, costos de terreno y agua no transitable.
+- [x] Generar un mapa sencillo por semilla con zona inicial y recursos accesibles.
+- [x] Implementar A* en cuatro direcciones con hasta 256 casillas exploradas por
+      colono y tick. La búsqueda queda pendiente, encuentra una ruta o determina
+      que el destino es inaccesible.
+- [x] Revalidar pasos y actualizar rutas al cambiar el terreno, construir,
+      desmontar o cambiar el estado efectivo de una puerta.
+- [x] Aplicar la capacidad de abrir puertas al calcular el paso. Los colonos pueden
+      abrirlas y los agentes sin esa capacidad solo cruzan puertas abiertas.
+      Los animales individuales siguen en M5.
+- [x] Guardar la búsqueda pendiente, la ruta restante y el progreso del paso en
+      H2. Las partidas del esquema 11 conservan trabajos y reservas y calculan
+      sus rutas al continuar.
 
 ### M2.2 — Objetos, extracción y acopios
 

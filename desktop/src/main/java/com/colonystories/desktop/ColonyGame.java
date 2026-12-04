@@ -170,6 +170,7 @@ final class ColonyGame extends ApplicationAdapter {
     private void begin(Screen next) {
         screen = next;
         stage.clear();
+        controls.lastPan = null;
         dragStart = null;
         notice = null;
         displayOptions = null;
@@ -473,6 +474,7 @@ final class ColonyGame extends ApplicationAdapter {
         minimapPanel = ui.hudPanel(DARK);
         minimapPanel.pad(6);
         minimapPanel.add(ui.label("Minimapa", ui.small, SOFT)).left().pad(0, 3, 4, 0).row();
+        minimap.setTouchable(personId == 0 ? Touchable.enabled : Touchable.disabled);
         minimapPanel.add(minimap).size(MINIMAP_SIZE);
         minimapPanel.pack();
         stage.addActor(minimapPanel);
@@ -806,6 +808,8 @@ final class ColonyGame extends ApplicationAdapter {
         }
         if (colonistInspector != null) {
             Colonist person = currentPerson();
+            Cell position = person.position();
+            map.centerOn(position.x() + .5f, position.y() + .5f);
             var activity = useCases.execute(Inspection.ACTIVITY, new Inspection.ActivityRequest(world, person));
             var ration = useCases.execute(Inspection.LAST_RATION, new Inspection.LastRationRequest(view.colony(), person));
             colonistInspector.update(person, view.generationSeed(), activity, ration, economy);
@@ -1352,7 +1356,8 @@ final class ColonyGame extends ApplicationAdapter {
             Vector2 p = pointer(x, y);
             if (screen != Screen.COLONY || !onMap(p)) return false;
             if (button == Input.Buttons.LEFT) dragStart = map.cell(p.x, p.y);
-            else lastPan = p;
+            else if (personId == 0) lastPan = p;
+            else return false;
             return true;
         }
 
@@ -1438,11 +1443,13 @@ final class ColonyGame extends ApplicationAdapter {
     }
 
     private void playFrame(float dt) {
-        float distance = dt * 420 / map.tile;
-        if (key(Input.Keys.A, Input.Keys.LEFT)) map.pan(-distance, 0);
-        if (key(Input.Keys.D, Input.Keys.RIGHT)) map.pan(distance, 0);
-        if (key(Input.Keys.W, Input.Keys.UP)) map.pan(0, distance);
-        if (key(Input.Keys.S, Input.Keys.DOWN)) map.pan(0, -distance);
+        if (personId == 0) {
+            float distance = dt * 420 / map.tile;
+            if (key(Input.Keys.A, Input.Keys.LEFT)) map.pan(-distance, 0);
+            if (key(Input.Keys.D, Input.Keys.RIGHT)) map.pan(distance, 0);
+            if (key(Input.Keys.W, Input.Keys.UP)) map.pan(0, distance);
+            if (key(Input.Keys.S, Input.Keys.DOWN)) map.pan(0, -distance);
+        }
         updateHover();
         int ticks = useCases.execute(Playback.ADVANCE_FRAME, new Playback.Frame(world, dt));
         if (ticks > 0) {

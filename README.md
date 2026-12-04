@@ -63,6 +63,8 @@ Cuando la cama esté terminada, elegí a su dueño desde el inspector o dejala
 
 También podés elegir el modo de pantalla desde el menú principal o el de pausa.
 El inspector se abre al seleccionar algo en el mapa o al activar una herramienta.
+Mientras inspeccionás a un colono, la cámara lo sigue y podés ajustar el zoom.
+Cerrá su inspector o seleccioná otra cosa para volver a desplazar el mapa.
 Los edificios terminados se ven sin techo al iniciar o recuperar una partida.
 Con **Techos** activado, **Ver interior** permite abrir un edificio desde su inspector.
 
@@ -72,9 +74,13 @@ hasta 4 unidades por viaje. El inspector muestra la actividad, los materiales y 
 
 Cada colono elige entre los trabajos disponibles que puede alcanzar. Prefiere
 los que más le interesan. Si le interesan por igual, desempata por experiencia,
-distancia por ruta y el orden Recolección, Tala, Agricultura, Transporte y
+tiempo de viaje y el orden Recolección, Tala, Agricultura, Transporte y
 Construcción. Las condiciones de cada trabajo, como la estación y la madurez
 de un cultivo, determinan cuándo está disponible para elegir.
+
+Los colonos siguen la ruta que tarda menos ticks. Entrar en tierra o pasto
+lleva 1 tick, y entrar en arena o piedra lleva 2. Abrir una puerta cerrada suma
+1 tick. El agua bloquea el paso.
 
 La osadía va de 0 a 4 y empieza entre 1 y 3 según la semilla y el ID del colono.
 Mientras tenga trabajo de su oficio, necesita que otro le interese 3 niveles
@@ -154,7 +160,10 @@ el juego en pausa, incluso durante una entrega, una reparación, un viaje para
 comer o el descanso. Se guardan los cupos, la experiencia, la osadía, la entrega,
 el cansancio, los dueños de las camas, las plazas reservadas, las tareas activas y pausadas con sus motivos,
 la humedad, el crecimiento, la cosecha pendiente y los recuerdos y decisiones
-sobre la última ración. La fecha y el clima se reconstruyen con el tick y la semilla.
+sobre la última ración. El esquema 12 también guarda las búsquedas de ruta
+pendientes, el trayecto restante y el avance del paso en curso. Las partidas
+del esquema 11 conservan los trabajos y reservas y calculan la ruta al continuar.
+La fecha y el clima se reconstruyen con el tick y la semilla.
 Las partidas del esquema 8 conservan sus recuerdos y cesiones. La entrega empieza
 en el valor que corresponde a la semilla y el ID de cada colono.
 Las partidas anteriores al esquema 8 empiezan con un historial de escasez vacío.

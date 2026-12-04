@@ -206,10 +206,13 @@ y capas separadas para terreno, pisos, estructuras u obstáculos, pilas, agentes
 zonas y planos. Las capas frecuentes se indexan mediante `y * width + x`.
 Las entidades de varias casillas mantienen una huella y un único ID.
 
-La navegación inicial usa A* en cuatro direcciones. Terreno, paredes y puertas
-determinan el acceso según el agente; los ciudadanos pueden abrir puertas y los
-animales solo cruzan las abiertas. La búsqueda tiene presupuesto y reintentos
-acotados. Cada paso se revalida; cambiar un obstáculo provoca recálculo o bloqueo.
+La navegación usa A* en cuatro direcciones con distancia Manhattan. A igual costo
+estimado, prioriza la menor distancia restante y luego el orden de descubrimiento.
+Cada colono explora hasta 256 casillas por tick hacia su destino. La búsqueda por
+origen se reutiliza para comprobar accesibilidad y comparar tiempos de viaje.
+Terreno, paredes y puertas determinan el acceso según el agente. Los ciudadanos
+pueden abrir puertas. Un agente sin esa capacidad solo cruza las abiertas.
+Cada paso se revalida antes de cruzar.
 
 Los objetos tienen ubicación única en el suelo, inventario de ciudadano u obra.
 Las zonas de acopio organizan las pilas físicas. Construir requiere validar una
@@ -363,8 +366,10 @@ instantáneas explícitas y no depende de JDBC, H2 ni bibliotecas gráficas.
 El esquema inicial usa `world_metadata`, `map_cells` y `pending_commands`.
 La versión 2 agrega `colony`, `colony_tiles`, `buildings` y `colonists`. Las
 reservas de origen, cantidad, destino y puesto se guardan con el trabajo de su
-propietario. Las rutas se recalculan desde la posición guardada. Los escenarios
-de versión 1 se pueden leer y pasan a versión 2 en su siguiente guardado.
+propietario. El esquema 12 agrega `colonist_navigation` y `navigation_cells`
+para persistir la búsqueda A*, la ruta restante y el progreso del paso. Los
+guardados anteriores calculan su ruta al continuar el trabajo. Los escenarios
+del esquema 1 se pueden leer y se actualizan al guardar.
 La creación de tablas ocurre antes de la transacción de datos, porque H2 confirma
 DDL implícitamente. La [sección de persistencia del plan](../PLAN.md#persistencia-con-h2)
 fija el flujo y el alcance implementado.
@@ -373,7 +378,7 @@ En el MVP se incluyen versión, contenido, reloj, próximo ID, estados aleatorio
 entidades, oficios, intenciones activas y pausadas, planes, trabajos,
 reservas y estados de instinto. Se guarda el mapa modificado con terreno, pisos,
 estructuras, puertas, recursos, pilas, zonas y obras; la semilla sola no lo sustituye.
-Los índices derivados, habitaciones y cachés de rutas se reconstruyen y validan
+Los índices derivados, habitaciones y resultados de búsqueda por origen se reconstruyen
 al cargar. La segunda iteración amplía el esquema con recuerdos, relaciones,
 arcos, director e incidentes narrativos.
 

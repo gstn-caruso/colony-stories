@@ -109,6 +109,7 @@ final class ColonyTables {
                   units INTEGER NOT NULL)
                 """);
         ScarcityTables.create(sql);
+        NavigationTables.create(sql);
     }
 
     static void write(Connection db, ColonySnapshot colony, int width) throws SQLException {
@@ -242,6 +243,7 @@ final class ColonyTables {
             row.executeBatch();
         }
         ScarcityTables.write(db, colony.colonists(), width);
+        NavigationTables.write(db, colony.navigation(), width);
         writeConstructionResources(db, colony, width);
     }
 
@@ -422,7 +424,7 @@ final class ColonyTables {
             }
         }
         return new ColonySnapshot(trees, bushes, piles, zones, buildings, people, foodPlots, slots,
-                rocks, doors, dismantling, pending);
+                rocks, doors, dismantling, pending, schema < 12 ? Map.of() : NavigationTables.read(db, width, height));
     }
 
     private static Job readJob(ResultSet row, int width, int height, Resource resource, int schema) throws SQLException {

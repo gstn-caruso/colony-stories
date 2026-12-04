@@ -90,8 +90,11 @@ public final class WorldState {
             while (!pendingCommands.isEmpty() && pendingCommands.peek().tick() <= followingTick) {
                 WorldCommand command = pendingCommands.remove().command();
                 if (command instanceof WorldCommand.SetTerrain change) {
+                    Terrain previous = map.terrainAt(change.x(), change.y());
                     map.setTerrain(change.x(), change.y(), change.terrain());
-                    if (colony != null) colony.navigationChanged();
+                    if (colony != null && previous.movementTicks() != change.terrain().movementTicks()) {
+                        colony.navigationChanged();
+                    }
                 }
             }
             if (colony != null) {

@@ -32,7 +32,8 @@ public record ColonySnapshot(
         Map<Cell, Rock> rocks,
         Map<Long, DoorState> doors,
         Map<Long, Integer> dismantling,
-        List<PendingReturn> pendingReturns) {
+        List<PendingReturn> pendingReturns,
+        Map<Long, NavigationSnapshot> navigation) {
     public static final int FULL_CONDITION = 10_000, REPAIR_WOOD = 2, REPAIR_WORK = 16;
     public static final int HUNGER_CRITICAL = 360, MAX_HUNGER = 600, MAX_HEALTH = 100;
     public static final int FATIGUE_REST_THRESHOLD = 90, MAX_FATIGUE = 120, REST_RECOVERY = 6;
@@ -53,6 +54,14 @@ public record ColonySnapshot(
             Map<Cell, FoodPlot> foodPlots, Map<Role, Integer> professionSlots) {
         this(trees, bushes, piles, stockpiles, buildings, colonists, foodPlots, professionSlots,
                 Map.of(), legacyDoors(buildings), Map.of(), List.of());
+    }
+
+    public ColonySnapshot(Map<Cell, Tree> trees, Map<Cell, Bush> bushes, Map<Cell, ItemStack> piles,
+            Map<Cell, Stockpile> stockpiles, List<Building> buildings, List<Colonist> colonists,
+            Map<Cell, FoodPlot> foodPlots, Map<Role, Integer> professionSlots, Map<Cell, Rock> rocks,
+            Map<Long, DoorState> doors, Map<Long, Integer> dismantling, List<PendingReturn> pendingReturns) {
+        this(trees, bushes, piles, stockpiles, buildings, colonists, foodPlots, professionSlots,
+                rocks, doors, dismantling, pendingReturns, Map.of());
     }
 
     private static Map<Long, DoorState> legacyDoors(List<Building> buildings) {
@@ -76,6 +85,7 @@ public record ColonySnapshot(
         doors = Collections.unmodifiableMap(new TreeMap<>(doors));
         dismantling = Collections.unmodifiableMap(new TreeMap<>(dismantling));
         pendingReturns = List.copyOf(pendingReturns);
+        navigation = Map.copyOf(navigation);
         validateProfessionCounts(professionSlots);
         if (!professionSlots.isEmpty()) {
             for (Role role : Role.PROFESSIONS) {
@@ -266,9 +276,48 @@ public record ColonySnapshot(
             }
         }
         for (Colonist person : colonists) validateScarcity(person, peopleById, map, tick);
+        for (var entry : navigation.entrySet()) validateNavigation(peopleById.get(entry.getKey()), entry.getValue(), map);
         for (Building site : buildings) {
             if (site.ownerId() != 0 && !peopleById.containsKey(site.ownerId())) {
                 throw new IllegalArgumentException("Dueño de cama desconocido");
+            }
+        }
+    }
+
+    private static void validateNavigation(Colonist person, NavigationSnapshot state, MapSnapshot map) {
+        if (person == null || (person.job().action() != Action.IDLE && !state.goal().equals(person.job().nextGoal()))
+                || state.goal().equals(person.position())) {
+            throw new IllegalArgumentException("Destino de navegación inválido");
+        }
+        checkCell(map, state.goal());
+        Cell previous = person.position();
+        Set<Cell> steps = new HashSet<>();
+        steps.add(previous);
+        for (Cell step : state.route()) {
+            checkCell(map, step);
+            if (step.distanceTo(previous) != 1 || !steps.add(step)) {
+                throw new IllegalArgumentException("Paso de navegación inválido");
+            }
+            previous = step;
+        }
+        if (state.search().isEmpty()) return;
+        var origin = state.search().getFirst();
+        if (!origin.cell().equals(person.position()) || origin.previous() != null || !origin.explored()
+                || state.search().stream().allMatch(NavigationSnapshot.Visit::explored)) {
+            throw new IllegalArgumentException("Búsqueda de navegación inválida");
+        }
+        Map<Cell, NavigationSnapshot.Visit> visits = new HashMap<>();
+        for (var visit : state.search()) {
+            checkCell(map, visit.cell());
+            if (visits.put(visit.cell(), visit) != null || (visit.explored() && visit.cell().equals(state.goal()))) {
+                throw new IllegalArgumentException("Visita de navegación duplicada o terminada");
+            }
+        }
+        for (var visit : state.search().subList(1, state.search().size())) {
+            var parent = visits.get(visit.previous());
+            if (parent == null || !parent.explored() || visit.cell().distanceTo(parent.cell()) != 1
+                    || visit.ticks() <= parent.ticks() || visit.ticks() - parent.ticks() > 3) {
+                throw new IllegalArgumentException("Origen de visita de navegación inválido");
             }
         }
     }
