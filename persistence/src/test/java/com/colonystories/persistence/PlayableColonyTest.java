@@ -138,7 +138,7 @@ class PlayableColonyTest {
         until(world, () -> building(colony, cabin).complete());
         var layout = building(colony, cabin).layout();
         assertTrue(layout.walls().stream().noneMatch(colony::walkable));
-        assertTrue(colony.walkable(layout.door()));
+        assertFalse(colony.walkable(layout.door()));
         until(
                 world,
                 () ->
@@ -380,6 +380,54 @@ class PlayableColonyTest {
             assertEquals(continuous.snapshot(), restored.snapshot());
             assertEquals(2, restored.colony().snapshot().unitsAt(stockpile, Resource.WOOD));
         }
+    }
+
+    @Test
+    void buildsAnEnclosedRoomAndPersistsABedOwnerAndTheirRestReservation() {
+        WorldState world = WorldState.newColony("Primer cuarto", 42);
+        Colony colony = world.colony();
+        RoomPlan room = new RoomPlan(new Cell(32, 33), new Cell(28, 30));
+        Cell door = new Cell(30, 30);
+        Cell foot = new Cell(29, 31);
+        assertTrue(colony.previewRoom(room, null).valid());
+        assertThrows(IllegalArgumentException.class, () -> colony.placeRoom(room, room.min()));
+        assertTrue(colony.snapshot().buildings().isEmpty());
+
+        long doorId = colony.placeRoom(room, door);
+        long bedId = colony.place(BuildingType.BED, foot, 0);
+        assertFalse(colony.preview(BuildingType.BED, foot, 0).valid());
+        assertEquals(BuildingType.DOOR, building(colony, doorId).type());
+        assertEquals(0, colony.roomSize(foot));
+        assertTrue(colony.walkable(room.min()));
+        until(world, () -> building(colony, bedId).complete()
+                && colony.snapshot().buildings().stream().allMatch(Building::complete));
+
+        assertEquals(6, colony.roomSize(foot));
+        assertEquals(0, colony.roomSize(door.plus(0, -1)));
+        assertTrue(colony.setDoorOpen(doorId, true));
+        assertTrue(colony.walkable(door));
+        assertFalse(colony.walkable(room.min()));
+        assertFalse(colony.walkable(foot));
+        assertTrue(colony.assignBedOwner(bedId, 2));
+        until(world, () -> colony.snapshot().colonists().getLast().job().buildingId() == bedId
+                && colony.snapshot().colonists().getLast().job().action() == Action.REST);
+        Colonist owner = colony.snapshot().colonists().getLast();
+        assertNotEquals(Action.REST, colony.snapshot().colonists().getFirst().job().action());
+        assertEquals(foot, owner.job().destination());
+
+        Path file = directory.resolve("cuarto.mv.db");
+        saves.save(file, world.snapshot());
+        WorldState resumed = WorldState.restore(saves.load(file));
+        assertEquals(world.snapshot(), resumed.snapshot());
+        assertEquals(2, building(resumed.colony(), bedId).ownerId());
+        int ticks = until(resumed, () -> resumed.colony().snapshot().colonists().getLast().fatigue() == 0);
+        world.advanceTicks(ticks);
+        assertEquals(world.snapshot(), resumed.snapshot());
+        assertTrue(resumed.colony().assignBedOwner(bedId, 0));
+        until(resumed, () -> resumed.colony().snapshot().colonists().getFirst().job().action() == Action.REST);
+        assertEquals(bedId, resumed.colony().snapshot().colonists().getFirst().job().buildingId());
+        assertTrue(resumed.colony().assignBedOwner(bedId, 2));
+        assertNotEquals(Action.REST, resumed.colony().snapshot().colonists().getFirst().job().action());
     }
 
     @Test

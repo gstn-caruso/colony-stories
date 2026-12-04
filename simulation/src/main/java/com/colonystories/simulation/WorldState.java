@@ -27,7 +27,7 @@ public final class WorldState {
         nextEntityId = snapshot.nextEntityId();
         nextCommandSequence = snapshot.nextCommandSequence();
         colony = snapshot.colony() == null ? null : new Colony(map, snapshot.map().width(), snapshot.map().height(),
-                generationSeed, snapshot.colony(), this::allocateEntityId);
+                generationSeed, snapshot.colony(), this::reserveEntityIds);
     }
 
     public static WorldState create(String name, int width, int height, long seed) {
@@ -106,9 +106,13 @@ public final class WorldState {
     }
 
     public long allocateEntityId() {
-        long id = nextEntityId;
-        nextEntityId = Math.incrementExact(id);
-        return id;
+        return reserveEntityIds(1);
+    }
+
+    private long reserveEntityIds(int count) {
+        long first = nextEntityId;
+        nextEntityId = Math.addExact(first, count);
+        return first;
     }
 
     public int nextRandomInt(int bound) {

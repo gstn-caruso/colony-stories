@@ -4,6 +4,7 @@ import com.colonystories.economy.internal.Bush;
 import com.colonystories.economy.internal.FoodPlot;
 import com.colonystories.economy.internal.ItemStack;
 import com.colonystories.economy.internal.Resource;
+import com.colonystories.economy.internal.Rock;
 import com.colonystories.economy.internal.Stockpile;
 import com.colonystories.economy.internal.Tree;
 import static com.colonystories.economy.internal.Economy.*;
@@ -27,7 +28,11 @@ public record ColonySnapshot(
         List<Building> buildings,
         List<Colonist> colonists,
         Map<Cell, FoodPlot> foodPlots,
-        Map<Role, Integer> professionSlots) {
+        Map<Role, Integer> professionSlots,
+        Map<Cell, Rock> rocks,
+        Map<Long, DoorState> doors,
+        Map<Long, Integer> dismantling,
+        List<PendingReturn> pendingReturns) {
     public static final int FULL_CONDITION = 10_000, REPAIR_WOOD = 2, REPAIR_WORK = 16;
     public static final int HUNGER_CRITICAL = 360, MAX_HUNGER = 600, MAX_HEALTH = 100;
     public static final int FATIGUE_REST_THRESHOLD = 90, MAX_FATIGUE = 120, REST_RECOVERY = 6;
@@ -43,6 +48,21 @@ public record ColonySnapshot(
         this(trees, bushes, piles, stockpiles, buildings, colonists, foodPlots, Map.of());
     }
 
+    public ColonySnapshot(Map<Cell, Tree> trees, Map<Cell, Bush> bushes, Map<Cell, ItemStack> piles,
+            Map<Cell, Stockpile> stockpiles, List<Building> buildings, List<Colonist> colonists,
+            Map<Cell, FoodPlot> foodPlots, Map<Role, Integer> professionSlots) {
+        this(trees, bushes, piles, stockpiles, buildings, colonists, foodPlots, professionSlots,
+                Map.of(), legacyDoors(buildings), Map.of(), List.of());
+    }
+
+    private static Map<Long, DoorState> legacyDoors(List<Building> buildings) {
+        Map<Long, DoorState> doors = new TreeMap<>();
+        for (Building site : buildings) {
+            if (site.complete() && site.layout().door() != null) doors.put(site.id(), DoorState.HELD_OPEN);
+        }
+        return doors;
+    }
+
     public ColonySnapshot {
         trees = Collections.unmodifiableMap(new TreeMap<>(trees));
         bushes = Collections.unmodifiableMap(new TreeMap<>(bushes));
@@ -52,6 +72,10 @@ public record ColonySnapshot(
         colonists = List.copyOf(colonists);
         foodPlots = Collections.unmodifiableMap(new TreeMap<>(foodPlots));
         professionSlots = Map.copyOf(professionSlots);
+        rocks = Collections.unmodifiableMap(new TreeMap<>(rocks));
+        doors = Collections.unmodifiableMap(new TreeMap<>(doors));
+        dismantling = Collections.unmodifiableMap(new TreeMap<>(dismantling));
+        pendingReturns = List.copyOf(pendingReturns);
         validateProfessionCounts(professionSlots);
         if (!professionSlots.isEmpty()) {
             for (Role role : Role.PROFESSIONS) {
@@ -93,6 +117,8 @@ public record ColonySnapshot(
         if (colonists.size() != 2) throw new IllegalArgumentException("Se esperaban dos colonos");
         Set<Long> ids = new HashSet<>();
         Set<Cell> occupied = new HashSet<>();
+        Set<Cell> floors = new HashSet<>();
+        Set<Cell> activeWorks = new HashSet<>();
         Set<Cell> finishedFootprints = new HashSet<>();
         Map<Long, Building> sites = new HashMap<>();
         Set<Cell> coops = new HashSet<>();
@@ -103,17 +129,35 @@ public record ColonySnapshot(
         }
         for (Cell cell : piles.keySet()) checkCell(map, cell);
         for (Cell cell : stockpiles.keySet()) checkCell(map, cell);
+        for (Cell cell : rocks.keySet()) {
+            checkCell(map, cell);
+            if (trees.containsKey(cell) || bushes.containsKey(cell) || stockpiles.containsKey(cell)
+                    || foodPlots.containsKey(cell)) throw new IllegalArgumentException("Roca superpuesta");
+        }
+        for (PendingReturn pending : pendingReturns) checkCell(map, pending.anchor());
+        Set<Long> doorIds = new HashSet<>();
         for (Building site : buildings) {
             checkId(ids, site.id(), nextId);
             sites.put(site.id(), site);
+            if (site.complete() && site.layout().door() != null) doorIds.add(site.id());
+            Integer dismantleProgress = dismantling.get(site.id());
+            if (dismantleProgress != null && (!site.complete() || dismantleProgress < 0
+                    || dismantleProgress > site.type().dismantleWork())) {
+                throw new IllegalArgumentException("Desmontaje inválido");
+            }
             if (site.complete() && site.type() == BuildingType.COOP) coops.add(site.layout().inside().getFirst());
             for (Cell cell : site.layout().footprint()) {
                 checkCell(map, cell);
-                if (!occupied.add(cell))
+                if (!(site.type().isFloor() ? floors : occupied).add(cell))
                     throw new IllegalArgumentException("Edificios superpuestos");
-                if (site.complete()) finishedFootprints.add(cell);
+                if (site.complete() && !site.type().isFloor()) finishedFootprints.add(cell);
+                if ((!site.complete() || dismantleProgress != null || site.delivered() > 0)
+                        && !activeWorks.add(cell)) throw new IllegalArgumentException("Obras superpuestas");
+                if (site.complete() && rocks.containsKey(cell)) throw new IllegalArgumentException("Roca superpuesta");
             }
         }
+        if (!doorIds.equals(doors.keySet()) || !sites.keySet().containsAll(dismantling.keySet()))
+            throw new IllegalArgumentException("Puerta o desmontaje sin edificio");
         for (var entry : foodPlots.entrySet()) {
             Cell cell = entry.getKey();
             checkCell(map, cell);
@@ -129,6 +173,7 @@ public record ColonySnapshot(
         Map<Long, Integer> deliveries = new HashMap<>();
         Set<Cell> felling = new HashSet<>();
         Set<Cell> harvesting = new HashSet<>();
+        Set<Cell> quarrying = new HashSet<>();
         Map<Cell, Action> reservedStands = new HashMap<>();
         Map<Long, Colonist> peopleById = new HashMap<>();
         for (Colonist person : colonists) {
@@ -145,13 +190,22 @@ public record ColonySnapshot(
                     throw new IllegalArgumentException("Plaza de descanso reservada dos veces");
                 }
             }
-            if ((job.transfers() && job.buildingId() != 0) || job.action() == Action.WORK || job.action() == Action.SHELTER) {
+            if ((job.transfers() && job.buildingId() != 0) || job.action() == Action.WORK
+                    || job.action() == Action.SHELTER || job.action() == Action.DISMANTLE) {
                 Building target = sites.get(job.buildingId());
-                if (target == null || !target.layout().inside().contains(job.destination())) {
+                if (target == null) throw new IllegalArgumentException("Destino de obra inválido");
+                List<Cell> stands = switch (job.action()) {
+                    case SHELTER -> target.layout().inside();
+                    case DISMANTLE -> target.layout().outsideStands();
+                    default -> target.layout().workStands();
+                };
+                if (!stands.contains(job.destination())) {
                     throw new IllegalArgumentException("Destino de obra inválido");
                 }
                 int incoming = deliveries.merge(target.id(), job.units(), Integer::sum);
-                if (incoming + target.delivered() > target.cost())
+                if (incoming + target.delivered() > target.cost()
+                        || (job.transfers() && job.resource() != target.material())
+                        || ((job.action() == Action.DISMANTLE) != dismantling.containsKey(target.id())))
                     throw new IllegalArgumentException("Entrega duplicada");
             }
             switch (job.action()) {
@@ -177,6 +231,15 @@ public record ColonySnapshot(
                         throw new IllegalArgumentException("Reserva de recolección inválida");
                     }
                 }
+                case QUARRY -> {
+                    Rock rock = rocks.get(job.source());
+                    Building site = sites.get(job.buildingId());
+                    boolean designated = job.buildingId() == 0 ? rock != null && rock.marked()
+                            : site != null && !site.complete() && site.layout().needsClearingAt(job.source());
+                    if (rock == null || !designated || !quarrying.add(job.source())
+                            || !job.source().neighbors().contains(job.destination()))
+                        throw new IllegalArgumentException("Reserva de extracción inválida");
+                }
                 case PICK_UP -> {
                     int reserved = pickups.merge(job.source(), job.units(), Integer::sum);
                     if (person.cargo() != 0 || reserved > unitsAt(job.source(), job.resource())) {
@@ -194,9 +257,8 @@ public record ColonySnapshot(
                     }
                 }
                 case REST -> {
-                    Building cabin = sites.get(job.buildingId());
-                    if (cabin == null || !cabin.complete() || cabin.type() != BuildingType.CABIN
-                            || !cabin.layout().inside().contains(job.destination())) {
+                    Building bed = sites.get(job.buildingId());
+                    if (bed == null || !bed.complete() || !validRestDestination(bed, person, job.destination())) {
                         throw new IllegalArgumentException("Plaza de descanso inválida");
                     }
                 }
@@ -204,6 +266,20 @@ public record ColonySnapshot(
             }
         }
         for (Colonist person : colonists) validateScarcity(person, peopleById, map, tick);
+        for (Building site : buildings) {
+            if (site.ownerId() != 0 && !peopleById.containsKey(site.ownerId())) {
+                throw new IllegalArgumentException("Dueño de cama desconocido");
+            }
+        }
+    }
+
+    private static boolean validRestDestination(Building bed, Colonist person, Cell destination) {
+        return switch (bed.type()) {
+            case CABIN -> bed.layout().inside().contains(destination);
+            case BED -> (bed.ownerId() == 0 || bed.ownerId() == person.id())
+                    && bed.layout().footprint().getFirst().equals(destination);
+            default -> false;
+        };
     }
 
     private static void validateScarcity(Colonist person, Map<Long, Colonist> people, MapSnapshot map, long tick) {
@@ -290,7 +366,9 @@ public record ColonySnapshot(
         REST,
         WORK,
         SHELTER,
-        MOVE;
+        MOVE,
+        QUARRY,
+        DISMANTLE;
 
         boolean interruptsWork() {
             return this == EAT || this == REST;
@@ -344,13 +422,12 @@ public record ColonySnapshot(
             boolean usesResource = action == Action.PICK_UP || action == Action.DELIVER || action == Action.EAT;
             boolean usesBuilding = action == Action.CHOP || action == Action.HARVEST || action == Action.PICK_UP
                     || action == Action.DELIVER || action == Action.WORK || action == Action.SHELTER
-                    || action == Action.REST;
+                    || action == Action.REST || action == Action.QUARRY || action == Action.DISMANTLE;
             if ((action == Action.IDLE) != (destination == null)
                     || (action == Action.IDLE) != (reason == JobReason.NONE)
-                    || ((action == Action.PICK_UP || action == Action.CHOP) != (source != null))
+                    || ((action == Action.PICK_UP || action == Action.CHOP || action == Action.QUARRY) != (source != null))
                     || buildingId < 0 || (!usesBuilding && buildingId != 0)
-                    || (action == Action.REST && buildingId == 0)
-                    || (usesResource && buildingId != 0 && resource != Resource.WOOD)
+                    || ((action == Action.REST || action == Action.DISMANTLE) && buildingId == 0)
                     || units < 0
                     || units > CARRY_LIMIT
                     || usesResource != (units > 0)
@@ -557,6 +634,22 @@ public record ColonySnapshot(
         }
     }
 
+    public enum DoorState {
+        CLOSED, AUTO_OPEN, HELD_OPEN, CLOSING;
+
+        public boolean open() {
+            return this != CLOSED;
+        }
+    }
+
+    public record PendingReturn(Cell anchor, Resource material, int units) {
+        public PendingReturn {
+            Objects.requireNonNull(anchor);
+            Objects.requireNonNull(material);
+            if (units <= 0 || units > STACK_LIMIT) throw new IllegalArgumentException("Devolución inválida");
+        }
+    }
+
     public record Building(
             long id,
             BuildingType type,
@@ -565,11 +658,17 @@ public record ColonySnapshot(
             boolean complete,
             int delivered,
             int progress,
-            int condition) {
+            int condition,
+            long ownerId) {
+        public Building(long id, BuildingType type, Cell origin, int rotation, boolean complete,
+                int delivered, int progress, int condition) {
+            this(id, type, origin, rotation, complete, delivered, progress, condition, 0);
+        }
+
         public Building {
             Objects.requireNonNull(type);
             Objects.requireNonNull(origin);
-            int cost = complete ? REPAIR_WOOD : type.wood;
+            int cost = complete ? (type.isFloor() ? 0 : REPAIR_WOOD) : type.materialUnits;
             int work = complete ? REPAIR_WORK : type.work;
             if (id < 1
                     || rotation < 0
@@ -580,7 +679,9 @@ public record ColonySnapshot(
                     || progress >= work
                     || progress > suppliedWork(type, complete, delivered)
                     || condition < 0
-                    || condition > FULL_CONDITION) {
+                    || condition > FULL_CONDITION
+                    || ownerId < 0
+                    || (ownerId != 0 && (type != BuildingType.BED || !complete))) {
                 throw new IllegalArgumentException("Edificio inválido");
             }
         }
@@ -590,11 +691,15 @@ public record ColonySnapshot(
         }
 
         public boolean needsRepair() {
-            return complete && condition < FULL_CONDITION * 3 / 4;
+            return complete && !type.isFloor() && condition < FULL_CONDITION * 3 / 4;
         }
 
         public int cost() {
-            return complete ? REPAIR_WOOD : type.wood;
+            return complete ? (type.isFloor() ? 0 : REPAIR_WOOD) : type.materialUnits;
+        }
+
+        public Resource material() {
+            return complete && !type.isFloor() ? Resource.WOOD : type.material;
         }
 
         public int workNeeded() {
@@ -607,12 +712,12 @@ public record ColonySnapshot(
 
         private static int suppliedWork(BuildingType type, boolean complete, int delivered) {
             if (complete) return delivered == REPAIR_WOOD ? REPAIR_WORK : 0;
-            return type.work * delivered / type.wood;
+            return type.work * delivered / type.materialUnits;
         }
 
         Building receive(int units) {
             return new Building(
-                    id, type, origin, rotation, complete, delivered + units, progress, condition);
+                    id, type, origin, rotation, complete, delivered + units, progress, condition, ownerId);
         }
 
         Building wear(int uses) {
@@ -624,15 +729,20 @@ public record ColonySnapshot(
                     true,
                     delivered,
                     progress,
-                    Math.max(0, condition - uses));
+                    Math.max(0, condition - uses),
+                    ownerId);
         }
 
         Building work() {
             if (progress + 1 == workNeeded()) {
-                return new Building(id, type, origin, rotation, true, 0, 0, FULL_CONDITION);
+                return new Building(id, type, origin, rotation, true, 0, 0, FULL_CONDITION, ownerId);
             }
             return new Building(
-                    id, type, origin, rotation, complete, delivered, progress + 1, condition);
+                    id, type, origin, rotation, complete, delivered, progress + 1, condition, ownerId);
+        }
+
+        Building withOwner(long ownerId) {
+            return new Building(id, type, origin, rotation, complete, delivered, progress, condition, ownerId);
         }
     }
 }

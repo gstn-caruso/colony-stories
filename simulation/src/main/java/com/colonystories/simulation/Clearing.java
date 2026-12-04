@@ -3,6 +3,7 @@ package com.colonystories.simulation;
 import com.colonystories.economy.internal.Bush;
 import com.colonystories.economy.internal.ItemStack;
 import com.colonystories.economy.internal.Resource;
+import com.colonystories.economy.internal.Rock;
 import com.colonystories.economy.internal.Tree;
 
 import com.colonystories.simulation.ColonySnapshot.*;
@@ -72,7 +73,70 @@ final class Clearing {
                 1,
                 map.snapshot(),
                 List.of(),
-                new ColonySnapshot(trees, bushes, supplies, Map.of(), List.of(), people));
+                new ColonySnapshot(trees, bushes, supplies, Map.of(), List.of(), people))
+                .withStartingRocks();
+    }
+
+    static ColonySnapshot addStartingRocks(MapSnapshot map, ColonySnapshot colony) {
+        Map<Cell, Rock> rocks = new TreeMap<>(colony.rocks());
+        Set<Cell> occupied = new HashSet<>(colony.piles().keySet());
+        occupied.addAll(colony.stockpiles().keySet());
+        occupied.addAll(colony.bushes().keySet());
+        occupied.addAll(colony.foodPlots().keySet());
+        Set<Cell> blocked = new HashSet<>();
+        Set<Cell> bedFeet = new HashSet<>();
+        for (Building building : colony.buildings()) {
+            var layout = building.layout();
+            occupied.addAll(layout.footprint());
+            occupied.add(layout.approach());
+            if (building.complete()) {
+                blocked.addAll(layout.blocked());
+                if (building.type() == BuildingType.BED) bedFeet.add(layout.footprint().getFirst());
+            }
+        }
+        for (Colonist person : colony.colonists()) {
+            occupied.add(person.position());
+            occupied.add(person.job().source());
+            occupied.add(person.job().destination());
+            occupied.add(person.pausedJob().source());
+            occupied.add(person.pausedJob().destination());
+        }
+        java.util.function.Predicate<Cell> open = cell -> map.contains(cell.x(), cell.y())
+                && map.terrainAt(cell.x(), cell.y()).walkable() && !colony.trees().containsKey(cell)
+                && !blocked.contains(cell) && !rocks.containsKey(cell);
+        List<Cell> candidates = new ArrayList<>();
+        for (int y = 0; y < map.height(); y++) {
+            for (int x = 0; x < map.width(); x++) {
+                Cell cell = new Cell(x, y);
+                if (open.test(cell) && !occupied.contains(cell)) candidates.add(cell);
+            }
+        }
+        Cell center = new Cell(map.width() / 2, map.height() / 2);
+        for (Cell preferred : List.of(center.plus(-2, -6), center.plus(1, -6))) {
+            if (rocks.size() >= 2) break;
+            List<Routes> settlers = colony.colonists().stream().map(person -> {
+                Cell start = person.position();
+                return new Routes(map.width(), map.height(), start,
+                        cell -> open.test(cell) || (cell.equals(start) && bedFeet.contains(start)));
+            }).toList();
+            Cell rock = candidates.stream().filter(open)
+                    .filter(cell -> settlers.stream().anyMatch(route -> route.distance(cell) >= 0))
+                    .sorted(Comparator.comparingInt((Cell cell) -> Math.abs(cell.x() - preferred.x())
+                            + Math.abs(cell.y() - preferred.y())).thenComparing(Comparator.naturalOrder()))
+                    .filter(cell -> preservesAccess(map, cell, open)).findFirst().orElse(null);
+            if (rock != null) rocks.put(rock, new Rock(false, 0));
+        }
+        return new ColonySnapshot(colony.trees(), colony.bushes(), colony.piles(), colony.stockpiles(),
+                colony.buildings(), colony.colonists(), colony.foodPlots(), colony.professionSlots(),
+                rocks, colony.doors(), colony.dismantling(), colony.pendingReturns());
+    }
+
+    private static boolean preservesAccess(MapSnapshot map, Cell rock, java.util.function.Predicate<Cell> open) {
+        List<Cell> neighbors = rock.neighbors().stream().filter(open).toList();
+        if (neighbors.isEmpty()) return false;
+        Routes after = new Routes(map.width(), map.height(), neighbors.getFirst(),
+                cell -> !cell.equals(rock) && open.test(cell));
+        return neighbors.stream().allMatch(cell -> after.distance(cell) >= 0);
     }
 
     static ColonySnapshot supplyLegacyColony(MapSnapshot map, ColonySnapshot colony) {

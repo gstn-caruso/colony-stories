@@ -3,13 +3,19 @@ package com.colonystories;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.colonystories.colonies.Colonies;
+import com.colonystories.construction.Blueprints;
 import com.colonystories.economy.Designations;
 import com.colonystories.economy.ReadEconomy;
 import com.colonystories.persistence.H2SaveRepository;
 import com.colonystories.playback.Playback;
+import com.colonystories.simulation.BuildingType;
 import com.colonystories.simulation.Cell;
+import com.colonystories.simulation.Colony.TraceShape;
+import com.colonystories.simulation.RoomPlan;
 import com.colonystories.simulation.WorldState;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 class FeatureUseCasesTest {
@@ -93,6 +99,49 @@ class FeatureUseCasesTest {
         assertEquals(10, useCases.execute(Playback.ADVANCE_FRAME, new Playback.Frame(world, 1)));
         useCases.execute(Playback.PAUSE, null);
         assertEquals(new Playback.Status(true, 2), useCases.execute(Playback.STATUS, null));
+    }
+
+    @Test
+    void wallAndFloorLinesSnapToTheDominantAxisAndReuseTheirStartingPiece() {
+        var useCases = new UseCases();
+        Blueprints.register(useCases);
+        WorldState world = WorldState.newColony("Trazados", 42);
+        for (BuildingType type : List.of(BuildingType.WALL, BuildingType.STONE_FLOOR)) {
+            int row = type == BuildingType.WALL ? 30 : 32;
+            Cell anchor = new Cell(28, row);
+            world.colony().place(type, anchor, 0);
+            var line = new Blueprints.TraceRequest(world, type, anchor, new Cell(31, row + 1), TraceShape.LINE);
+            var preview = useCases.execute(Blueprints.PREVIEW_TRACE, line);
+
+            assertTrue(preview.placement().valid(), preview.placement().reason());
+            assertEquals(List.of(new Cell(29, row), new Cell(30, row), new Cell(31, row)), preview.cells());
+            assertEquals(3, preview.cost());
+            assertEquals(3, useCases.execute(Blueprints.PLACE_TRACE, line).size());
+        }
+        assertEquals(8, world.snapshot().colony().buildings().size());
+    }
+
+    @Test
+    void floorBucketFillsOneConnectedAreaInsideTheWallsAndDoor() {
+        var useCases = new UseCases();
+        Blueprints.register(useCases);
+        WorldState world = WorldState.newColony("Balde", 42);
+        var room = new RoomPlan(new Cell(28, 30), new Cell(32, 33));
+        Cell door = new Cell(30, 30);
+        world.colony().placeRoom(room, door);
+        world.colony().place(BuildingType.STONE_FLOOR, new Cell(31, 32), 0);
+        Cell seed = new Cell(29, 31);
+        var fill = new Blueprints.TraceRequest(world, BuildingType.WOOD_FLOOR, seed, seed, TraceShape.FILL);
+        var preview = useCases.execute(Blueprints.PREVIEW_TRACE, fill);
+
+        assertTrue(preview.placement().valid(), preview.placement().reason());
+        assertEquals(Set.of(new Cell(29, 31), new Cell(30, 31), new Cell(31, 31),
+                new Cell(29, 32), new Cell(30, 32)), new HashSet<>(preview.cells()));
+        assertEquals(5, preview.cost());
+        assertEquals(5, useCases.execute(Blueprints.PLACE_TRACE, fill).size());
+        assertNull(world.colony().floorAt(door));
+        assertNull(world.colony().floorAt(new Cell(30, 29)));
+        assertFalse(useCases.execute(Blueprints.PREVIEW_TRACE, fill).placement().valid());
     }
 
     private UseCases economyUseCases() {

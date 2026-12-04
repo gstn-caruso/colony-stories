@@ -16,7 +16,7 @@ public final class Designations {
     private Designations() {}
 
     public enum StockFilter {
-        ANY("Todo"), WOOD("Madera"), FOOD("Comida");
+        ANY("Todo"), WOOD("Madera"), FOOD("Comida"), STONE("Piedra");
         public final String label;
         StockFilter(String label) { this.label = label; }
     }
@@ -33,6 +33,7 @@ public final class Designations {
     public record Removal(WorldState world, Cell cell) {}
     public static final UseCases.Key<AreaRequest, Effects> MARK_TREES = new UseCases.Key<>("economy.markTrees");
     public static final UseCases.Key<AreaRequest, Effects> MARK_BUSHES = new UseCases.Key<>("economy.markBushes");
+    public static final UseCases.Key<AreaRequest, Effects> MARK_ROCKS = new UseCases.Key<>("economy.markRocks");
     public static final UseCases.Key<StockRequest, Effects> ADD_STOCKPILES = new UseCases.Key<>("economy.addStockpiles");
     public static final UseCases.Key<AreaRequest, Effects> CLEAR = new UseCases.Key<>("economy.clear");
     public static final UseCases.Key<PlantRequest, Effects> PLANT = new UseCases.Key<>("economy.plant");
@@ -41,6 +42,13 @@ public final class Designations {
     public static void register(UseCases useCases) {
         useCases.register(MARK_TREES, new MarkTrees());
         useCases.register(MARK_BUSHES, new MarkBushes());
+        useCases.register(MARK_ROCKS, input -> {
+            int rocks = 0;
+            for (Cell cell : input.area().cells()) {
+                if (input.world().colony().markRock(cell, true)) rocks++;
+            }
+            return new Effects(0, 0, 0, 0, rocks);
+        });
         useCases.register(ADD_STOCKPILES, new AddStockpiles());
         useCases.register(CLEAR, new Clear());
         useCases.register(PLANT, new Plant());
@@ -61,9 +69,13 @@ public final class Designations {
         }
     }
 
-    public record Effects(int trees, int bushes, int stockpiles, int plantings) {
+    public record Effects(int trees, int bushes, int stockpiles, int plantings, int rocks) {
+        public Effects(int trees, int bushes, int stockpiles, int plantings) {
+            this(trees, bushes, stockpiles, plantings, 0);
+        }
+
         public boolean changed() {
-            return trees > 0 || bushes > 0 || stockpiles > 0 || plantings > 0;
+            return trees > 0 || bushes > 0 || stockpiles > 0 || plantings > 0 || rocks > 0;
         }
     }
 
@@ -99,6 +111,7 @@ public final class Designations {
                 case ANY -> Stockpile.ANY;
                 case WOOD -> Stockpile.WOOD;
                 case FOOD -> Stockpile.FOOD;
+                case STONE -> Stockpile.STONE;
             };
             int stockpiles = 0;
             for (Cell cell : input.area().cells()) {
@@ -112,13 +125,14 @@ public final class Designations {
         @Override
         public Effects execute(AreaRequest input) {
             Colony colony = input.world().colony();
-            int trees = 0, bushes = 0, stockpiles = 0;
+            int trees = 0, bushes = 0, stockpiles = 0, rocks = 0;
             for (Cell cell : input.area().cells()) {
                 if (colony.markTree(cell, false)) trees++;
                 if (colony.markBush(cell, false)) bushes++;
+                if (colony.markRock(cell, false)) rocks++;
                 if (colony.removeStockpile(cell)) stockpiles++;
             }
-            return new Effects(trees, bushes, stockpiles, 0);
+            return new Effects(trees, bushes, stockpiles, 0, rocks);
         }
     }
 

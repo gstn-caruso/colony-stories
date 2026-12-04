@@ -9,13 +9,13 @@ import com.colonystories.simulation.WorldCalendar;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
-import java.util.function.Supplier;
 import java.util.function.ToIntFunction;
 
 /** Physical resources, production and the space promised to active carriers. */
@@ -24,6 +24,7 @@ public final class Economy {
 
     private final int width, height;
     private final TreeMap<Cell, Tree> trees;
+    private final TreeMap<Cell, Rock> rocks;
     private final TreeMap<Cell, Bush> bushes;
     private final TreeMap<Cell, ItemStack> piles;
     private final TreeMap<Cell, Stockpile> stockpiles;
@@ -33,30 +34,33 @@ public final class Economy {
     private final Collection<Building> buildings;
     private final Function<Cell, Building> buildingAt;
     private final Function<Building, List<Cell>> interiorCells;
+    private final Predicate<Building> dismantling;
     private final View view;
 
     public Economy(ColonySnapshot state, int width, int height, Collection<Colonist> people,
             Collection<Building> buildings, Function<Cell, Building> buildingAt,
-            Function<Building, List<Cell>> interiorCells) {
+            Function<Building, List<Cell>> interiorCells, Predicate<Building> dismantling) {
         this.width = width;
         this.height = height;
         this.people = people;
         this.buildings = buildings;
         this.buildingAt = buildingAt;
         this.interiorCells = interiorCells;
+        this.dismantling = dismantling;
         trees = new TreeMap<>(state.trees());
+        rocks = new TreeMap<>(state.rocks());
         bushes = new TreeMap<>(state.bushes());
         piles = new TreeMap<>(state.piles());
         stockpiles = new TreeMap<>(state.stockpiles());
         foodPlots = new TreeMap<>(state.foodPlots());
         view = new View(Collections.unmodifiableMap(trees), Collections.unmodifiableMap(bushes),
                 Collections.unmodifiableMap(piles), Collections.unmodifiableMap(stockpiles),
-                Collections.unmodifiableMap(foodPlots));
+                Collections.unmodifiableMap(foodPlots), Collections.unmodifiableMap(rocks));
     }
 
     /** Read-only live economic state; ColonySnapshot supplies the immutable copy boundary. */
     public record View(Map<Cell, Tree> trees, Map<Cell, Bush> bushes, Map<Cell, ItemStack> piles,
-            Map<Cell, Stockpile> stockpiles, Map<Cell, FoodPlot> foodPlots) {}
+            Map<Cell, Stockpile> stockpiles, Map<Cell, FoodPlot> foodPlots, Map<Cell, Rock> rocks) {}
 
     public View view() {
         return view;
@@ -64,6 +68,17 @@ public final class Economy {
 
     public boolean hasTree(Cell cell) {
         return trees.containsKey(cell);
+    }
+
+    public boolean hasRock(Cell cell) {
+        return rocks.containsKey(cell);
+    }
+
+    public boolean markRock(Cell cell, boolean marked) {
+        Rock rock = rocks.get(cell);
+        if (rock == null || rock.marked() == marked) return false;
+        rocks.put(cell, new Rock(marked, rock.progress()));
+        return true;
     }
 
     public boolean hasBush(Cell cell) {
@@ -149,6 +164,10 @@ public final class Economy {
         foodPlots.put(nest, FoodPlot.start(FoodPlot.Kind.COOP));
     }
 
+    public void removeCoop(Cell nest) {
+        foodPlots.remove(nest);
+    }
+
     /** Returns true only when felling removes the tree and changes navigation. */
     public boolean chop(Cell cell, long owner) {
         Tree tree = trees.get(cell);
@@ -160,6 +179,42 @@ public final class Economy {
         trees.remove(cell);
         addUnits(cell, Resource.WOOD, TREE_WOOD);
         return true;
+    }
+
+    public boolean quarry(Cell cell, long owner) {
+        Rock rock = rocks.get(cell);
+        if (rock.progress() + 1 < Rock.WORK) {
+            rocks.put(cell, new Rock(rock.marked(), rock.progress() + 1));
+            return false;
+        }
+        if (storageSpace(cell, Resource.STONE, owner) < Rock.YIELD) return false;
+        rocks.remove(cell);
+        addUnits(cell, Resource.STONE, Rock.YIELD);
+        return true;
+    }
+
+    public Job quarryJob(Colonist person, ToIntFunction<Cell> access, long site, Iterable<Cell> candidates) {
+        Job best = null;
+        int nearest = Integer.MAX_VALUE;
+        for (Cell cell : candidates) {
+            if (!canQuarry(person, cell, site)) continue;
+            for (Cell adjacent : cell.neighbors()) {
+                int distance = access.applyAsInt(adjacent);
+                if (distance >= 0 && distance < nearest && !reservedStand(person, adjacent)) {
+                    best = new Job(Action.QUARRY, site, cell, adjacent, 0);
+                    nearest = distance;
+                }
+            }
+        }
+        return best;
+    }
+
+    public boolean canQuarry(Colonist person, Cell cell, long site) {
+        Rock rock = rocks.get(cell);
+        return rock != null && (rock.marked() || site != 0)
+                && storageSpace(cell, Resource.STONE, person.id()) >= Rock.YIELD
+                && people.stream().noneMatch(other -> other.id() != person.id()
+                        && other.job().action() == Action.QUARRY && cell.equals(other.job().source()));
     }
 
     /** Returns the units gathered, or -1 if a full pile prevents work. */
@@ -272,7 +327,8 @@ public final class Economy {
         for (var entry : foodPlots.entrySet()) {
             Cell cell = entry.getKey();
             int units = entry.getValue().units();
-            if (units == 0 || !included.test(cell)) continue;
+            Building site = buildingAt.apply(cell);
+            if (units == 0 || !included.test(cell) || (site != null && dismantling.test(site))) continue;
             int distance = access.applyAsInt(cell);
             if (distance >= 0 && (distance < nearest || (distance == nearest && cell.compareTo(target) < 0))
                     && !reservedStand(person, cell) && storageSpace(cell, Resource.FOOD, person.id()) >= units) {
@@ -308,7 +364,7 @@ public final class Economy {
     private int storageRank(Cell cell, Resource resource) {
         Building site = buildingAt.apply(cell);
         if (site != null) {
-            return site.complete() && site.type() == BuildingType.DEPOT
+            return site.complete() && site.type() == BuildingType.DEPOT && !dismantling.test(site)
                     && interiorCells.apply(site).contains(cell) ? 2 : 0;
         }
         Stockpile filter = stockpiles.get(cell);
@@ -318,7 +374,7 @@ public final class Economy {
     public Job storageJob(Colonist person, ToIntFunction<Cell> access) {
         List<Cell> destinations = new ArrayList<>();
         for (Building site : buildings) {
-            if (site.complete() && site.type() == BuildingType.DEPOT)
+            if (site.complete() && site.type() == BuildingType.DEPOT && !dismantling.test(site))
                 destinations.addAll(interiorCells.apply(site));
         }
         destinations.addAll(stockpiles.keySet());
@@ -391,14 +447,15 @@ public final class Economy {
         return compatibleCell ? storageSpace(cell, resource, owner) : 0;
     }
 
-    public Job clearPile(Colonist person, ToIntFunction<Cell> access, Cell source, Cell stand, long site, int woodNeeded) {
+    public Job clearPile(Colonist person, ToIntFunction<Cell> access, Cell source, Cell stand,
+            long site, Resource material, int needed) {
         ItemStack pile = piles.get(source);
         if (pile == null || access.applyAsInt(source) < 0) return null;
         Resource resource = pile.resource();
         int units = Math.min(CARRY_LIMIT, availableUnits(source, resource, person.id()));
         if (units <= 0) return null;
-        if (resource == Resource.WOOD && stand != null && woodNeeded > 0) {
-            return new Job(Action.PICK_UP, site, source, stand, Math.min(units, woodNeeded), resource);
+        if (resource == material && stand != null && needed > 0) {
+            return new Job(Action.PICK_UP, site, source, stand, Math.min(units, needed), resource);
         }
 
         Cell destination = null;
@@ -432,7 +489,7 @@ public final class Economy {
             Cell cell = pile.getKey();
             int distance = access.applyAsInt(cell);
             if (pile.getValue().resource() != resource || distance < 0 || distance >= nearest
-                    || cell.equals(dest) || storageRank(cell, resource) >= rank) continue;
+                    || (site == 0 && cell.equals(dest)) || storageRank(cell, resource) >= rank) continue;
             int available = availableUnits(cell, resource, person.id());
             int units = Math.min(CARRY_LIMIT, Math.min(requested, available));
             if (units > 0) {
@@ -471,28 +528,40 @@ public final class Economy {
         else piles.put(cell, new ItemStack(pile.resource(), remaining));
     }
 
-    public boolean returnWood(Cell door, int units, Supplier<ToIntFunction<Cell>> routes) {
-        if (storageSpace(door, Resource.WOOD, 0) >= units) {
-            addUnits(door, Resource.WOOD, units);
-            return true;
-        }
-        ToIntFunction<Cell> access = routes.get();
-        Cell destination = null;
-        int nearest = Integer.MAX_VALUE;
-        for (int y = 0; y < height; y++) {
-            for (int x = 0; x < width; x++) {
-                Cell cell = new Cell(x, y);
-                int distance = access.applyAsInt(cell);
-                if (distance >= 0 && distance < nearest && buildingAt.apply(cell) == null
-                        && !bushes.containsKey(cell) && !stockpiles.containsKey(cell) && !foodPlots.containsKey(cell)
-                        && storageSpace(cell, Resource.WOOD, 0) >= units) {
-                    destination = cell;
-                    nearest = distance;
+    public boolean isReturnGround(Cell cell, Resource resource) {
+        Stockpile zone = stockpiles.get(cell);
+        return !bushes.containsKey(cell) && !foodPlots.containsKey(cell)
+                && (zone == null || zone.accepts(resource));
+    }
+
+    /** Plans all outputs before depositing any. Existing compatible piles take priority over empty cells. */
+    public Map<Cell, ItemStack> planReturns(List<Cell> destinations, Map<Resource, Integer> products) {
+        Map<Cell, ItemStack> drops = new TreeMap<>();
+        List<Cell> ordered = new ArrayList<>(destinations);
+        ordered.sort(Comparator.comparing(this::sharedReturnSpace));
+        for (Resource resource : Resource.values()) {
+            int remaining = products.getOrDefault(resource, 0);
+            for (Cell cell : ordered) {
+                if (remaining == 0) break;
+                if (drops.containsKey(cell) || !isReturnGround(cell, resource)) continue;
+                int units = Math.min(remaining, storageSpace(cell, resource, 0));
+                if (units > 0) {
+                    drops.put(cell, new ItemStack(resource, units));
+                    remaining -= units;
                 }
             }
+            if (remaining > 0) return null;
         }
-        if (destination == null) return false;
-        addUnits(destination, Resource.WOOD, units);
-        return true;
+        return drops;
+    }
+
+    private boolean sharedReturnSpace(Cell cell) {
+        Stockpile filter = stockpiles.get(cell);
+        return !piles.containsKey(cell) && (filter == null || filter == Stockpile.ANY)
+                && people.stream().noneMatch(person -> isStorageTransferTo(person.job(), cell));
+    }
+
+    public void depositReturns(Map<Cell, ItemStack> drops) {
+        drops.forEach((cell, pile) -> addUnits(cell, pile.resource(), pile.units()));
     }
 }

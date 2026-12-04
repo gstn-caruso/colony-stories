@@ -86,14 +86,22 @@ final class Theme implements Disposable {
     }
 
     TextButton button(String text, boolean accent, Runnable action) {
+        return button(text, accent, action, button, 12);
+    }
+
+    TextButton compactButton(String text, boolean accent, Runnable action) {
+        return button(text, accent, action, small, 6);
+    }
+
+    private TextButton button(String text, boolean accent, Runnable action, BitmapFont font, int padding) {
         var style = new TextButton.TextButtonStyle();
         style.up = frame(accent ? GOLD : ROW, accent ? "efcc94" : LINE);
         style.over = frame(accent ? "e8c995" : "414a3c", accent ? "f4d9aa" : "6d7461");
         style.down = frame(accent ? "c7a069" : "47503f", accent ? GOLD : "85886e");
-        style.font = button;
+        style.font = font;
         style.fontColor = Color.valueOf(accent ? INK : WHITE);
         TextButton result = new TextButton(text, style);
-        result.pad(5, 12, 5, 12);
+        result.pad(5, padding, 5, padding);
         onClick(result, action);
         return result;
     }
@@ -107,7 +115,7 @@ final class Theme implements Disposable {
         String color = active ? GOLD : WHITE;
         Image image = new Image(art.commands.get(icon));
         image.setColor(Color.valueOf(color));
-        result.pad(0, 8, 0, 8);
+        result.pad(0, 5, 0, 5);
         result.add(image).size(18).padRight(5);
         result.add(label(text, button, color)).left().expandX();
         if (key != null) {

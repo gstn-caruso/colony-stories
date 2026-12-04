@@ -53,4 +53,10 @@ public record WorldSnapshot(
         return new WorldSnapshot(name, tick, nextEntityId, generationSeed, randomState,
                 nextCommandSequence, map, pendingCommands, Clearing.supplyLegacyColony(map, colony));
     }
+
+    public WorldSnapshot withStartingRocks() {
+        if (colony == null) return this;
+        return new WorldSnapshot(name, tick, nextEntityId, generationSeed, randomState,
+                nextCommandSequence, map, pendingCommands, Clearing.addStartingRocks(map, colony));
+    }
 }
