@@ -182,18 +182,20 @@ pared o puerta actualiza el paso y los recintos.
 
 La transitabilidad depende del terreno, la estructura y las capacidades del agente.
 Se consulta de la misma forma al mostrar un destino, planificar y ejecutar un paso.
-Las rutas iniciales usan A* en cuatro direcciones, con costos de terreno y puertas.
-La búsqueda tiene presupuesto por actualización y resultados de pendiente,
-encontrada o inaccesible.
+Las rutas usan A* en cuatro direcciones. Entrar en tierra o pasto cuesta 1 tick.
+Entrar en arena o piedra cuesta 2 y abrir una puerta cerrada suma 1. El agua
+bloquea el paso. Cada colono explora hasta 256 casillas por tick hacia su destino
+y conserva el trabajo y sus reservas mientras la búsqueda está pendiente.
 
 Los ciudadanos y animales no se consideran obstáculos estáticos permanentes;
 el MVP permite compartir casillas de paso. Los puestos de trabajo, camas y
 destinos de descarga sí se reservan para evitar usos incompatibles. La separación
 física entre agentes y el tráfico detallado quedan para después.
 
-Construir, desmontar, abrir o cerrar una puerta actualiza la revisión de navegación.
-Antes de cada paso se revalida el siguiente destino. Una pared nueva provoca
-recálculo de la ruta o bloqueo explícito, sin atravesarla ni abandonar reservas.
+Los cambios en el terreno, la construcción, el desmontaje y el estado efectivo de
+las puertas actualizan la navegación. El colono revalida la casilla antes de cada
+paso y calcula otra ruta cuando el cambio afecta el trayecto. Si el destino
+resulta inaccesible, libera el trabajo o intenta reanudar la tarea pausada.
 Cerrar una puerta sobre un ocupante espera hasta que su casilla quede libre.
 
 Los puntos de aparición siempre son transitables y quedan dentro del mapa.
@@ -249,8 +251,9 @@ al terminar un tick. El escritor en segundo plano sigue pendiente para M4.
 
 Se guardan dimensiones, semilla, terreno, pisos, entidades, huellas, estados de
 puertas, pilas y ubicaciones, zonas, obras con materiales y progreso, intenciones,
-trabajos y reservas. La semilla sola no sustituye el estado modificado. Los índices
-espaciales, habitaciones y cachés de rutas se reconstruyen y validan al cargar.
+trabajos y reservas. Desde el esquema 12 se guardan también la búsqueda pendiente,
+la ruta restante y el progreso del paso. Los índices espaciales, las habitaciones
+y los resultados de búsqueda por origen se reconstruyen al cargar.
 
 Escenario de aceptación del mapa para el MVP:
 

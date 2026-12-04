@@ -116,7 +116,7 @@ final class Clearing {
             if (rocks.size() >= 2) break;
             List<Routes> settlers = colony.colonists().stream().map(person -> {
                 Cell start = person.position();
-                return new Routes(map.width(), map.height(), start,
+                return Routes.unweighted(map.width(), map.height(), start,
                         cell -> open.test(cell) || (cell.equals(start) && bedFeet.contains(start)));
             }).toList();
             Cell rock = candidates.stream().filter(open)
@@ -134,7 +134,7 @@ final class Clearing {
     private static boolean preservesAccess(MapSnapshot map, Cell rock, java.util.function.Predicate<Cell> open) {
         List<Cell> neighbors = rock.neighbors().stream().filter(open).toList();
         if (neighbors.isEmpty()) return false;
-        Routes after = new Routes(map.width(), map.height(), neighbors.getFirst(),
+        Routes after = Routes.unweighted(map.width(), map.height(), neighbors.getFirst(),
                 cell -> !cell.equals(rock) && open.test(cell));
         return neighbors.stream().allMatch(cell -> after.distance(cell) >= 0);
     }
@@ -153,7 +153,7 @@ final class Clearing {
             if (person.job().destination() != null) occupied.add(person.job().destination());
         }
         Cell camp = colony.colonists().getFirst().position();
-        Routes access = new Routes(map.width(), map.height(), camp, cell ->
+        Routes access = Routes.unweighted(map.width(), map.height(), camp, cell ->
                 map.contains(cell.x(), cell.y()) && map.terrainAt(cell.x(), cell.y()).walkable()
                         && !walls.contains(cell) && !colony.trees().containsKey(cell));
         List<Cell> clear = new ArrayList<>();

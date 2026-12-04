@@ -1,19 +1,23 @@
 package com.colonystories.simulation;
 
 public enum Terrain {
-    SOIL(true),
-    GRASS(true),
-    SAND(true),
-    STONE(true),
-    WATER(false);
+    SOIL(1),
+    GRASS(1),
+    SAND(2),
+    STONE(2),
+    WATER(-1);
 
-    private final boolean walkable;
+    private final int movementTicks;
 
-    Terrain(boolean walkable) {
-        this.walkable = walkable;
+    Terrain(int movementTicks) {
+        this.movementTicks = movementTicks;
     }
 
     public boolean walkable() {
-        return walkable;
+        return movementTicks > 0;
+    }
+
+    int movementTicks() {
+        return movementTicks;
     }
 }
