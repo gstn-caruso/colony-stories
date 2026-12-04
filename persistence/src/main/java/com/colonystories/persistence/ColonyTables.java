@@ -64,6 +64,7 @@ final class ColonyTables {
         sql.execute("ALTER TABLE colonists ADD COLUMN IF NOT EXISTS job_kind VARCHAR");
         sql.execute("ALTER TABLE colonists ADD COLUMN IF NOT EXISTS hunger INTEGER");
         sql.execute("ALTER TABLE colonists ADD COLUMN IF NOT EXISTS health INTEGER");
+        sql.execute("ALTER TABLE colonists ADD COLUMN IF NOT EXISTS fatigue INTEGER");
         sql.execute("ALTER TABLE colonists ADD COLUMN IF NOT EXISTS boldness_adjustment INTEGER");
         sql.execute("ALTER TABLE colonists ADD COLUMN IF NOT EXISTS choice_reason VARCHAR");
         sql.execute("""
@@ -149,8 +150,8 @@ final class ColonyTables {
                         """
                         INSERT INTO colonists(world_id,id,person_name,position,role_name,cargo,action_name,
                                               building_id,source_cell,destination_cell,units,job_kind,choice_reason,
-                                              cargo_kind,hunger,health,boldness_adjustment)
-                        VALUES (1,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                                              cargo_kind,hunger,health,boldness_adjustment,fatigue)
+                        VALUES (1,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                         """)) {
             for (Colonist person : colony.colonists()) {
                 row.setLong(1, person.id());
@@ -163,6 +164,7 @@ final class ColonyTables {
                 row.setInt(14, person.hunger());
                 row.setInt(15, person.health());
                 row.setInt(16, person.boldnessAdjustment());
+                row.setInt(17, person.fatigue());
                 row.addBatch();
             }
             row.executeBatch();
@@ -328,7 +330,8 @@ final class ColonyTables {
                                 legacy ? ColonySnapshot.MAX_HEALTH : requiredInt(rows, "health"),
                                 paused.getOrDefault(id, Job.IDLE),
                                 experience.getOrDefault(id, Map.of()),
-                                schema < 6 ? 0 : requiredInt(rows, "boldness_adjustment")));
+                                schema < 6 ? 0 : requiredInt(rows, "boldness_adjustment"),
+                                schema < 7 ? 0 : requiredInt(rows, "fatigue")));
             }
         }
         Map<Cell, FoodPlot> foodPlots = new TreeMap<>();

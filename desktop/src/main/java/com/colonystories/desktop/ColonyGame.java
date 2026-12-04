@@ -758,6 +758,7 @@ final class ColonyGame extends ApplicationAdapter {
                     + "\nOsadía: " + p.boldness(view.generationSeed()) + " / 4"
                     + "\nHambre: " + p.hunger() * 100 / MAX_HUNGER + " %"
                     + "   Salud: " + p.health() + " %"
+                    + "\nCansancio: " + p.fatigue() + " / " + MAX_FATIGUE
                     + (carried.units() == 0 ? "\nSin carga" : "\nCarga: " + carried.units() + " / "
                             + economy.carryLimit() + " de " + carried.resource().label);
         }

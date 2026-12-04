@@ -90,6 +90,13 @@ en una pila accesible, pausa su tarea, come y retoma el trabajo si sigue siendo
 posible. El inspector muestra su hambre, salud y si le falta comida accesible.
 El hambre al máximo reduce la salud hasta que el colono consigue comer.
 
+El cansancio sube 1 punto por tick despierto, hasta 120. A partir de 90, el
+colono pausa su tarea y reserva la plaza libre más cercana por ruta en una
+cabaña terminada. En cama recupera 6 puntos por tick hasta llegar a cero. Si
+no encuentra una plaza alcanzable, sigue con su actividad. El hambre crítica
+interrumpe el descanso cuando hay una ración alcanzable. El colono conserva
+la carga y puede retomar la tarea original después de comer o dormir.
+
 ## Calendario, producción y acopio
 
 La colonia empieza el 1 de septiembre del año 1 a las 08:00. Un día de juego
@@ -121,10 +128,12 @@ que ya están listas para retirar.
 `saves/` y confirma la escritura. Al salir con avances pendientes se puede
 guardar, descartar o volver al juego. **Recuperar partida** lista las colonias
 por nombre y fecha. **Continuar** abre la más reciente. Ambas opciones restauran
-el juego en pausa, incluso durante una entrega, una reparación o un viaje para
-comer. Se guardan los cupos, la experiencia y el ajuste de osadía de cada colono,
-los motivos de sus tareas activa y pausada, y la humedad, el crecimiento y la
-cosecha pendiente. La fecha y el clima se reconstruyen con el tick y la semilla.
+el juego en pausa, incluso durante una entrega, una reparación, un viaje para
+comer o el descanso. Se guardan los cupos, la experiencia, la osadía, el cansancio,
+las plazas reservadas, las tareas activas y pausadas con sus motivos, y la
+humedad, el crecimiento y la cosecha pendiente. La fecha y el clima se
+reconstruyen con el tick y la semilla.
+Las partidas anteriores al esquema 7 empiezan con cansancio cero.
 Las partidas anteriores al esquema 6 conservan los trabajos en curso y usan la
 osadía inicial de cada colono. Las colonias anteriores a la comida también
 reciben una provisión inicial y arbustos en casillas accesibles.

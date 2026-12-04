@@ -331,7 +331,8 @@ public final class Colony {
 
     void tick() {
         wearOccupiedBuildings();
-        people.replaceAll((id, person) -> stepAside(seekFood(person.updateNeeds())));
+        people.replaceAll((id, person) -> seekFood(person.updateNeeds()));
+        people.replaceAll((id, person) -> stepAside(seekRest(person)));
         for (Role role : Role.PROFESSIONS) claimWork(role);
         claimWork(Role.FREE);
         people.replaceAll((id, person) -> execute(person));
@@ -350,11 +351,32 @@ public final class Colony {
     private Colonist seekFood(Colonist person) {
         if (person.hunger() < HUNGER_CRITICAL || person.job().action() == Action.EAT) return person;
         Cell meal = economy.meal(person, routesFrom(person.position())::distance);
-        return meal == null ? person : person.seekMeal(meal);
+        return meal == null ? person : person.pauseFor(new Job(Action.EAT, 0, null, meal, 1, Resource.FOOD));
+    }
+
+    private Colonist seekRest(Colonist person) {
+        if (person.inBed() && walkable(person.position())) {
+            return person.withFatigue(Math.max(0, person.fatigue() - REST_RECOVERY));
+        }
+        person = person.withFatigue(Math.min(MAX_FATIGUE, person.fatigue() + 1));
+        if (person.fatigue() < FATIGUE_REST_THRESHOLD || person.job().action().interruptsWork()) return person;
+        Job rest = restJob(person);
+        return rest == null ? person : person.pauseFor(rest);
+    }
+
+    private Job restJob(Colonist person) {
+        Routes access = routesFrom(person.position());
+        Job best = null;
+        for (Building site : buildings.values()) {
+            if (!site.complete() || site.type() != BuildingType.CABIN) continue;
+            Cell bed = availableStand(person, access, site);
+            if (bed != null) best = closer(best, new Job(Action.REST, site.id(), null, bed, 0), access);
+        }
+        return best;
     }
 
     private Colonist stepAside(Colonist person) {
-        if (person.job().action() == Action.EAT || person.job().action() == Action.MOVE) return person;
+        if (person.job().action().interruptsWork() || person.job().action() == Action.MOVE) return person;
         Building site = buildingAt(person.position());
         if (site == null || site.complete() || site.progress() + 1 < site.workNeeded()
                 || siteNeedsClearing(site.id())) return person;
@@ -554,7 +576,7 @@ public final class Colony {
         if (job.action() == Action.IDLE) return person;
         Routes access = routesFrom(person.position());
         if (!reachable(job, access)) {
-            if (job.action() == Action.EAT) return resumeAfterMeal(person, false);
+            if (job.action().interruptsWork()) return resumePausedJob(person, access);
             return person.assign(Job.IDLE).learnFrom(job, seed, -1);
         }
         if (job.action() == Action.CHOP && job.buildingId() != 0
@@ -566,6 +588,7 @@ public final class Colony {
         }
         return switch (job.action()) {
             case SHELTER -> person;
+            case REST -> person.fatigue() == 0 ? resumePausedJob(person, access) : person;
             case CHOP -> {
                 if (!economy.chop(job.source(), person.id())) yield person;
                 navigationChanged();
@@ -601,7 +624,7 @@ public final class Colony {
             }
             case EAT -> {
                 economy.removeUnits(job.destination(), job.units());
-                yield resumeAfterMeal(person, true);
+                yield resumePausedJob(person.finishMeal(), access);
             }
             case WORK -> work(person);
             case MOVE, IDLE -> person.assign(Job.IDLE);
@@ -613,10 +636,9 @@ public final class Colony {
                 && (job.action() != Action.PICK_UP || access.distance(job.source()) >= 0);
     }
 
-    private Colonist resumeAfterMeal(Colonist person, boolean ate) {
+    private Colonist resumePausedJob(Colonist person, Routes access) {
         Job paused = person.pausedJob();
         Job next = Job.IDLE;
-        Routes access = routesFrom(person.position());
         if (canReserveAgain(person, paused)) {
             if (!reachable(paused, access)) {
                 person = person.learnFrom(paused, seed, -1);
@@ -625,7 +647,7 @@ public final class Colony {
                 next = paused;
             }
         }
-        return ate ? person.finishMeal(next) : person.assign(next);
+        return person.assign(next);
     }
 
     private boolean canReserveAgain(Colonist person, Job job) {
@@ -644,13 +666,14 @@ public final class Colony {
                     && !economy.reservedStand(person, job.destination());
             case SHELTER -> site != null && site.complete() && !economy.reservedStand(person, job.destination());
             case MOVE -> true;
-            case IDLE, EAT -> false;
+            case IDLE, EAT, REST -> false;
         };
     }
 
     private boolean hasDeliverySpace(Colonist person, Job job, Building site) {
         if (site == null) return economy.storageSpace(job.destination(), job.resource(), person.id()) >= job.units();
-        return unreservedWoodNeeded(person, site) >= job.units()
+        return (!site.complete() || site.needsRepair())
+                && unreservedWoodNeeded(person, site) >= job.units()
                 && !economy.reservedStand(person, job.destination());
     }
 
@@ -705,6 +728,7 @@ public final class Colony {
             case PICK_UP -> "Buscando " + job.units() + " de " + job.resource().label;
             case DELIVER -> "Llevando " + job.units() + " de " + job.resource().label + " · " + target;
             case EAT -> "Yendo a comer";
+            case REST -> person.inBed() ? "Durmiendo" : "Yendo a dormir";
             case WORK -> (site.complete() ? "Reparando " : "Construyendo ") + target;
             case MOVE -> "Despejando la obra";
             case SHELTER ->
@@ -715,8 +739,13 @@ public final class Colony {
         };
         String reason = choiceReason(job);
         if (!reason.isEmpty()) activity += "\n" + reason;
-        return person.hunger() >= HUNGER_CRITICAL && job.action() != Action.EAT
-                ? activity + "\nSin comida accesible" : activity;
+        if (person.hunger() >= HUNGER_CRITICAL && job.action() != Action.EAT) {
+            activity += "\nSin comida accesible";
+        }
+        if (person.fatigue() >= FATIGUE_REST_THRESHOLD && !job.action().interruptsWork() && restJob(person) == null) {
+            activity += "\nSin cama accesible";
+        }
+        return activity;
     }
 
     private String choiceReason(Job job) {
@@ -728,7 +757,7 @@ public final class Colony {
             default -> "";
         };
         return switch (job.reason()) {
-            case NONE -> "";
+            case NONE, FATIGUE -> "";
             case ONGOING_WORK -> "Continúa el trabajo en curso";
             case OWN_PROFESSION -> "Eligió " + verb + " porque es su oficio";
             case PREFERRED_WORK -> "Prefirió " + verb + " porque le atraía más";
