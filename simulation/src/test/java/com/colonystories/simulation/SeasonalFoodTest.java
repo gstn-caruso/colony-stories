@@ -1,5 +1,6 @@
 package com.colonystories.simulation;
 
+import com.colonystories.economy.internal.Bush;
 import com.colonystories.economy.internal.FoodPlot;
 import com.colonystories.economy.internal.ItemStack;
 import com.colonystories.economy.internal.Resource;
@@ -75,6 +76,34 @@ class SeasonalFoodTest {
         assertEquals(0, hens.nextDay(summer, false).units());
         assertEquals(0, hens.nextDay(winter, true).units());
         assertEquals(2, hens.nextDay(summer, true).units());
+    }
+
+    @Test
+    void farmAndGatheringPostsClaimTheirOwnHarvestAndGainExperienceSeparately() {
+        Cell lettuce = new Cell(4, 3);
+        Cell berries = new Cell(4, 5);
+        var map = new MapSnapshot(10, 10, Collections.nCopies(100, Terrain.GRASS));
+        var people = List.of(
+                new Colonist(1, "Alba", new Cell(1, 2), Role.FREE, 0, Job.IDLE),
+                new Colonist(2, "Bruno", new Cell(2, 2), Role.FREE, 0, Job.IDLE));
+        var state = new ColonySnapshot(Map.of(), Map.of(berries, new Bush(true, 4)),
+                Map.of(), Map.of(), List.of(), people,
+                Map.of(lettuce, new FoodPlot(Kind.VEGETABLE, 18, 32, 6)));
+        WorldState world = WorldState.restore(new WorldSnapshot("Cosechas", 0, 3, 42, 42, 1, map, List.of(), state));
+        Colony colony = world.colony();
+        assertTrue(colony.setProfessionSlots(Role.FARM, 1));
+        assertTrue(colony.setProfessionSlots(Role.GATHER, 1));
+        world.advanceTicks(1);
+        for (Colonist person : colony.snapshot().colonists()) {
+            assertEquals(Action.HARVEST, person.job().action());
+            assertEquals(person.role() == Role.FARM ? lettuce : berries, person.job().destination());
+        }
+
+        world.advanceTicks(20);
+        for (Colonist person : colony.snapshot().colonists()) {
+            assertEquals(person.role() == Role.FARM ? 6 : 4, person.experienceIn(person.role()));
+            assertEquals(1, person.experience().size());
+        }
     }
 
     @Test

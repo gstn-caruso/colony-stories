@@ -38,7 +38,10 @@ import org.lwjgl.glfw.GLFW;
 import java.nio.file.Path;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
 
 final class ColonyGame extends ApplicationAdapter {
@@ -86,6 +89,7 @@ final class ColonyGame extends ApplicationAdapter {
     private final Controls controls = new Controls();
     private final ScreenViewport viewport = new ScreenViewport();
     private final GlyphLayout statusMeasure = new GlyphLayout();
+    private final Map<Role, Label> professionDetails = new EnumMap<>(Role.class);
     private final DateTimeFormatter date =
             DateTimeFormatter.ofPattern("dd/MM/yyyy  HH:mm").withZone(ZoneId.systemDefault());
     private final DateTimeFormatter colonyDate = DateTimeFormatter.ofPattern("dd/MM/uuuu");
@@ -433,6 +437,7 @@ final class ColonyGame extends ApplicationAdapter {
 
         side = null;
         details = null;
+        professionDetails.clear();
         if (tool != Tool.INSPECT || selected != null || personId != 0) {
             side = ui.hudPanel(PANEL);
             side.pad(PANEL_PADDING);
@@ -488,16 +493,43 @@ final class ColonyGame extends ApplicationAdapter {
     private Table residentList() {
         Table list = ui.hudPanel(PANEL);
         list.pad(8);
+        list.defaults().width(246).growX();
         for (int i = 0; i < view.colony().colonists().size(); i++) {
             Colonist person = view.colony().colonists().get(i);
-            list.add(new Image(art.settlers[i])).size(21, 27).pad(3, 2, 3, 7);
+            Table row = new Table();
+            row.add(new Image(art.settlers[i])).size(21, 27).pad(3, 2, 3, 7);
             TextButton pick = ui.button(person.name() + "  ·  " + person.role().label,
                     person.id() == personId, () -> inspectPerson(person.id()));
             pick.getLabel().setAlignment(Align.left);
-            list.add(pick).growX().height(32).pad(2).row();
+            row.add(pick).growX().height(32).pad(2);
+            list.add(row).row();
+        }
+        list.add(ui.label("Puestos por oficio", ui.button, WHITE)).left().pad(11, 3, 5, 0).row();
+        ColonySnapshot colony = view.colony();
+        for (Role role : Role.PROFESSIONS) {
+            int slots = colony.slots(role);
+            int occupied = colony.occupiedSlots(role);
+            Table row = new Table();
+            row.add(ui.label(role.label, ui.button, WHITE)).left().expandX().padLeft(3);
+            row.add(ui.label(occupied + "/" + slots, ui.small, occupied < slots ? GOLD : SOFT)).padRight(8);
+            TextButton fewer = ui.button("-", false, () -> setProfessionSlots(role, slots - 1));
+            TextButton more = ui.button("+", false, () -> setProfessionSlots(role, slots + 1));
+            fewer.setDisabled(slots == 0);
+            fewer.getLabel().setColor(Color.valueOf(slots == 0 ? SOFT : WHITE));
+            more.setDisabled(slots == Integer.MAX_VALUE);
+            row.add(fewer).size(29, 28).padRight(4);
+            row.add(more).size(29, 28);
+            list.add(row).padBottom(3).row();
         }
         list.pack();
         return list;
+    }
+
+    private void setProfessionSlots(Role role, int slots) {
+        if (useCases.execute(Colonists.SET_PROFESSION_SLOTS, new Colonists.ProfessionSlots(world, role, slots))) {
+            changed();
+            hud();
+        }
     }
 
     private void buildToolbar() {
@@ -555,13 +587,7 @@ final class ColonyGame extends ApplicationAdapter {
         side.add(heading).padBottom(8).row();
         details = paragraph("");
         details.setWidth(INSPECTOR_WIDTH - PANEL_PADDING * 2);
-        if (personId != 0) {
-            // Keep role controls stationary when the colonist starts a different activity.
-            details.setAlignment(Align.topLeft);
-            side.add(details).height(126).row();
-        } else {
-            side.add(details).row();
-        }
+        side.add(details).row();
         if (tool == Tool.BUILD) {
             for (BuildingType type : BuildingType.values()) {
                 side.add(
@@ -602,20 +628,7 @@ final class ColonyGame extends ApplicationAdapter {
                 setTool(Tool.BUILD);
             })).height(36).padTop(7).row();
         } else if (personId != 0) {
-            side.add(ui.label("Oficio asignado", ui.small, SOFT)).padTop(13).padBottom(3).row();
-            for (Role role : Role.values()) {
-                side.add(
-                                ui.button(
-                                        role.label,
-                                        role == currentPerson().role(),
-                                        () -> {
-                                            if (useCases.execute(Colonists.ASSIGN_ROLE, new Colonists.RoleRequest(world, personId, role))) changed();
-                                            hud();
-                                        }))
-                        .height(34)
-                        .padTop(5)
-                        .row();
-            }
+            showProfessionDetails(side);
         } else if (buildingId != 0 && !currentBuilding().complete()) {
             side.add(
                             ui.button(
@@ -652,6 +665,26 @@ final class ColonyGame extends ApplicationAdapter {
         }
     }
 
+    private void showProfessionDetails(Table side) {
+        side.add(ui.label("Preferencias y experiencia", ui.button, WHITE)).padTop(12).padBottom(6).row();
+        Map<Role, ProfessionInterest> interests = currentPerson().professionInterests(view.generationSeed());
+        List<Role> professions = Role.PROFESSIONS.stream()
+                .sorted(Comparator.comparingInt((Role role) -> interests.get(role).ordinal()).reversed())
+                .toList();
+        Table profile = new Table();
+        profile.defaults().padBottom(4);
+        for (Role role : professions) {
+            ProfessionInterest interest = interests.get(role);
+            String interestColor = interest == ProfessionInterest.PASSIONATE ? GOLD : SOFT;
+            profile.add(ui.label(role.label, ui.small, WHITE)).left().expandX().padRight(8);
+            profile.add(ui.label(interest.label, ui.small, interestColor)).left().padRight(8);
+            Label experience = ui.label("", ui.small, SOFT);
+            professionDetails.put(role, experience);
+            profile.add(experience).right().row();
+        }
+        side.add(profile).row();
+    }
+
     private void updateHud() {
         WorldCalendar.Day day = calendar.day();
         String weather = day.rainMm() > 0 ? "Lluvia " + day.rainMm() + " mm"
@@ -665,6 +698,11 @@ final class ColonyGame extends ApplicationAdapter {
         cargo.setText(economy.carried());
         if (details != null) {
             details.setText(inspectorText());
+            if (personId != 0) {
+                Colonist person = currentPerson();
+                professionDetails.forEach((role, label) ->
+                        label.setText("Nv. " + person.levelIn(role) + " · " + person.experienceIn(role) + " XP"));
+            }
             layoutInspector();
         }
         String status = tool == Tool.BUILD && placement != null && !placement.valid()
@@ -712,7 +750,7 @@ final class ColonyGame extends ApplicationAdapter {
         if (personId != 0) {
             Colonist p = currentPerson();
             ReadEconomy.Cargo carried = economy.cargo(p.id());
-            return useCases.execute(Inspection.ACTIVITY, new Inspection.ActivityRequest(world, p))
+            return p.role().label + "\n" + useCases.execute(Inspection.ACTIVITY, new Inspection.ActivityRequest(world, p))
                     + "\nHambre: " + p.hunger() * 100 / MAX_HUNGER + " %"
                     + "   Salud: " + p.health() + " %"
                     + (carried.units() == 0 ? "\nSin carga" : "\nCarga: " + carried.units() + " / "

@@ -14,6 +14,7 @@ import com.colonystories.economy.internal.FoodPlot;
 
 import java.sql.*;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -74,6 +75,18 @@ final class ColonyTables {
                   world_id INTEGER NOT NULL REFERENCES colony(world_id) ON DELETE CASCADE,
                   cell INTEGER PRIMARY KEY, kind VARCHAR NOT NULL,
                   growth INTEGER NOT NULL, moisture INTEGER NOT NULL, harvest_units INTEGER NOT NULL)
+                """);
+        sql.execute("""
+                CREATE TABLE IF NOT EXISTS profession_slots (
+                  world_id INTEGER NOT NULL REFERENCES colony(world_id) ON DELETE CASCADE,
+                  role_name VARCHAR NOT NULL, slots INTEGER NOT NULL CHECK (slots > 0),
+                  PRIMARY KEY (world_id, role_name))
+                """);
+        sql.execute("""
+                CREATE TABLE IF NOT EXISTS profession_experience (
+                  colonist_id BIGINT NOT NULL REFERENCES colonists(id) ON DELETE CASCADE,
+                  role_name VARCHAR NOT NULL, points INTEGER NOT NULL CHECK (points > 0),
+                  PRIMARY KEY (colonist_id, role_name))
                 """);
     }
 
@@ -177,6 +190,29 @@ final class ColonyTables {
             }
             row.executeBatch();
         }
+        try (PreparedStatement row = db.prepareStatement("""
+                INSERT INTO profession_slots(world_id, role_name, slots) VALUES (1,?,?)
+                """)) {
+            for (var entry : colony.professionSlots().entrySet()) {
+                row.setString(1, entry.getKey().name());
+                row.setInt(2, entry.getValue());
+                row.addBatch();
+            }
+            row.executeBatch();
+        }
+        try (PreparedStatement row = db.prepareStatement("""
+                INSERT INTO profession_experience(colonist_id, role_name, points) VALUES (?,?,?)
+                """)) {
+            for (Colonist person : colony.colonists()) {
+                for (var entry : person.experience().entrySet()) {
+                    row.setLong(1, person.id());
+                    row.setString(2, entry.getKey().name());
+                    row.setInt(3, entry.getValue());
+                    row.addBatch();
+                }
+            }
+            row.executeBatch();
+        }
     }
 
     private static void writeJob(PreparedStatement row, int start, Job job, int width) throws SQLException {
@@ -250,6 +286,21 @@ final class ColonyTables {
                 }
             }
         }
+        Map<Role, Integer> slots = new EnumMap<>(Role.class);
+        Map<Long, Map<Role, Integer>> experience = new TreeMap<>();
+        if (schema >= 5) {
+            try (Statement sql = db.createStatement();
+                    ResultSet rows = sql.executeQuery("SELECT role_name, slots FROM profession_slots")) {
+                while (rows.next()) slots.put(Role.valueOf(rows.getString("role_name")), rows.getInt("slots"));
+            }
+            try (Statement sql = db.createStatement();
+                    ResultSet rows = sql.executeQuery("SELECT * FROM profession_experience")) {
+                while (rows.next()) {
+                    experience.computeIfAbsent(rows.getLong("colonist_id"), id -> new EnumMap<>(Role.class))
+                            .put(Role.valueOf(rows.getString("role_name")), rows.getInt("points"));
+                }
+            }
+        }
         List<Colonist> people = new ArrayList<>();
         try (Statement sql = db.createStatement();
                 ResultSet rows = sql.executeQuery("SELECT * FROM colonists ORDER BY id")) {
@@ -270,7 +321,8 @@ final class ColonyTables {
                                 job,
                                 legacy ? 0 : requiredInt(rows, "hunger"),
                                 legacy ? ColonySnapshot.MAX_HEALTH : requiredInt(rows, "health"),
-                                paused.getOrDefault(id, Job.IDLE)));
+                                paused.getOrDefault(id, Job.IDLE),
+                                experience.getOrDefault(id, Map.of())));
             }
         }
         Map<Cell, FoodPlot> foodPlots = new TreeMap<>();
@@ -284,7 +336,7 @@ final class ColonyTables {
                 }
             }
         }
-        return new ColonySnapshot(trees, bushes, piles, zones, buildings, people, foodPlots);
+        return new ColonySnapshot(trees, bushes, piles, zones, buildings, people, foodPlots, slots);
     }
 
     private static Job readJob(ResultSet row, int width, int height, Resource resource) throws SQLException {

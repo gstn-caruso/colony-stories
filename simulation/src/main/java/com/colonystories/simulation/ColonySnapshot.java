@@ -9,6 +9,7 @@ import com.colonystories.economy.internal.Tree;
 import static com.colonystories.economy.internal.Economy.*;
 
 import java.util.Collections;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -25,13 +26,20 @@ public record ColonySnapshot(
         Map<Cell, Stockpile> stockpiles,
         List<Building> buildings,
         List<Colonist> colonists,
-        Map<Cell, FoodPlot> foodPlots) {
+        Map<Cell, FoodPlot> foodPlots,
+        Map<Role, Integer> professionSlots) {
     public static final int FULL_CONDITION = 10_000, REPAIR_WOOD = 2, REPAIR_WORK = 16;
     public static final int HUNGER_CRITICAL = 360, MAX_HUNGER = 600, MAX_HEALTH = 100;
 
     public ColonySnapshot(Map<Cell, Tree> trees, Map<Cell, Bush> bushes, Map<Cell, ItemStack> piles,
             Map<Cell, Stockpile> stockpiles, List<Building> buildings, List<Colonist> colonists) {
         this(trees, bushes, piles, stockpiles, buildings, colonists, Map.of());
+    }
+
+    public ColonySnapshot(Map<Cell, Tree> trees, Map<Cell, Bush> bushes, Map<Cell, ItemStack> piles,
+            Map<Cell, Stockpile> stockpiles, List<Building> buildings, List<Colonist> colonists,
+            Map<Cell, FoodPlot> foodPlots) {
+        this(trees, bushes, piles, stockpiles, buildings, colonists, foodPlots, Map.of());
     }
 
     public ColonySnapshot {
@@ -42,6 +50,36 @@ public record ColonySnapshot(
         buildings = List.copyOf(buildings);
         colonists = List.copyOf(colonists);
         foodPlots = Collections.unmodifiableMap(new TreeMap<>(foodPlots));
+        professionSlots = Map.copyOf(professionSlots);
+        validateProfessionCounts(professionSlots);
+        if (!professionSlots.isEmpty()) {
+            for (Role role : Role.PROFESSIONS) {
+                int occupied = occupiedSlots(colonists, role);
+                if (occupied > professionSlots.getOrDefault(role, 0)) {
+                    throw new IllegalArgumentException("Hay más colonos que puestos de " + role.label);
+                }
+            }
+        }
+    }
+
+    public int occupiedSlots(Role role) {
+        return occupiedSlots(colonists, role);
+    }
+
+    public int slots(Role role) {
+        return professionSlots.isEmpty() ? occupiedSlots(role) : professionSlots.getOrDefault(role, 0);
+    }
+
+    private static int occupiedSlots(List<Colonist> colonists, Role role) {
+        return (int) colonists.stream().filter(person -> person.role() == role).count();
+    }
+
+    private static void validateProfessionCounts(Map<Role, Integer> counts) {
+        for (var entry : counts.entrySet()) {
+            if (entry.getKey() == Role.FREE || entry.getValue() <= 0) {
+                throw new IllegalArgumentException("Cantidad inválida para el oficio " + entry.getKey().label);
+            }
+        }
     }
 
     public int unitsAt(Cell cell, Resource resource) {
@@ -167,11 +205,36 @@ public record ColonySnapshot(
     public enum Role {
         FREE("Sin oficio fijo"),
         GATHER("Recolección"),
-        HAUL("Transporte");
+        HAUL("Transporte"),
+        LUMBER("Tala"),
+        FARM("Agricultura"),
+        BUILD("Construcción");
+
+        public static final List<Role> PROFESSIONS = List.of(GATHER, LUMBER, FARM, HAUL, BUILD);
         public final String label;
 
         Role(String label) {
             this.label = label;
+        }
+    }
+
+    public enum ProfessionInterest {
+        DISLIKES("No le gusta"),
+        INDIFFERENT("Le da igual"),
+        LIKES("Le gusta"),
+        PASSIONATE("Le apasiona");
+
+        public final String label;
+
+        ProfessionInterest(String label) {
+            this.label = label;
+        }
+
+        private static ProfessionInterest fromRoll(int roll) {
+            if (roll < 18) return DISLIKES;
+            if (roll < 50) return INDIFFERENT;
+            if (roll < 90) return LIKES;
+            return PASSIONATE;
         }
     }
 
@@ -227,10 +290,17 @@ public record ColonySnapshot(
     }
 
     public record Colonist(long id, String name, Cell position, Role role, Resource cargoType,
-            int cargo, Job job, int hunger, int health, Job pausedJob) {
+            int cargo, Job job, int hunger, int health, Job pausedJob, Map<Role, Integer> experience) {
+        private static final int EXPERIENCE_PER_LEVEL = 20;
+
         public Colonist(long id, String name, Cell position, Role role, int cargo, Job job) {
             this(id, name, position, role, cargo == 0 ? null : Resource.WOOD, cargo, job, 0,
                     MAX_HEALTH, Job.IDLE);
+        }
+
+        public Colonist(long id, String name, Cell position, Role role, Resource cargoType, int cargo,
+                Job job, int hunger, int health, Job pausedJob) {
+            this(id, name, position, role, cargoType, cargo, job, hunger, health, pausedJob, Map.of());
         }
 
         public Colonist {
@@ -239,6 +309,8 @@ public record ColonySnapshot(
             Objects.requireNonNull(role);
             Objects.requireNonNull(job);
             Objects.requireNonNull(pausedJob);
+            experience = Map.copyOf(experience);
+            validateProfessionCounts(experience);
             if (id < 1 || cargo < 0 || cargo > CARRY_LIMIT || (cargo == 0) != (cargoType == null)
                     || hunger < 0 || hunger > MAX_HUNGER || health < 0 || health > MAX_HEALTH
                     || pausedJob.action() == Action.EAT
@@ -247,22 +319,51 @@ public record ColonySnapshot(
             }
         }
 
+        public Map<Role, ProfessionInterest> professionInterests(long seed) {
+            Map<Role, ProfessionInterest> interests = new EnumMap<>(Role.class);
+            StatefulRandom random = new StatefulRandom(seed ^ id);
+            for (Role profession : Role.PROFESSIONS) {
+                interests.put(profession, ProfessionInterest.fromRoll(random.nextInt(100)));
+            }
+            return Map.copyOf(interests);
+        }
+
+        public int experienceIn(Role profession) {
+            return experience.getOrDefault(profession, 0);
+        }
+
+        public int levelIn(Role profession) {
+            return 1 + experienceIn(profession) / EXPERIENCE_PER_LEVEL;
+        }
+
+        Colonist gainExperience(Role profession, int points) {
+            if (points == 0) return this;
+            Map<Role, Integer> next = new EnumMap<>(Role.class);
+            next.putAll(experience);
+            next.put(profession, (int) Math.min(Integer.MAX_VALUE, (long) experienceIn(profession) + points));
+            return new Colonist(id, name, position, role, cargoType, cargo, job, hunger, health, pausedJob, next);
+        }
+
         Colonist assign(Job next) {
-            return new Colonist(id, name, position, role, cargoType, cargo, next, hunger, health, Job.IDLE);
+            return new Colonist(id, name, position, role, cargoType, cargo, next, hunger, health, Job.IDLE, experience);
         }
 
         Colonist move(Cell cell) {
-            return new Colonist(id, name, cell, role, cargoType, cargo, job, hunger, health, pausedJob);
+            return new Colonist(id, name, cell, role, cargoType, cargo, job, hunger, health, pausedJob, experience);
         }
 
         Colonist carry(Resource resource, int units, Job next) {
             return new Colonist(id, name, position, role, units == 0 ? null : resource, units,
-                    next, hunger, health, Job.IDLE);
+                    next, hunger, health, Job.IDLE, experience);
         }
 
         Colonist changeRole(Role next) {
             Job active = job.action() == Action.EAT ? job : Job.IDLE;
-            return new Colonist(id, name, position, next, cargoType, cargo, active, hunger, health, Job.IDLE);
+            return new Colonist(id, name, position, next, cargoType, cargo, active, hunger, health, Job.IDLE, experience);
+        }
+
+        Colonist takeProfession(Role next) {
+            return new Colonist(id, name, position, next, cargoType, cargo, job, hunger, health, pausedJob, experience);
         }
 
         Colonist updateNeeds() {
@@ -272,16 +373,16 @@ public record ColonySnapshot(
             else if (nextHunger < HUNGER_CRITICAL) nextHealth = Math.min(MAX_HEALTH, health + 1);
             if (nextHunger == hunger && nextHealth == health) return this;
             return new Colonist(id, name, position, role, cargoType, cargo, job, nextHunger,
-                    nextHealth, pausedJob);
+                    nextHealth, pausedJob, experience);
         }
 
         Colonist seekMeal(Cell meal) {
             return new Colonist(id, name, position, role, cargoType, cargo,
-                    new Job(Action.EAT, 0, null, meal, 1, Resource.FOOD), hunger, health, job);
+                    new Job(Action.EAT, 0, null, meal, 1, Resource.FOOD), hunger, health, job, experience);
         }
 
         Colonist finishMeal(Job next) {
-            return new Colonist(id, name, position, role, cargoType, cargo, next, 0, health, Job.IDLE);
+            return new Colonist(id, name, position, role, cargoType, cargo, next, 0, health, Job.IDLE, experience);
         }
 
         Colonist clearPausedJob() {

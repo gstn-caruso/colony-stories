@@ -27,7 +27,7 @@ public final class WorldState {
         nextEntityId = snapshot.nextEntityId();
         nextCommandSequence = snapshot.nextCommandSequence();
         colony = snapshot.colony() == null ? null : new Colony(map, snapshot.map().width(), snapshot.map().height(),
-                snapshot.colony(), this::allocateEntityId);
+                generationSeed, snapshot.colony(), this::allocateEntityId);
     }
 
     public static WorldState create(String name, int width, int height, long seed) {
