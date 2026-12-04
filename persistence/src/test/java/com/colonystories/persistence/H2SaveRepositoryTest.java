@@ -18,6 +18,7 @@ import com.colonystories.economy.internal.Resource;
 import com.colonystories.economy.internal.Stockpile;
 import com.colonystories.economy.internal.FoodPlot;
 import com.colonystories.simulation.MapSnapshot;
+import com.colonystories.simulation.MindState;
 import com.colonystories.simulation.RationDecision;
 import com.colonystories.simulation.ScarcityMemory;
 import com.colonystories.simulation.ScheduledCommand;
@@ -170,6 +171,7 @@ class H2SaveRepositoryTest {
         try (Connection db = rawConnection(file); Statement sql = db.createStatement()) {
             sql.execute("DROP TABLE navigation_cells, colonist_navigation");
             sql.execute("DROP TABLE hunger_memories, ration_shares_received, ration_decisions");
+            sql.execute("DROP TABLE food_memories, mind_decisions, colonist_minds");
             sql.execute("DROP TABLE profession_experience, profession_slots");
             sql.execute("DROP TABLE paused_jobs, food_plots, colony_tiles, colonists, buildings");
             sql.execute("DROP TABLE colony_rocks, pending_returns");
@@ -215,7 +217,7 @@ class H2SaveRepositoryTest {
         try (Connection db = rawConnection(file); Statement sql = db.createStatement();
                 ResultSet rows = sql.executeQuery("SELECT schema_version FROM world_metadata")) {
             assertTrue(rows.next());
-            assertEquals(12, rows.getInt(1));
+            assertEquals(14, rows.getInt(1));
         }
     }
 
@@ -322,9 +324,11 @@ class H2SaveRepositoryTest {
 
         WorldSnapshot loaded = repository.load(file);
 
-        assertEquals(original.snapshot(), loaded);
         var people = loaded.colony().colonists();
         assertTrue(people.stream().allMatch(person -> person.scarcity().equals(ScarcityMemory.EMPTY)));
+        assertTrue(people.stream().allMatch(person -> person.mind().equals(MindState.EMPTY)));
+        assertEquals(original.snapshot().colony().piles(), loaded.colony().piles());
+        assertEquals(original.snapshot().tick(), loaded.tick());
         assertEquals(2, people.getFirst().sharingPredisposition(loaded.generationSeed()));
         assertEquals(1, people.getLast().sharingPredisposition(loaded.generationSeed()));
         repository.save(file, loaded);

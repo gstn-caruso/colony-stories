@@ -43,7 +43,7 @@ final class Theme implements Disposable {
         var generator = new FreeTypeFontGenerator(Gdx.files.classpath("fonts/" + file + ".ttf"));
         var p = new FreeTypeFontGenerator.FreeTypeFontParameter();
         p.size = size * FONT_RASTER_SCALE;
-        p.characters = FreeTypeFontGenerator.DEFAULT_CHARS + "áéíóúüñÁÉÍÓÚÜÑ¿¡·×–";
+        p.characters = FreeTypeFontGenerator.DEFAULT_CHARS + "áéíóúüñÁÉÍÓÚÜÑ¿¡·×–−";
         p.minFilter = com.badlogic.gdx.graphics.Texture.TextureFilter.Linear;
         p.magFilter = p.minFilter;
         BitmapFont result = generator.generateFont(p);
@@ -139,7 +139,14 @@ final class Theme implements Disposable {
     }
 
     TextButton displayOption(String text, Runnable action) {
-        TextButton result = button(text, false, action);
+        return checkable(button(text, false, action));
+    }
+
+    TextButton compactOption(String text, Runnable action) {
+        return checkable(compactButton(text, false, action));
+    }
+
+    private TextButton checkable(TextButton result) {
         var style = result.getStyle();
         style.checked = fill(GOLD);
         style.checkedOver = fill("f3d597");

@@ -7,8 +7,10 @@ comandos de ejecución, ver el [README](../README.md).
 
 En el MVP, cada colono forma sus propias intenciones a partir de sus deseos,
 necesidades y oportunidades. El jugador influye con cupos, zonas y designaciones.
-Los animales actúan por instinto. Personalidad, memoria social, relaciones,
-director narrativo, crónicas y LLM pertenecen a la segunda iteración post-MVP.
+Los animales actúan por instinto. Los colonos ya aplican las dos tópicas
+freudianas a la comida, el trabajo y el descanso. La memoria social general,
+las relaciones, el director narrativo, las crónicas y el LLM pertenecen a
+la segunda iteración post-MVP.
 El registro operativo permite inspeccionar decisiones, acciones y errores.
 
 ## Límites y dependencias
@@ -143,12 +145,39 @@ La elección de un objetivo sigue reglas reproducibles.
    buscar comida o descanso. Después revalida la intención anterior.
 2. Si tiene una intención viable, la conserva hasta completarla.
 3. Cuando necesita otra, considera los trabajos alcanzables según sus deseos,
-   oficio, experiencia y oportunidades en la colonia.
+   oficio, experiencia y oportunidades en la colonia. El ideal del oficio
+   y la presión por conseguir comida ajustan el puntaje de interés.
 4. Si carece de un objetivo viable, espera y expone el motivo en el inspector.
 
 Un cambio de oficio hace que el colono revalide su trabajo. Al abandonar un
 objetivo, libera las reservas que ya no necesita. El inspector muestra qué desea,
 qué objetivo eligió y por qué.
+
+La disputa por la última ración, la elección de trabajo y el inicio del descanso
+usan ambas tópicas de Freud como reglas de simulación. La primera distingue
+la percepción consciente, las representaciones preconscientes que pueden evocarse
+y los factores que actúan de forma inconsciente. La segunda describe el conflicto
+entre la exigencia de satisfacción del ello y la exigencia del ideal del yo,
+y cómo el yo evalúa las posibilidades del mundo bajo el principio de realidad.
+[Freud, *El yo y el ello*](https://www.loc.gov/exhibits/freud/ex/73a.html) ·
+[Freud, *Formulations on the Two Principles of Mental Functioning*](https://web.english.upenn.edu/~cavitch/pdf-library/Freud_Two_Principles.pdf#page=4)
+
+`MindState` conserva hasta cuatro fuentes de comida observadas, el ideal
+del oficio, los compromisos de trabajo y la última evaluación por tipo. El
+ideal de compartir reutiliza el historial de escasez. Recibir y consumir
+dos cesiones de una misma figura puede producir una identificación con su
+rasgo de compartir. El juego registra la figura e incorpora el rasgo al ideal
+del receptor. La identificación se aplica una vez por colono.
+[Freud, *Psicología de las masas y análisis del yo*, «La identificación»](https://www.freudedition.net/werke/vii-la-identificacion/druckschrift)
+
+Si el colono cede sin alternativa y el deseo de reservar la comida para sí
+entra en conflicto con su ideal, el yo puede reprimir esa representación.
+En una decisión posterior, con una ración accesible como máximo, el retorno
+de lo reprimido favorece la recolección ordinaria como salida sustitutiva.
+La representación sigue activa si se cancela la recolección y se tramita
+cuando la tarea produce comida. Los valores y los umbrales pertenecen a la
+simulación. H2 guarda ambos procesos junto con los trabajos y sus rutas.
+[Freud, *Repression*](https://www.loc.gov/exhibits/freud/ex/70.html)
 
 `ActionPlan` coordina pasos con estados `RUNNING`, `SUCCEEDED` y `FAILED`, y una
 operación explícita de cancelación. Las razones de fallo son datos del modelo.

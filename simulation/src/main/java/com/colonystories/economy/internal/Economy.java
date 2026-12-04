@@ -218,8 +218,8 @@ public final class Economy {
     }
 
     /** Returns the units gathered, or -1 if a full pile prevents work. */
-    public int harvest(Cell cell, long owner, boolean clearPlot) {
-        int units = harvestUnits(cell, clearPlot);
+    public int harvest(Cell cell, long owner, boolean clearPlot, boolean emergency) {
+        int units = harvestUnits(cell, clearPlot || emergency);
         if (storageSpace(cell, Resource.FOOD, owner) < units) return -1;
         if (units > 0) addUnits(cell, Resource.FOOD, units);
         if (clearPlot) {
@@ -340,10 +340,19 @@ public final class Economy {
     }
 
     public boolean canHarvest(Colonist person, Cell cell, boolean clearPlot) {
-        int units = harvestUnits(cell, clearPlot);
+        return canHarvest(person, cell, clearPlot, false);
+    }
+
+    public boolean canHarvest(Colonist person, Cell cell, boolean clearPlot, boolean emergency) {
+        int units = harvestUnits(cell, clearPlot || emergency);
         boolean canClear = clearPlot && (bushes.containsKey(cell) || foodPlots.containsKey(cell));
         return (units > 0 || canClear) && !reservedStand(person, cell)
                 && storageSpace(cell, Resource.FOOD, person.id()) >= units;
+    }
+
+    public boolean hasHarvestableFood(Cell cell) {
+        FoodPlot plot = foodPlots.get(cell);
+        return bushes.containsKey(cell) || (plot != null && plot.units() > 0);
     }
 
     private int harvestUnits(Cell cell, boolean clearPlot) {

@@ -12,6 +12,7 @@ import static com.colonystories.simulation.ColonySnapshot.*;
 
 import com.colonystories.simulation.BuildingType.Layout;
 import com.colonystories.simulation.ColonySnapshot.*;
+import com.colonystories.simulation.MindState.Decision;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -28,6 +29,7 @@ import java.util.function.Predicate;
 
 /** Player designations and the physical work cycle. Only the simulation thread writes here. */
 public final class Colony {
+    private static final int MAX_EMERGENCY_TRAVEL = 20;
     private final WorldMap map;
     private final int width, height;
     private final long seed;
@@ -84,7 +86,30 @@ public final class Colony {
 
     private Colonist updateJob(Colonist previous, Colonist next) {
         if (!previous.job().equals(next.job())) navigators.get(previous.id()).clear();
-        return next;
+        MindState mind = next.mind();
+        if (mind.duty().postponed().action() != Action.IDLE
+                && (!mind.duty().matches(next.job()) && !mind.duty().matches(next.pausedJob()))) {
+            mind = mind.abandonWork();
+        }
+        if (previous.job().action() == Action.REST && next.job().action() != Action.REST
+                && mind.duty().resting()) {
+            mind = mind.leaveRest(false);
+        }
+        if (hasEmergencyHarvest(previous) && !hasEmergencyHarvest(next) && mind.ration() == previous.mind().ration()) {
+            mind = mind.note(Decision.RATION, "Se canceló la recolección de emergencia.");
+        }
+        if (hasChosenWork(previous) && !hasChosenWork(next) && mind.work() == previous.mind().work()) {
+            mind = mind.note(Decision.WORK, "Dejó el trabajo sin terminar.");
+        }
+        if (mind.dynamics().substitutionTarget() != null && !mind.isSubstitute(next.job())
+                && !mind.isSubstitute(next.pausedJob())) {
+            mind = mind.abandonSubstitution();
+        }
+        return next.withMind(mind);
+    }
+
+    private static boolean hasChosenWork(Colonist person) {
+        return person.job().reason().chosenWork() || person.pausedJob().reason().chosenWork();
     }
 
     public boolean assign(long id, Role role) {
@@ -131,10 +156,20 @@ public final class Colony {
         }
     }
 
-    private record WorkChoice(Job job, Role profession, int interest, int experience, int distance) {
-        private static final Comparator<WorkChoice> ORDER = Comparator.comparingInt(WorkChoice::interest).reversed()
+    private record WorkChoice(Job job, Role profession, int interest, int duty, int hunger, int substitution,
+            int experience, int distance) {
+        private static final Comparator<WorkChoice> ORDER = Comparator.comparingInt(WorkChoice::score).reversed()
                 .thenComparing(Comparator.comparingInt(WorkChoice::experience).reversed())
                 .thenComparingInt(WorkChoice::distance);
+
+        int score() {
+            return interest + duty + hunger + substitution;
+        }
+
+        String label() {
+            String action = job.action() == Action.HARVEST ? " · Comida" : "";
+            return profession.label + action + " (" + job.nextGoal().x() + ", " + job.nextGoal().y() + ")";
+        }
     }
 
     private void fillProfessionVacancies() {
@@ -167,7 +202,7 @@ public final class Colony {
     public boolean markBush(Cell cell, boolean marked) {
         if (!economy.markBush(cell, marked)) return false;
         if (!marked) cancelJobs(job -> job.action() == Action.HARVEST
-                && job.buildingId() == 0 && cell.equals(job.destination()));
+                && job.reason() != JobReason.EMERGENCY_HARVEST && job.buildingId() == 0 && cell.equals(job.destination()));
         return true;
     }
 
@@ -225,7 +260,8 @@ public final class Colony {
         people.replaceAll(
                 (id, person) -> {
                     if (matches.test(person.job())) return updateJob(person, person.assign(Job.IDLE));
-                    return matches.test(person.pausedJob()) ? person.clearPausedJob() : person;
+                    if (matches.test(person.pausedJob())) return updateJob(person, person.clearPausedJob());
+                    return person;
                 });
     }
 
@@ -831,12 +867,12 @@ public final class Colony {
         doorsUsedThisTick.clear();
         pendingReturns.removeIf(this::tryReturn);
         wearOccupiedBuildings();
-        people.replaceAll((id, person) -> person.updateNeeds(tick, seed));
+        people.replaceAll((id, person) -> observeFood(person.updateNeeds(tick, seed), tick));
         for (Colonist person : people.values()) seekFood(person, tick);
-        people.replaceAll((id, person) -> updateJob(person, stepAside(seekRest(person))));
-        for (Role role : Role.PROFESSIONS) claimWork(role);
-        claimWork(Role.FREE);
-        people.replaceAll((id, person) -> updateJob(person, execute(person)));
+        people.replaceAll((id, person) -> updateJob(person, stepAside(seekRest(person, tick))));
+        for (Role role : Role.PROFESSIONS) claimWork(role, tick);
+        claimWork(Role.FREE, tick);
+        people.replaceAll((id, person) -> updateJob(person, execute(person, tick)));
         doors.replaceAll((id, state) -> {
             if ((state != DoorState.AUTO_OPEN && state != DoorState.CLOSING)
                     || doorsUsedThisTick.contains(id) || occupied(layouts.get(id).door())) return state;
@@ -845,13 +881,28 @@ public final class Colony {
         });
     }
 
-    private void claimWork(Role role) {
+    private Colonist observeFood(Colonist person, long tick) {
+        Cell position = person.position();
+        int radius = MindState.PERCEPTION_RADIUS;
+        var visible = new ArrayList<Cell>();
+        for (int dy = -radius; dy <= radius; dy++) {
+            int rowRadius = radius - Math.abs(dy);
+            for (int dx = -rowRadius; dx <= rowRadius; dx++) {
+                Cell cell = position.plus(dx, dy);
+                if (economy.hasHarvestableFood(cell)) visible.add(cell);
+            }
+        }
+        visible.sort(Comparator.comparingInt(position::distanceTo).thenComparing(Comparator.naturalOrder()));
+        List<Cell> closest = visible.subList(0, Math.min(visible.size(), MindState.FOOD_MEMORY_LIMIT));
+        return person.withMind(person.mind().observeFood(closest, position, tick));
+    }
+
+    private void claimWork(Role role, long tick) {
         for (Colonist person : people.values()) {
             Action current = person.job().action();
             if (person.role() != role || (current != Action.IDLE && current != Action.SHELTER)) continue;
-            Job job = chooseWork(person);
-            if (job == null) job = idleJob(person);
-            if (!job.equals(person.job())) people.put(person.id(), updateJob(person, person.assign(job)));
+            Colonist next = chooseWork(person, tick);
+            if (next != person) people.put(person.id(), updateJob(person, next));
         }
     }
 
@@ -860,6 +911,13 @@ public final class Colony {
         Routes access = routesFrom(person.position());
         Cell meal = economy.meal(person, access::distance);
         if (meal == null) return;
+        if (hasEmergencyHarvest(person)) {
+            Colonist next = person.job().reason() == JobReason.EMERGENCY_HARVEST
+                    ? person.assign(Job.IDLE) : person.clearPausedJob();
+            person = updateJob(person, next.withMind(next.mind().note(Decision.RATION,
+                    "Interrumpió la recolección porque encontró una ración disponible.")));
+            people.put(person.id(), person);
+        }
         Colonist other = rationRival(person, meal, access);
         if (other == null) {
             reserveMeal(person, meal);
@@ -872,10 +930,60 @@ public final class Colony {
             person = other;
             other = first;
         }
-        RationDecision decision = RationDecision.evaluate(tick, seed, person, other, meal);
-        person = person.withScarcity(person.scarcity().withDecision(decision));
-        people.put(person.id(), person);
-        reserveMeal(decision.status() == RationDecision.Status.PENDING ? other : person, meal);
+        FoodAlternative alternative = foodAlternative(person);
+        var evaluation = RationDecision.evaluate(tick, seed, person, other, meal, alternative.cell(),
+                alternative.travelTicks(), alternative.unavailable());
+        RationDecision decision = evaluation.decision();
+        MindState mind = person.mind().withTrace(Decision.RATION, evaluation.trace());
+        if (evaluation.repression()) mind = mind.withRepressedWish(tick);
+        if (decision.status() == RationDecision.Status.KEPT) mind = mind.reserveOwnRation(tick);
+        Colonist next = person.withScarcity(person.scarcity().withDecision(decision)).withMind(mind);
+        if (evaluation.harvest()) {
+            next = next.assign(new Job(Action.HARVEST, 0, null, alternative.cell(), 0)
+                    .withReason(JobReason.EMERGENCY_HARVEST));
+        }
+        next = updateJob(person, next);
+        people.put(person.id(), next);
+        reserveMeal(decision.status() == RationDecision.Status.PENDING ? other : next, meal);
+    }
+
+    private record FoodAlternative(Cell cell, int travelTicks, String unavailable) {
+        FoodAlternative(String unavailable) {
+            this(null, -1, unavailable);
+        }
+    }
+
+    private FoodAlternative foodAlternative(Colonist person) {
+        if (person.hunger() >= RationDecision.KEEP_HUNGER) return new FoodAlternative("Hambre demasiado alta");
+        if (person.cargo() > 0) return new FoodAlternative("Necesita dejar la carga");
+        if (person.job().action().interruptsWork() || person.job().action() == Action.MOVE) {
+            return new FoodAlternative("No puede cambiar la tarea actual");
+        }
+        Routes access = routesFrom(person.position());
+        Cell closest = null;
+        int travelTicks = Integer.MAX_VALUE;
+        for (var observation : person.mind().food()) {
+            Cell cell = observation.cell();
+            int distance = access.distance(cell);
+            if (distance < 0 || distance > MAX_EMERGENCY_TRAVEL || person.hunger() + distance >= RationDecision.KEEP_HUNGER
+                    || !canHarvestInEmergency(person, cell)) continue;
+            if (distance < travelTicks || (distance == travelTicks && cell.compareTo(closest) < 0)) {
+                closest = cell;
+                travelTicks = distance;
+            }
+        }
+        if (closest == null) return new FoodAlternative(person.mind().food().isEmpty() ? "Sin una fuente conocida"
+                : "Fuentes conocidas agotadas, reservadas, sin espacio o fuera de alcance (hasta 20 ticks)");
+        return new FoodAlternative(closest, travelTicks, "");
+    }
+
+    private boolean canHarvestInEmergency(Colonist person, Cell cell) {
+        return !dismantlingAt(cell) && economy.canHarvest(person, cell, false, true);
+    }
+
+    private static boolean hasEmergencyHarvest(Colonist person) {
+        return person.job().reason() == JobReason.EMERGENCY_HARVEST
+                || person.pausedJob().reason() == JobReason.EMERGENCY_HARVEST;
     }
 
     private static long lastResolvedDispute(Colonist person) {
@@ -888,13 +996,18 @@ public final class Colony {
     }
 
     private Colonist rationRival(Colonist person, Cell meal, Routes access) {
-        if (hasFoodPickup(person)) return null;
+        if (hasFoodPickup(person) || hasPendingShare(person)) return null;
         for (Colonist other : people.tailMap(person.id(), false).values()) {
-            if (needsMeal(other) && !hasFoodPickup(other)
+            if (needsMeal(other) && !hasFoodPickup(other) && !hasPendingShare(other) && !hasEmergencyHarvest(other)
                     && economy.isOnlyFreeRation(meal, access::distance)
                     && economy.isOnlyFreeRation(meal, routesFrom(other.position())::distance)) return other;
         }
         return null;
+    }
+
+    private static boolean hasPendingShare(Colonist person) {
+        RationDecision decision = person.scarcity().lastDecision();
+        return decision != null && decision.status() == RationDecision.Status.PENDING;
     }
 
     private static boolean needsMeal(Colonist person) {
@@ -910,14 +1023,41 @@ public final class Colony {
                 person.pauseFor(new Job(Action.EAT, 0, null, meal, 1, Resource.FOOD))));
     }
 
-    private Colonist seekRest(Colonist person) {
+    private Colonist seekRest(Colonist person, long tick) {
         if (person.inBed() && canRestAt(person, buildings.get(person.job().buildingId()))) {
+            if (!person.mind().duty().resting()) {
+                Job paused = person.pausedJob();
+                boolean leftWork = person.mind().duty().matches(paused) && canReserveAgain(person, paused)
+                        && reachable(paused, routesFrom(person.position()));
+                person = person.withMind(person.mind().beginRest(leftWork, tick));
+            }
             return person.withFatigue(Math.max(0, person.fatigue() - REST_RECOVERY));
         }
         person = person.withFatigue(Math.min(MAX_FATIGUE, person.fatigue() + 1));
         if (person.fatigue() < FATIGUE_REST_THRESHOLD || person.job().action().interruptsWork()) return person;
         Job rest = restJob(person);
-        return rest == null ? person : person.pauseFor(rest);
+        boolean emergency = person.job().reason() == JobReason.EMERGENCY_HARVEST;
+        Job current = person.job();
+        boolean dutyWork = current.reason() == JobReason.OWN_PROFESSION && canReserveAgain(person, current)
+                && reachable(current, routesFrom(person.position()));
+        int duty = person.effectiveDuty(seed, tick);
+        int threshold = emergency ? MAX_FATIGUE : FATIGUE_REST_THRESHOLD + (dutyWork ? 5 * duty : 0);
+        boolean canRest = rest != null && person.fatigue() >= threshold;
+        String choices = emergency ? "Recolección de emergencia · límite " + MAX_FATIGUE
+                : "Umbral " + threshold + " = " + FATIGUE_REST_THRESHOLD
+                        + (dutyWork ? " + 5 × " + duty + " por la exigencia del ideal del oficio" : "");
+        if (rest == null) choices += "\nDescansar · sin cama libre y accesible";
+        else choices += "\nDescansar en " + rest.destination().x() + ", " + rest.destination().y();
+        String outcome = canRest ? "Reservó una plaza para descansar."
+                : rest == null ? "Siguió despierto." : "Postergó el descanso para seguir trabajando.";
+        MindState mind = person.mind().withTrace(Decision.REST,
+                new MindState.Trace(tick, "Cansancio " + person.fatigue(), "",
+                        "Ello · exigencia de aliviar la tensión\nSuperyó · ideal del oficio " + person.duty(seed)
+                                + " + culpa inconsciente " + person.mind().dutyGuilt(tick),
+                        choices, outcome));
+        if (rest != null && dutyWork) mind = mind.postpone(current);
+        person = person.withMind(mind);
+        return canRest ? person.pauseFor(rest) : person;
     }
 
     private Job restJob(Colonist person) {
@@ -996,31 +1136,83 @@ public final class Colony {
         }
     }
 
-    private Job chooseWork(Colonist person) {
+    private Colonist chooseWork(Colonist person, long tick) {
         Routes access = routesFrom(person.position());
         Role own = person.role();
-        Job ownWork = own == Role.FREE ? null : availableWork(person, own, access);
         Map<Role, ProfessionInterest> interests = person.professionInterests(seed);
         int boldness = person.boldness(seed);
         int requiredGap = boldness <= 1 ? 3 : boldness == 2 ? 2 : 1;
-        int minimumToDeviate = ownWork == null ? 0 : interests.get(own).ordinal() + requiredGap;
-
-        WorkChoice best = null;
+        boolean hungry = person.hunger() >= HUNGER_CRITICAL / 2;
+        boolean repressed = person.mind().dynamics().isRepressed(tick);
+        Cell meal = hungry || repressed ? economy.meal(person, access::distance) : null;
+        boolean lacksMeal = hungry && meal == null;
+        boolean returns = repressed && (meal == null || economy.isOnlyFreeRation(meal, access::distance));
+        int duty = Math.min(2, person.effectiveDuty(seed, tick));
+        var candidates = new ArrayList<WorkChoice>();
+        int ownScore = -1;
         for (Role profession : Role.PROFESSIONS) {
-            int interest = interests.get(profession).ordinal();
-            if (profession != own && interest < minimumToDeviate) continue;
-            Job job = profession == own ? ownWork : availableWork(person, profession, access);
-            if (job == null) continue;
-            var candidate = new WorkChoice(job, profession, interest, person.experienceIn(profession),
-                    access.distance(job.nextGoal()));
+            Job job = availableWork(person, profession, access);
+            int dutyBonus = profession == own ? duty : 0;
+            WorkChoice choice = workChoice(person, access, interests, profession, job, lacksMeal, returns, dutyBonus);
+            if (choice != null) {
+                candidates.add(choice);
+                if (profession == own) ownScore = choice.score();
+            }
+            if ((lacksMeal || returns) && person.cargo() == 0 && (profession == Role.GATHER || profession == Role.FARM)) {
+                Job harvest = economy.harvestJob(person, access::distance, cell -> harvestProfession(cell) == profession);
+                if (harvest != null && !harvest.equals(job)) {
+                    WorkChoice food = workChoice(person, access, interests, profession, harvest, lacksMeal, returns,
+                            dutyBonus);
+                    candidates.add(food);
+                    if (profession == own) ownScore = Math.max(ownScore, food.score());
+                }
+            }
+        }
+
+        int minimumToDeviate = ownScore < 0 ? 0 : ownScore + requiredGap;
+        WorkChoice best = null;
+        var scores = new ArrayList<String>();
+        for (WorkChoice candidate : candidates) {
+            boolean eligible = candidate.profession() == own || candidate.score() >= minimumToDeviate;
+            scores.add(candidate.label() + " · " + candidate.score() + " = interés " + candidate.interest()
+                    + " + ideal del oficio " + candidate.duty() + " + presión por comer " + candidate.hunger()
+                    + (candidate.substitution() > 0 ? " + retorno de lo reprimido " + candidate.substitution() : "")
+                    + " · " + candidate.experience() + " XP · ruta " + candidate.distance()
+                    + (eligible ? "" : " · no supera el umbral para cambiar de oficio"));
+            if (!eligible) continue;
             if (best == null || WorkChoice.ORDER.compare(candidate, best) < 0) best = candidate;
         }
-        if (best == null) return null;
+        if (best == null) {
+            Job idle = idleJob(person);
+            return idle.equals(person.job()) ? person : person.assign(idle);
+        }
         JobReason reason;
         if (own == Role.FREE) reason = JobReason.AVAILABLE_WORK;
         else if (best.profession() == own) reason = JobReason.OWN_PROFESSION;
-        else reason = ownWork == null ? JobReason.HELPING : JobReason.PREFERRED_WORK;
-        return best.job().withReason(reason);
+        else reason = ownScore < 0 ? JobReason.HELPING : JobReason.PREFERRED_WORK;
+        String unconscious = (lacksMeal ? "Ello · exigencia de satisfacción alimentaria\n" : "")
+                + "Superyó · ideal del oficio " + person.duty(seed)
+                + " + culpa inconsciente " + person.mind().dutyGuilt(tick) + " · bonificación máxima 2";
+        if (returns) unconscious += "\nRetorno de lo reprimido · el deseo de guardar comida para sí favorece "
+                + "recolectar para la colonia ante la escasez";
+        MindState.Trace decision = new MindState.Trace(tick, "Hambre " + person.hunger()
+                + (lacksMeal ? " · buscó una ración y no encontró" : ""), "",
+                unconscious,
+                String.join("\n", scores) + "\nOsadía " + boldness + " · umbral para otro oficio " + minimumToDeviate
+                        + "\nDesempate · experiencia, distancia, orden de oficio",
+                "Eligió " + best.label() + ".");
+        MindState mind = person.mind().withTrace(Decision.WORK, decision);
+        if (best.substitution() > 0) mind = mind.pursueSubstitution(best.job().destination());
+        return person.assign(best.job().withReason(reason)).withMind(mind);
+    }
+
+    private static WorkChoice workChoice(Colonist person, Routes access, Map<Role, ProfessionInterest> interests,
+            Role profession, Job job, boolean lacksMeal, boolean returns, int duty) {
+        if (job == null) return null;
+        int hunger = lacksMeal && job.action() == Action.HARVEST ? 1 : 0;
+        int substitution = returns && job.action() == Action.HARVEST && job.buildingId() == 0 ? 2 : 0;
+        return new WorkChoice(job, profession, interests.get(profession).ordinal(), duty, hunger, substitution,
+                person.experienceIn(profession), access.distance(job.nextGoal()));
     }
 
     private Job availableWork(Colonist person, Role profession, Routes access) {
@@ -1247,8 +1439,14 @@ public final class Colony {
         return false;
     }
 
-    private Colonist execute(Colonist person) {
+    private Colonist execute(Colonist person, long tick) {
         Job job = person.job();
+        boolean emergency = job.reason() == JobReason.EMERGENCY_HARVEST;
+        if (emergency && (person.hunger() >= RationDecision.KEEP_HUNGER
+                || !canHarvestInEmergency(person, job.destination()))) {
+            return person.assign(Job.IDLE).withMind(person.mind().note(Decision.RATION,
+                    "Abandonó la recolección por hambre extrema o porque la fuente dejó de estar disponible."));
+        }
         Cell start = person.position();
         boolean leavingBed = isBedFoot(start);
         Navigator navigator = navigators.get(person.id());
@@ -1287,7 +1485,8 @@ public final class Colony {
         if (!start.equals(goal)) return move(person, navigator);
         return switch (job.action()) {
             case SHELTER -> person;
-            case REST -> person.fatigue() == 0 ? resumePausedJob(person) : person;
+            case REST -> person.fatigue() == 0
+                    ? resumePausedJob(person.withMind(person.mind().leaveRest(true))) : person;
             case CHOP -> {
                 if (!economy.chop(job.source(), person.id())) yield person;
                 navigationChanged();
@@ -1300,8 +1499,13 @@ public final class Colony {
             }
             case HARVEST -> {
                 Role profession = harvestProfession(job.destination());
-                int units = economy.harvest(job.destination(), person.id(), job.buildingId() != 0);
+                int units = economy.harvest(job.destination(), person.id(), job.buildingId() != 0, emergency);
                 if (units < 0) yield person;
+                if (emergency) {
+                    person = person.withMind(person.mind().note(Decision.RATION, "Recolectó " + units + " raciones."));
+                } else if (units > 0) {
+                    person = person.withMind(person.mind().finishSubstitution(job.destination()));
+                }
                 yield person.assign(Job.IDLE).gainExperience(profession, units).learnFrom(job, seed, 1);
             }
             case PICK_UP -> {
@@ -1328,7 +1532,7 @@ public final class Colony {
             }
             case EAT -> {
                 economy.removeUnits(job.destination(), job.units());
-                yield resumePausedJob(resolveSharing(person.finishMeal(), true));
+                yield resumePausedJob(resolveSharing(person, true, tick).finishMeal());
             }
             case WORK -> work(person);
             case DISMANTLE -> dismantle(person);
@@ -1338,19 +1542,32 @@ public final class Colony {
 
     private Colonist failRoute(Colonist person) {
         Job job = person.job();
-        if (job.action() == Action.EAT) person = resolveSharing(person, false);
+        if (job.action() == Action.EAT) person = resolveSharing(person, false, 0);
+        if (job.reason() == JobReason.EMERGENCY_HARVEST) {
+            person = person.withMind(person.mind().note(Decision.RATION, "Perdió la ruta a la fuente de comida."));
+        }
+        if (job.action() == Action.REST && !person.mind().duty().resting()) {
+            person = person.withMind(person.mind().note(Decision.REST, "Perdió la ruta a la plaza de descanso."));
+        }
         if (job.action().interruptsWork()) return resumePausedJob(person);
         return person.assign(Job.IDLE).learnFrom(job, seed, -1);
     }
 
-    private Colonist resolveSharing(Colonist eater, boolean ate) {
+    private Colonist resolveSharing(Colonist eater, boolean ate, long tick) {
+        if (eater.mind().keptMealTick() != 0) {
+            RationDecision own = eater.scarcity().lastDecision();
+            Colonist other = people.get(own.otherId());
+            boolean otherHungrier = other.hunger() > eater.hunger();
+            eater = eater.withMind(eater.mind().settleOwnRation(ate, otherHungrier, tick));
+        }
         for (Colonist giver : people.values()) {
             RationDecision decision = giver.scarcity().lastDecision();
             if (decision != null && decision.status() == RationDecision.Status.PENDING
                     && decision.otherId() == eater.id() && decision.ration().equals(eater.job().destination())) {
-                Colonist resolved = giver.withScarcity(giver.scarcity().withDecision(decision.resolveShare(ate)));
+                Colonist resolved = giver.withScarcity(giver.scarcity().withDecision(decision.resolveShare(ate)))
+                        .withMind(giver.mind().resolveShare(ate));
                 people.put(giver.id(), ate ? resolved.learnFromSharing(seed) : resolved);
-                return ate ? eater.withScarcity(eater.scarcity().receiveShare(giver.id())) : eater;
+                return ate ? eater.receiveShare(giver.id(), seed, tick) : eater;
             }
         }
         return eater;
@@ -1373,6 +1590,10 @@ public final class Colony {
                 next = paused;
             }
         }
+        if (paused.reason() == JobReason.EMERGENCY_HARVEST && next.action() == Action.IDLE) {
+            person = person.withMind(person.mind().note(Decision.RATION,
+                    "No pudo retomar la recolección de emergencia."));
+        }
         return person.assign(next);
     }
 
@@ -1384,7 +1605,10 @@ public final class Colony {
                     && !economy.reservedStand(person, job.destination());
             case QUARRY -> economy.canQuarry(person, job.source(), job.buildingId())
                     && !economy.reservedStand(person, job.destination());
-            case HARVEST -> economy.canHarvest(person, job.destination(), site != null);
+            case HARVEST -> job.reason() == JobReason.EMERGENCY_HARVEST
+                    ? person.hunger() >= HUNGER_CRITICAL && person.hunger() < RationDecision.KEEP_HUNGER
+                            && canHarvestInEmergency(person, job.destination())
+                    : economy.canHarvest(person, job.destination(), site != null);
             case PICK_UP -> person.cargo() == 0
                     && economy.availableUnits(job.source(), job.resource(), person.id()) >= job.units()
                     && hasDeliverySpace(person, job, site);
@@ -1506,7 +1730,8 @@ public final class Colony {
                             : "Volviendo a la cabaña";
             case IDLE -> waiting(person);
         };
-        boolean lacksFood = person.hunger() >= HUNGER_CRITICAL && job.action() != Action.EAT;
+        boolean lacksFood = person.hunger() >= HUNGER_CRITICAL && job.action() != Action.EAT
+                && job.reason() != JobReason.EMERGENCY_HARVEST;
         boolean lacksBed = person.fatigue() >= FATIGUE_REST_THRESHOLD && !job.action().interruptsWork()
                 && restJob(person) == null;
         return new Activity(activity, choiceReason(job), lacksFood, lacksBed);
@@ -1533,6 +1758,7 @@ public final class Colony {
             case CLEAR_PATH -> "Deja paso para terminar la obra";
             case SHELTER -> "Busca refugio mientras espera trabajo";
             case SECURE_CARGO -> "Busca un lugar donde dejar su carga";
+            case EMERGENCY_HARVEST -> "Cedió la última ración y busca otra fuente de comida";
         };
     }
 
