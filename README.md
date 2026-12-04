@@ -90,6 +90,13 @@ en una pila accesible, pausa su tarea, come y retoma el trabajo si sigue siendo
 posible. El inspector muestra su hambre, salud y si le falta comida accesible.
 El hambre al máximo reduce la salud hasta que el colono consigue comer.
 
+Cuando ambos tienen hambre crítica y solo pueden alcanzar la misma ración libre,
+se turnan para decidir quién come. Pueden cederla según su disposición a compartir,
+las cesiones que hayan recibido y la diferencia de hambre. Recordar episodios de
+hambre máxima hace más difícil ceder. Su efecto dura doce días de juego. En el
+inspector de cualquiera de los dos se ve la última decisión, sus motivos y si la
+cesión está pendiente, se completó o quedó cancelada al perderse la ruta.
+
 El cansancio sube 1 punto por tick despierto, hasta 120. A partir de 90, el
 colono pausa su tarea y reserva la plaza libre más cercana por ruta en una
 cabaña terminada. En cama recupera 6 puntos por tick hasta llegar a cero. Si
@@ -130,9 +137,10 @@ guardar, descartar o volver al juego. **Recuperar partida** lista las colonias
 por nombre y fecha. **Continuar** abre la más reciente. Ambas opciones restauran
 el juego en pausa, incluso durante una entrega, una reparación, un viaje para
 comer o el descanso. Se guardan los cupos, la experiencia, la osadía, el cansancio,
-las plazas reservadas, las tareas activas y pausadas con sus motivos, y la
-humedad, el crecimiento y la cosecha pendiente. La fecha y el clima se
-reconstruyen con el tick y la semilla.
+las plazas reservadas, las tareas activas y pausadas con sus motivos, la humedad,
+el crecimiento, la cosecha pendiente y los recuerdos y decisiones sobre la última
+ración. La fecha y el clima se reconstruyen con el tick y la semilla.
+Las partidas anteriores al esquema 8 empiezan con un historial de escasez vacío.
 Las partidas anteriores al esquema 7 empiezan con cansancio cero.
 Las partidas anteriores al esquema 6 conservan los trabajos en curso y usan la
 osadía inicial de cada colono. Las colonias anteriores a la comida también

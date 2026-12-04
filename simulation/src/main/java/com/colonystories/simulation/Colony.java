@@ -329,9 +329,10 @@ public final class Colony {
         return false;
     }
 
-    void tick() {
+    void tick(long tick) {
         wearOccupiedBuildings();
-        people.replaceAll((id, person) -> seekFood(person.updateNeeds()));
+        people.replaceAll((id, person) -> person.updateNeeds(tick));
+        for (Colonist person : people.values()) seekFood(person, tick);
         people.replaceAll((id, person) -> stepAside(seekRest(person)));
         for (Role role : Role.PROFESSIONS) claimWork(role);
         claimWork(Role.FREE);
@@ -348,10 +349,58 @@ public final class Colony {
         }
     }
 
-    private Colonist seekFood(Colonist person) {
-        if (person.hunger() < HUNGER_CRITICAL || person.job().action() == Action.EAT) return person;
-        Cell meal = economy.meal(person, routesFrom(person.position())::distance);
-        return meal == null ? person : person.pauseFor(new Job(Action.EAT, 0, null, meal, 1, Resource.FOOD));
+    private void seekFood(Colonist person, long tick) {
+        if (!needsMeal(person)) return;
+        Routes access = routesFrom(person.position());
+        Cell meal = economy.meal(person, access::distance);
+        if (meal == null) return;
+        Colonist other = rationRival(person, meal, access);
+        if (other == null) {
+            reserveMeal(person, meal);
+            return;
+        }
+
+        // The existing order opens the first dispute. Give the next turn to the other colonist.
+        if (lastResolvedDispute(person) > lastResolvedDispute(other)) {
+            Colonist first = person;
+            person = other;
+            other = first;
+        }
+        RationDecision decision = RationDecision.evaluate(tick, seed, person, other, meal);
+        person = person.withScarcity(person.scarcity().withDecision(decision));
+        people.put(person.id(), person);
+        reserveMeal(decision.status() == RationDecision.Status.PENDING ? other : person, meal);
+    }
+
+    private static long lastResolvedDispute(Colonist person) {
+        RationDecision decision = person.scarcity().lastDecision();
+        if (decision == null) return 0;
+        return switch (decision.status()) {
+            case KEPT, SHARED -> decision.tick();
+            case PENDING, CANCELLED -> 0;
+        };
+    }
+
+    private Colonist rationRival(Colonist person, Cell meal, Routes access) {
+        if (hasFoodPickup(person)) return null;
+        for (Colonist other : people.tailMap(person.id(), false).values()) {
+            if (needsMeal(other) && !hasFoodPickup(other)
+                    && economy.isOnlyFreeRation(meal, access::distance)
+                    && economy.isOnlyFreeRation(meal, routesFrom(other.position())::distance)) return other;
+        }
+        return null;
+    }
+
+    private static boolean needsMeal(Colonist person) {
+        return person.hunger() >= HUNGER_CRITICAL && person.job().action() != Action.EAT;
+    }
+
+    private static boolean hasFoodPickup(Colonist person) {
+        return person.job().action() == Action.PICK_UP && person.job().resource() == Resource.FOOD;
+    }
+
+    private void reserveMeal(Colonist person, Cell meal) {
+        people.put(person.id(), person.pauseFor(new Job(Action.EAT, 0, null, meal, 1, Resource.FOOD)));
     }
 
     private Colonist seekRest(Colonist person) {
@@ -576,6 +625,7 @@ public final class Colony {
         if (job.action() == Action.IDLE) return person;
         Routes access = routesFrom(person.position());
         if (!reachable(job, access)) {
+            if (job.action() == Action.EAT) person = resolveSharing(person, false);
             if (job.action().interruptsWork()) return resumePausedJob(person, access);
             return person.assign(Job.IDLE).learnFrom(job, seed, -1);
         }
@@ -624,11 +674,23 @@ public final class Colony {
             }
             case EAT -> {
                 economy.removeUnits(job.destination(), job.units());
-                yield resumePausedJob(person.finishMeal(), access);
+                yield resumePausedJob(resolveSharing(person.finishMeal(), true), access);
             }
             case WORK -> work(person);
             case MOVE, IDLE -> person.assign(Job.IDLE);
         };
+    }
+
+    private Colonist resolveSharing(Colonist eater, boolean ate) {
+        for (Colonist giver : people.values()) {
+            RationDecision decision = giver.scarcity().lastDecision();
+            if (decision != null && decision.status() == RationDecision.Status.PENDING
+                    && decision.otherId() == eater.id() && decision.ration().equals(eater.job().destination())) {
+                people.put(giver.id(), giver.withScarcity(giver.scarcity().withDecision(decision.resolveShare(ate))));
+                return ate ? eater.withScarcity(eater.scarcity().receiveShare(giver.id())) : eater;
+            }
+        }
+        return eater;
     }
 
     private static boolean reachable(Job job, Routes access) {

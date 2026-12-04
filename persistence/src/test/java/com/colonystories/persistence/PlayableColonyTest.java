@@ -250,6 +250,45 @@ class PlayableColonyTest {
         verifyMealRoundTrip(true);
     }
 
+    @Test
+    void savingBeforeASharedMealPreservesItsOutcomeAndRecordsTheExperienceOnce() {
+        var map = new MapSnapshot(12, 8, Collections.nCopies(96, Terrain.GRASS));
+        Cell ration = new Cell(8, 5);
+        var memory = new ScarcityMemory(List.of(3L), Map.of(), null);
+        var alba = new Colonist(1, "Alba", new Cell(1, 2), Role.FREE, null, 0,
+                Job.IDLE, HUNGER_CRITICAL - 1, MAX_HEALTH, Job.IDLE, Map.of(), 0, 0, memory);
+        var bruno = new Colonist(2, "Bruno", new Cell(2, 2), Role.FREE, null, 0,
+                Job.IDLE, HUNGER_CRITICAL + 59, MAX_HEALTH, Job.IDLE);
+        var colony = new ColonySnapshot(Map.of(), Map.of(), Map.of(ration, new ItemStack(Resource.FOOD, 1)),
+                Map.of(), List.of(), List.of(alba, bruno));
+        var original = WorldState.restore(new WorldSnapshot("Escasez", 20, 3, 42, 42, 1, map, List.of(), colony));
+        original.advanceTicks(1);
+        var pending = original.snapshot();
+        assertEquals(RationDecision.Status.PENDING, pending.colony().colonists().getFirst().scarcity().lastDecision().status());
+        assertEquals(Action.EAT, pending.colony().colonists().getLast().job().action());
+        assertEquals(Map.of(), pending.colony().colonists().getLast().scarcity().sharesReceived());
+
+        Path file = directory.resolve("cesion.mv.db");
+        saves.save(file, pending);
+        WorldState resumed = WorldState.restore(saves.load(file));
+        assertEquals(pending, resumed.snapshot());
+
+        original.advanceTicks(40);
+        resumed.advanceTicks(40);
+        assertEquals(original.snapshot(), resumed.snapshot());
+        var completed = resumed.snapshot();
+        assertEquals(0, completed.colony().unitsAt(ration, Resource.FOOD));
+        var giver = completed.colony().colonists().getFirst().scarcity();
+        assertEquals(List.of(3L), giver.maximumHungerTicks());
+        assertEquals(RationDecision.Status.SHARED, giver.lastDecision().status());
+        assertEquals(Map.of(1L, 1), completed.colony().colonists().getLast().scarcity().sharesReceived());
+
+        saves.save(file, completed);
+        WorldState loadedAgain = WorldState.restore(saves.load(file));
+        loadedAgain.advanceTicks(40);
+        assertEquals(Map.of(1L, 1), loadedAgain.snapshot().colony().colonists().getLast().scarcity().sharesReceived());
+    }
+
     private void verifyMealRoundTrip(boolean cancelWhileEating) {
         WorldState world = WorldState.newColony("Primera cosecha", 42);
         Colony colony = world.colony();

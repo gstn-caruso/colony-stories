@@ -15,6 +15,7 @@ import com.colonystories.economy.internal.Resource;
 import com.colonystories.economy.internal.Stockpile;
 import com.colonystories.economy.internal.FoodPlot;
 import com.colonystories.simulation.MapSnapshot;
+import com.colonystories.simulation.ScarcityMemory;
 import com.colonystories.simulation.ScheduledCommand;
 import com.colonystories.simulation.Terrain;
 import com.colonystories.simulation.WorldCommand;
@@ -162,6 +163,7 @@ class H2SaveRepositoryTest {
         WorldSnapshot old = soilFixture();
         repository.save(file, old);
         try (Connection db = rawConnection(file); Statement sql = db.createStatement()) {
+            sql.execute("DROP TABLE hunger_memories, ration_shares_received, ration_decisions");
             sql.execute("DROP TABLE profession_experience, profession_slots");
             sql.execute("DROP TABLE paused_jobs, food_plots, colony_tiles, colonists, buildings");
             sql.execute("DROP TABLE colony");
@@ -205,7 +207,7 @@ class H2SaveRepositoryTest {
         try (Connection db = rawConnection(file); Statement sql = db.createStatement();
                 ResultSet rows = sql.executeQuery("SELECT schema_version FROM world_metadata")) {
             assertTrue(rows.next());
-            assertEquals(7, rows.getInt(1));
+            assertEquals(8, rows.getInt(1));
         }
     }
 
@@ -297,6 +299,28 @@ class H2SaveRepositoryTest {
         assertFalse(loaded.snapshot().colony().trees().containsKey(tree));
         repository.save(file, loaded.snapshot());
         assertEquals(loaded.snapshot(), repository.load(file));
+    }
+
+    @Test
+    void versionSevenLoadsWithoutScarcityTablesAndUsesSeededPredisposition() throws Exception {
+        Path file = directory.resolve("antes-de-la-escasez.mv.db");
+        WorldState original = WorldState.newColony("Claro", 5);
+        original.advanceTicks(24);
+        repository.save(file, original.snapshot());
+        try (Connection db = rawConnection(file); Statement sql = db.createStatement()) {
+            sql.execute("DROP TABLE hunger_memories, ration_shares_received, ration_decisions");
+            sql.executeUpdate("UPDATE world_metadata SET schema_version = 7");
+        }
+
+        WorldSnapshot loaded = repository.load(file);
+
+        assertEquals(original.snapshot(), loaded);
+        var people = loaded.colony().colonists();
+        assertTrue(people.stream().allMatch(person -> person.scarcity().equals(ScarcityMemory.EMPTY)));
+        assertEquals(2, people.getFirst().sharingPredisposition(loaded.generationSeed()));
+        assertEquals(1, people.getLast().sharingPredisposition(loaded.generationSeed()));
+        repository.save(file, loaded);
+        assertEquals(loaded, repository.load(file));
     }
 
     @Test

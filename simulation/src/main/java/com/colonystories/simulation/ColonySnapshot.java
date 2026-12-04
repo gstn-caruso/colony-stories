@@ -89,7 +89,7 @@ public record ColonySnapshot(
     }
 
     /** Check cross-entity references once at the save/load boundary, outside the tick loop. */
-    public void validate(MapSnapshot map, long nextId) {
+    public void validate(MapSnapshot map, long nextId, long tick) {
         if (colonists.size() != 2) throw new IllegalArgumentException("Se esperaban dos colonos");
         Set<Long> ids = new HashSet<>();
         Set<Cell> occupied = new HashSet<>();
@@ -130,8 +130,10 @@ public record ColonySnapshot(
         Set<Cell> felling = new HashSet<>();
         Set<Cell> harvesting = new HashSet<>();
         Map<Cell, Action> reservedStands = new HashMap<>();
+        Map<Long, Colonist> peopleById = new HashMap<>();
         for (Colonist person : colonists) {
             checkId(ids, person.id(), nextId);
+            peopleById.put(person.id(), person);
             checkCell(map, person.position());
             Job job = person.job();
             checkJobCells(map, job);
@@ -200,6 +202,30 @@ public record ColonySnapshot(
                 }
                 default -> {}
             }
+        }
+        for (Colonist person : colonists) validateScarcity(person, peopleById, map, tick);
+    }
+
+    private static void validateScarcity(Colonist person, Map<Long, Colonist> people, MapSnapshot map, long tick) {
+        ScarcityMemory memory = person.scarcity();
+        if (!memory.maximumHungerTicks().isEmpty() && memory.maximumHungerTicks().getLast() > tick) {
+            throw new IllegalArgumentException("Recuerdo de hambre posterior a la partida");
+        }
+        for (long giver : memory.sharesReceived().keySet()) {
+            if (giver == person.id() || !people.containsKey(giver)) {
+                throw new IllegalArgumentException("Donante de ración inválido");
+            }
+        }
+        RationDecision decision = memory.lastDecision();
+        if (decision == null) return;
+        checkCell(map, decision.ration());
+        Colonist other = people.get(decision.otherId());
+        if (decision.tick() > tick || other == null || other.id() == person.id()) {
+            throw new IllegalArgumentException("Decisión sobre la última ración inválida");
+        }
+        if (decision.status() == RationDecision.Status.PENDING
+                && (other.job().action() != Action.EAT || !other.job().destination().equals(decision.ration()))) {
+            throw new IllegalArgumentException("Cesión pendiente sin reserva de comida");
         }
     }
 
@@ -349,7 +375,7 @@ public record ColonySnapshot(
 
     public record Colonist(long id, String name, Cell position, Role role, Resource cargoType,
             int cargo, Job job, int hunger, int health, Job pausedJob, Map<Role, Integer> experience,
-            int boldnessAdjustment, int fatigue) {
+            int boldnessAdjustment, int fatigue, ScarcityMemory scarcity) {
         private static final int EXPERIENCE_PER_LEVEL = 20;
 
         public Colonist(long id, String name, Cell position, Role role, int cargo, Job job) {
@@ -373,12 +399,20 @@ public record ColonySnapshot(
                     boldnessAdjustment, 0);
         }
 
+        public Colonist(long id, String name, Cell position, Role role, Resource cargoType, int cargo,
+                Job job, int hunger, int health, Job pausedJob, Map<Role, Integer> experience, int boldnessAdjustment,
+                int fatigue) {
+            this(id, name, position, role, cargoType, cargo, job, hunger, health, pausedJob, experience,
+                    boldnessAdjustment, fatigue, ScarcityMemory.EMPTY);
+        }
+
         public Colonist {
             Objects.requireNonNull(name);
             Objects.requireNonNull(position);
             Objects.requireNonNull(role);
             Objects.requireNonNull(job);
             Objects.requireNonNull(pausedJob);
+            Objects.requireNonNull(scarcity);
             experience = Map.copyOf(experience);
             validateProfessionCounts(experience);
             if (id < 1 || cargo < 0 || cargo > CARRY_LIMIT || (cargo == 0) != (cargoType == null)
@@ -417,13 +451,17 @@ public record ColonySnapshot(
             return Math.clamp(initialBoldness(seed) + boldnessAdjustment, 0, 4);
         }
 
+        public int sharingPredisposition(long seed) {
+            return 1 + new StatefulRandom(seed ^ id ^ 0xA0761D6478BD642FL).nextInt(2);
+        }
+
         Colonist learnFrom(Job intention, long seed, int change) {
             if (!intention.reason().outsideProfession()) return this;
             int initial = initialBoldness(seed);
             int next = Math.clamp(boldness(seed) + change, 0, 4) - initial;
             if (next == boldnessAdjustment) return this;
             return new Colonist(id, name, position, role, cargoType, cargo, job, hunger, health, pausedJob,
-                    experience, next, fatigue);
+                    experience, next, fatigue, scarcity);
         }
 
         Colonist gainExperience(Role profession, int points) {
@@ -432,43 +470,45 @@ public record ColonySnapshot(
             next.putAll(experience);
             next.put(profession, (int) Math.min(Integer.MAX_VALUE, (long) experienceIn(profession) + points));
             return new Colonist(id, name, position, role, cargoType, cargo, job, hunger, health, pausedJob, next,
-                    boldnessAdjustment, fatigue);
+                    boldnessAdjustment, fatigue, scarcity);
         }
 
         Colonist assign(Job next) {
             return new Colonist(id, name, position, role, cargoType, cargo, next, hunger, health, Job.IDLE, experience,
-                    boldnessAdjustment, fatigue);
+                    boldnessAdjustment, fatigue, scarcity);
         }
 
         Colonist move(Cell cell) {
             return new Colonist(id, name, cell, role, cargoType, cargo, job, hunger, health, pausedJob, experience,
-                    boldnessAdjustment, fatigue);
+                    boldnessAdjustment, fatigue, scarcity);
         }
 
         Colonist carry(Resource resource, int units, Job next) {
             return new Colonist(id, name, position, role, units == 0 ? null : resource, units,
-                    next, hunger, health, Job.IDLE, experience, boldnessAdjustment, fatigue);
+                    next, hunger, health, Job.IDLE, experience, boldnessAdjustment, fatigue, scarcity);
         }
 
         Colonist changeRole(Role next) {
             Job active = job.action().interruptsWork() ? job : Job.IDLE;
             return new Colonist(id, name, position, next, cargoType, cargo, active, hunger, health, Job.IDLE, experience,
-                    boldnessAdjustment, fatigue);
+                    boldnessAdjustment, fatigue, scarcity);
         }
 
         Colonist takeProfession(Role next) {
             return new Colonist(id, name, position, next, cargoType, cargo, job, hunger, health, pausedJob, experience,
-                    boldnessAdjustment, fatigue);
+                    boldnessAdjustment, fatigue, scarcity);
         }
 
-        Colonist updateNeeds() {
+        Colonist updateNeeds(long tick) {
             int nextHunger = Math.min(MAX_HUNGER, hunger + 1);
             int nextHealth = health;
             if (nextHunger == MAX_HUNGER) nextHealth = Math.max(0, health - 1);
             else if (nextHunger < HUNGER_CRITICAL) nextHealth = Math.min(MAX_HEALTH, health + 1);
             if (nextHunger == hunger && nextHealth == health) return this;
+            ScarcityMemory memory = hunger < MAX_HUNGER && nextHunger == MAX_HUNGER
+                    ? scarcity.rememberHunger(tick) : scarcity;
             return new Colonist(id, name, position, role, cargoType, cargo, job, nextHunger,
-                    nextHealth, pausedJob, experience, boldnessAdjustment, fatigue);
+                    nextHealth, pausedJob, experience, boldnessAdjustment, fatigue, memory);
         }
 
         boolean inBed() {
@@ -478,18 +518,23 @@ public record ColonySnapshot(
         Colonist withFatigue(int next) {
             if (next == fatigue) return this;
             return new Colonist(id, name, position, role, cargoType, cargo,
-                    job, hunger, health, pausedJob, experience, boldnessAdjustment, next);
+                    job, hunger, health, pausedJob, experience, boldnessAdjustment, next, scarcity);
         }
 
         Colonist pauseFor(Job interruption) {
             Job previous = job.action().interruptsWork() ? pausedJob : job;
             return new Colonist(id, name, position, role, cargoType, cargo, interruption, hunger, health, previous,
-                    experience, boldnessAdjustment, fatigue);
+                    experience, boldnessAdjustment, fatigue, scarcity);
         }
 
         Colonist finishMeal() {
             return new Colonist(id, name, position, role, cargoType, cargo, job, 0, health, pausedJob, experience,
-                    boldnessAdjustment, fatigue);
+                    boldnessAdjustment, fatigue, scarcity);
+        }
+
+        Colonist withScarcity(ScarcityMemory memory) {
+            return new Colonist(id, name, position, role, cargoType, cargo, job, hunger, health, pausedJob, experience,
+                    boldnessAdjustment, fatigue, memory);
         }
 
         Colonist clearPausedJob() {

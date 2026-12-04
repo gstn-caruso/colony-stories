@@ -355,6 +355,9 @@ Alcance previsto:
 - [ ] Incorporar primero la base social y narrativa: hechos relevantes, recuerdos
       con duración, relaciones dirigidas y condiciones de escena. Estos sistemas
       se implementan aquí y no son requisitos de los hitos del MVP.
+  - [x] Decidir quién come la última ración según las cesiones recibidas y los
+        recuerdos de hambre máxima. Guardar el historial y mostrar la decisión
+        y sus motivos en el inspector.
 - [ ] Incorporar un adaptador `narrative-ai` independiente del núcleo y del proveedor.
 - [ ] Seleccionar contexto acotado: hechos confirmados, participantes, relaciones,
       recuerdos relevantes y asuntos pendientes.
