@@ -297,6 +297,49 @@ class PlayableColonyTest {
     }
 
     @Test
+    void savingOnTheWayToBedAndDuringSleepContinuesLikeAnUninterruptedColony() {
+        Cell stockpile = new Cell(3, 2);
+        Job delivery = new Job(Action.DELIVER, 0, null, stockpile, 2);
+        var cabin = new Building(3, BuildingType.CABIN, new Cell(6, 4), 0, true, 0, 0, FULL_CONDITION);
+        var colonists = List.of(
+                new Colonist(1, "Alba", new Cell(7, 2), Role.HAUL, Resource.WOOD, 2, delivery, 0,
+                        MAX_HEALTH, Job.IDLE, Map.of(), 0, FATIGUE_REST_THRESHOLD - 1),
+                new Colonist(2, "Bruno", new Cell(8, 2), Role.FREE, 0, Job.IDLE));
+        var colony = new ColonySnapshot(Map.of(), Map.of(), Map.of(), Map.of(stockpile, Stockpile.WOOD),
+                List.of(cabin), colonists);
+        var map = new MapSnapshot(16, 12, Collections.nCopies(16 * 12, Terrain.GRASS));
+        WorldState continuous = WorldState.restore(new WorldSnapshot("Descanso", 0, 4, 42, 42, 1, map,
+                List.of(), colony));
+
+        continuous.advanceTicks(1);
+        Colonist traveling = continuous.colony().snapshot().colonists().getFirst();
+        assertEquals(Action.REST, traveling.job().action());
+        assertNotEquals(traveling.job().destination(), traveling.position());
+        assertEquals(delivery, traveling.pausedJob());
+        Path travelingSave = directory.resolve("camino-a-la-cama.mv.db");
+        saves.save(travelingSave, continuous.snapshot());
+        WorldState fromTravel = WorldState.restore(saves.load(travelingSave));
+        assertEquals(continuous.snapshot(), fromTravel.snapshot());
+
+        continuous.advanceTicks(3);
+        Colonist sleeping = continuous.colony().snapshot().colonists().getFirst();
+        assertEquals(traveling.job(), sleeping.job());
+        assertEquals(sleeping.job().destination(), sleeping.position());
+        assertEquals(traveling.fatigue() + 2 - REST_RECOVERY, sleeping.fatigue());
+        Path sleepingSave = directory.resolve("durmiendo.mv.db");
+        saves.save(sleepingSave, continuous.snapshot());
+        WorldState fromSleep = WorldState.restore(saves.load(sleepingSave));
+        assertEquals(continuous.snapshot(), fromSleep.snapshot());
+
+        continuous.advanceTicks(60);
+        for (WorldState restored : List.of(fromTravel, fromSleep)) {
+            restored.advanceTicks(continuous.snapshot().tick() - restored.snapshot().tick());
+            assertEquals(continuous.snapshot(), restored.snapshot());
+            assertEquals(2, restored.colony().snapshot().unitsAt(stockpile, Resource.WOOD));
+        }
+    }
+
+    @Test
     void savingDuringFoodTransportPreservesTheCargoTypeAndDestination() {
         WorldState world = WorldState.newColony("Raciones en tránsito", 42);
         Cell foodStockpile = new Cell(38, 34);

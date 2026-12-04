@@ -248,8 +248,8 @@ recuperada cuando el trabajo anterior sigue disponible o se cancela durante la p
 
 ### M2.4 — Necesidades básicas
 
-- [ ] Añadir hambre, cansancio y salud básica con reglas sencillas de estado.
-- [ ] Comer y descansar por umbrales, pausando y revalidando la intención previa
+- [x] Añadir hambre, cansancio y salud básica con reglas sencillas de estado.
+- [x] Comer y descansar por umbrales, pausando y revalidando la intención previa
       y usando comida o una cama reservada.
 
 Aceptación: se puede extraer madera y piedra, acopiarlas y construir un recinto

@@ -205,7 +205,7 @@ class H2SaveRepositoryTest {
         try (Connection db = rawConnection(file); Statement sql = db.createStatement();
                 ResultSet rows = sql.executeQuery("SELECT schema_version FROM world_metadata")) {
             assertTrue(rows.next());
-            assertEquals(6, rows.getInt(1));
+            assertEquals(7, rows.getInt(1));
         }
     }
 
@@ -267,6 +267,32 @@ class H2SaveRepositoryTest {
         assertEquals(working.job().destination(), recovered.job().destination());
         assertEquals(JobReason.ONGOING_WORK, recovered.job().reason());
 
+        loaded.advanceTicks(60);
+        assertFalse(loaded.snapshot().colony().trees().containsKey(tree));
+        repository.save(file, loaded.snapshot());
+        assertEquals(loaded.snapshot(), repository.load(file));
+    }
+
+    @Test
+    void versionSixStartsWithZeroFatigueAndKeepsWorkInProgress() throws Exception {
+        Path file = directory.resolve("antes-del-descanso.mv.db");
+        WorldState original = WorldState.newColony("Tala pendiente", 42);
+        Cell tree = new Cell(26, 32);
+        assertTrue(original.colony().markTree(tree, true));
+        original.advanceTicks(1);
+        var working = original.snapshot().colony().colonists().getFirst();
+        assertEquals(Action.CHOP, working.job().action());
+        assertEquals(1, working.fatigue());
+        repository.save(file, original.snapshot());
+        try (Connection db = rawConnection(file); Statement sql = db.createStatement()) {
+            sql.execute("ALTER TABLE colonists DROP COLUMN fatigue");
+            sql.executeUpdate("UPDATE world_metadata SET schema_version = 6");
+        }
+
+        WorldState loaded = WorldState.restore(repository.load(file));
+
+        assertTrue(loaded.snapshot().colony().colonists().stream().allMatch(person -> person.fatigue() == 0));
+        assertEquals(working.job(), loaded.snapshot().colony().colonists().getFirst().job());
         loaded.advanceTicks(60);
         assertFalse(loaded.snapshot().colony().trees().containsKey(tree));
         repository.save(file, loaded.snapshot());
