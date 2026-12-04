@@ -812,7 +812,9 @@ final class ColonyGame extends ApplicationAdapter {
             map.centerOn(position.x() + .5f, position.y() + .5f);
             var activity = useCases.execute(Inspection.ACTIVITY, new Inspection.ActivityRequest(world, person));
             var ration = useCases.execute(Inspection.LAST_RATION, new Inspection.LastRationRequest(view.colony(), person));
-            colonistInspector.update(person, view.generationSeed(), activity, ration, economy);
+            var mind = useCases.execute(Inspection.MIND, new Inspection.MindRequest(view.colony(), person,
+                    view.generationSeed()));
+            colonistInspector.update(person, view.generationSeed(), activity, ration, economy, mind);
         }
         if (side != null) layoutRightPanels();
         String status = tool == Tool.BUILD && placement != null && !placement.valid()

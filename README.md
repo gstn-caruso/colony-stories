@@ -72,19 +72,20 @@ Cada árbol da 6 unidades de madera. La cabaña cuesta 8 y tiene dos plazas. El
 depósito cuesta 12 y ofrece seis casillas interiores de acopio. Un colono carga
 hasta 4 unidades por viaje. El inspector muestra la actividad, los materiales y el avance.
 
-Cada colono elige entre los trabajos disponibles que puede alcanzar. Prefiere
-los que más le interesan. Si le interesan por igual, desempata por experiencia,
-tiempo de viaje y el orden Recolección, Tala, Agricultura, Transporte y
-Construcción. Las condiciones de cada trabajo, como la estación y la madurez
-de un cultivo, determinan cuándo está disponible para elegir.
+Cada colono elige entre los trabajos disponibles que puede alcanzar. A su
+interés por una tarea se suma la exigencia de cumplir con su oficio y la urgencia
+de recolectar comida cuando tiene hambre y no encuentra una ración. Si dos
+opciones empatan, desempata por experiencia, tiempo de viaje y el orden
+Recolección, Tala, Agricultura, Transporte y Construcción. Las condiciones de
+cada trabajo, como la madurez de un cultivo, determinan cuándo está disponible.
 
 Los colonos siguen la ruta que tarda menos ticks. Entrar en tierra o pasto
 lleva 1 tick, y entrar en arena o piedra lleva 2. Abrir una puerta cerrada suma
 1 tick. El agua bloquea el paso.
 
 La osadía va de 0 a 4 y empieza entre 1 y 3 según la semilla y el ID del colono.
-Mientras tenga trabajo de su oficio, necesita que otro le interese 3 niveles
-más si su osadía es 0 o 1, 2 niveles más si es 2 y 1 nivel más si es 3 o 4. Cuando
+Mientras tenga trabajo de su oficio, el puntaje de otro trabajo debe superarlo
+por 3 puntos si su osadía es 0 o 1, por 2 si es 2 y por 1 si es 3 o 4. Cuando
 se queda sin trabajo de su oficio, puede ayudar en otro y conserva su puesto.
 Completar un trabajo fuera de su oficio suma 1 de osadía. Abandonarlo por perder
 la ruta resta 1. Recoger y entregar una carga cuenta como un solo trabajo. Comer
@@ -105,25 +106,47 @@ posible. El inspector muestra su hambre, salud y si le falta comida accesible.
 El hambre al máximo reduce la salud hasta que el colono consigue comer.
 
 Cuando ambos tienen hambre crítica y solo pueden alcanzar la misma ración libre,
-se turnan para decidir quién come. La entrega de quien decide se combina con las
+se turnan para decidir quién come. Su ideal de compartir se combina con las
 cesiones que recibió y la diferencia de hambre. A partir de 480 puntos de hambre
 propia se reserva la ración. Los recuerdos de hambre máxima elevan el umbral para
 ceder durante doce días de juego.
 
-La entrega va de 0 a 4 y empieza en 1 o 2 según la semilla y el ID del colono.
+Si conoce otra fuente accesible, el colono puede ceder la ración e ir a
+recolectar, incluso de un arbusto sin marcar. Percibe fuentes hasta seis
+casillas de distancia Manhattan y recuerda hasta cuatro durante un día de juego.
+La recolección usa la ruta y las reservas normales. Si quedarse con la
+ración deja con hambre a quien estaba peor, puede sentir culpa al comer,
+lo que favorece compartir en una disputa posterior.
+
+El ideal de compartir va de 0 a 4 y empieza en 1 o 2 según la semilla y el ID del colono.
 Quien comparte gana 1 punto cuando el otro come. Cada episodio nuevo de hambre
-máxima le resta 1 punto al colono. Este cambio de entrega persiste cuando el
-recuerdo vence. La ayuda recibida puede llevar a un colono con entrega 0 a
-compartir de nuevo. El inspector muestra el valor actual, el que pesó en la
+máxima le resta 1 punto al colono. El cambio persiste cuando vence el recuerdo.
+Dos cesiones consumidas de la misma persona pueden provocar una **identificación**.
+El receptor incorpora ese rasgo a su ideal del yo y gana un punto una vez.
+El inspector muestra el valor actual, el que pesó en la
 última decisión, los demás motivos y el estado de la cesión.
 
-El cansancio sube 1 punto por tick despierto, hasta 120. A partir de 90, el
-colono pausa su tarea y reserva una plaza alcanzable. Da prioridad a su cama
+El cansancio sube 1 punto por tick despierto, hasta 120. El colono busca una
+plaza desde 90. El ideal de cumplir con su oficio puede llevarlo a seguir trabajando
+hasta 105, y terminar la tarea tras postergar el descanso refuerza ese ideal. Dormir con
+el trabajo pendiente puede generar culpa. Una recolección de emergencia en
+curso puede postergar el descanso hasta 120. Da prioridad a su cama
 en un cuarto cerrado con puerta. Entre las camas compartidas y las plazas de
 cabaña, elige la más cercana por ruta. En cama recupera 6 puntos por tick
 hasta llegar a cero. Si no encuentra una plaza alcanzable, sigue con su actividad. El hambre crítica
 interrumpe el descanso cuando hay una ración alcanzable. El colono conserva
 la carga y puede retomar la tarea original después de comer o dormir.
+
+En el inspector de un colono, **Aparato psíquico** muestra el último
+conflicto de **Ración**, **Trabajo** y **Descanso**. Distingue la percepción
+consciente, la evocación desde el preconsciente y los factores inconscientes
+que influyeron en la decisión del yo.
+
+Si el colono cede la ración en un conflicto intenso sin tener comida alternativa,
+puede reprimir la representación de guardar comida para sí. Ante una reserva
+escasa, esa representación puede reaparecer indirectamente y favorecer la
+recolección para la colonia aunque el colono ya haya comido. Terminar la
+recolección da salida a ese conflicto.
 
 ## Calendario, producción y acopio
 
@@ -163,6 +186,11 @@ la humedad, el crecimiento, la cosecha pendiente y los recuerdos y decisiones
 sobre la última ración. El esquema 12 también guarda las búsquedas de ruta
 pendientes, el trayecto restante y el avance del paso en curso. Las partidas
 del esquema 11 conservan los trabajos y reservas y calculan la ruta al continuar.
+El esquema 13 guarda el ideal del oficio, los recuerdos de comida, la culpa,
+los compromisos y los últimos cálculos del inspector. En partidas anteriores,
+el ideal inicial del oficio se deriva de la semilla y el ID del colono. El
+esquema 14 añade la identificación y el estado de la represión y su
+expresión sustitutiva.
 La fecha y el clima se reconstruyen con el tick y la semilla.
 Las partidas del esquema 8 conservan sus recuerdos y cesiones. La entrega empieza
 en el valor que corresponde a la semilla y el ID de cada colono.

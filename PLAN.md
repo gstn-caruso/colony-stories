@@ -57,8 +57,11 @@ envíos o desarrollar producción propia.
 - **Post-MVP:** ampliar la economía urbana al comercio entre ciudades y regiones,
   y sumar competencia comercial a partir de esos flujos.
 
-Los recuerdos, las relaciones y la generación de crónicas quedan como
-ampliaciones narrativas posteriores al MVP.
+Los colonos ya usan representaciones de fuentes de comida e ideales de compartir
+y cumplir con el oficio. La identificación y el retorno de lo reprimido pueden
+modificar esos ideales y la elección de tareas.
+La memoria social general, las relaciones y la generación de crónicas quedan
+como ampliaciones narrativas posteriores al MVP.
 
 ## Alcance del MVP
 
@@ -81,7 +84,7 @@ Quedan para futuras iteraciones el combate complejo, el mundo regional,
 multijugador, sociedades de miles de habitantes, modding ejecutable y gráficos 3D.
 También quedan para ampliaciones posteriores los efectos de los techos, niveles verticales,
 fluidos y crecimiento de la vegetación silvestre.
-También quedan fuera del MVP personalidad, recuerdos sociales, relaciones,
+También quedan fuera del MVP la ampliación de la personalidad, los recuerdos sociales, las relaciones,
 director narrativo, incidentes con fines de trama, crónicas y generación de
 historias, incluso mediante plantillas. El registro operativo de trabajos,
 errores y acciones sirve para inspección y diagnóstico.
@@ -282,6 +285,8 @@ reservas. El escenario completo está en la especificación del mapa.
 - [ ] Inspeccionar necesidades, deseos, intención, oficio, tarea y acción actual.
 - [ ] Inspeccionar capas de casilla, cantidades, filtros, materiales entregados y progreso de obra.
 - [ ] Mostrar el motivo de una decisión y sus bloqueos.
+- [x] Mostrar en el inspector **Aparato psíquico** los cálculos de la última ración,
+      la elección de trabajo y el descanso, con sus alternativas y consecuencias.
 
 El jugador puede organizar y observar la colonia desde una ventana. Al aplicar
 la misma secuencia de designaciones y comandos, la simulación con ventana y sin

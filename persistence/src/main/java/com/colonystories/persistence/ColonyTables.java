@@ -11,6 +11,7 @@ import com.colonystories.simulation.BuildingType;
 import com.colonystories.simulation.Cell;
 import com.colonystories.simulation.ColonySnapshot;
 import com.colonystories.simulation.ColonySnapshot.*;
+import com.colonystories.simulation.MindState;
 import com.colonystories.economy.internal.FoodPlot;
 
 import java.sql.*;
@@ -109,6 +110,7 @@ final class ColonyTables {
                   units INTEGER NOT NULL)
                 """);
         ScarcityTables.create(sql);
+        MindTables.create(sql);
         NavigationTables.create(sql);
     }
 
@@ -243,6 +245,7 @@ final class ColonyTables {
             row.executeBatch();
         }
         ScarcityTables.write(db, colony.colonists(), width);
+        MindTables.write(db, colony.colonists(), width);
         NavigationTables.write(db, colony.navigation(), width);
         writeConstructionResources(db, colony, width);
     }
@@ -272,7 +275,7 @@ final class ColonyTables {
         }
     }
 
-    private static void writeJob(PreparedStatement row, int start, Job job, int width) throws SQLException {
+    static void writeJob(PreparedStatement row, int start, Job job, int width) throws SQLException {
         row.setString(start, job.action().name());
         row.setLong(start + 1, job.buildingId());
         row.setObject(start + 2, job.source() == null ? null : index(job.source(), width));
@@ -371,6 +374,7 @@ final class ColonyTables {
         }
         List<Colonist> people = new ArrayList<>();
         var scarcity = schema < 8 ? ScarcityTables.Histories.EMPTY : ScarcityTables.read(db, width, height, schema);
+        var minds = schema < 13 ? Map.<Long, MindState>of() : MindTables.read(db, width, height, schema);
         try (Statement sql = db.createStatement();
                 ResultSet rows = sql.executeQuery("SELECT * FROM colonists ORDER BY id")) {
             while (rows.next()) {
@@ -394,7 +398,8 @@ final class ColonyTables {
                                 experience.getOrDefault(id, Map.of()),
                                 schema < 6 ? 0 : requiredInt(rows, "boldness_adjustment"),
                                 schema < 7 ? 0 : requiredInt(rows, "fatigue"),
-                                scarcity.forColonist(id, schema < 9 ? 0 : requiredInt(rows, "generosity_adjustment"))));
+                                scarcity.forColonist(id, schema < 9 ? 0 : requiredInt(rows, "generosity_adjustment")),
+                                minds.getOrDefault(id, MindState.EMPTY)));
             }
         }
         Map<Cell, FoodPlot> foodPlots = new TreeMap<>();
@@ -427,7 +432,7 @@ final class ColonyTables {
                 rocks, doors, dismantling, pending, schema < 12 ? Map.of() : NavigationTables.read(db, width, height));
     }
 
-    private static Job readJob(ResultSet row, int width, int height, Resource resource, int schema) throws SQLException {
+    static Job readJob(ResultSet row, int width, int height, Resource resource, int schema) throws SQLException {
         Action action = Action.valueOf(row.getString("action_name"));
         long building = row.getLong("building_id");
         Cell source = cell(row, "source_cell", width, height);
