@@ -79,10 +79,10 @@ La tierra, el césped, la arena y la piedra son transitables con costos definido
 El agua bloquea el paso en el MVP. Los pisos se construyen únicamente sobre suelo
 compatible; no funcionan como puentes ni eliminan obstáculos por sí solos.
 
-Los árboles y rocas son recursos finitos. Una orden de recolectar los convierte
-en trabajos para el rol recolector y produce madera, piedra o comida según su
-definición. El obstáculo solo se retira al completar el trabajo y confirmar dónde
-quedan sus productos. Si falta espacio, el trabajo espera con un motivo visible.
+Los árboles y rocas son recursos finitos. Una designación de recolección crea
+trabajos que los colonos pueden elegir y que producen madera, piedra o comida
+según el recurso. El obstáculo solo se retira al completar el trabajo y confirmar
+dónde quedan sus productos. Si falta espacio, el trabajo espera con un motivo visible.
 
 El césped del terreno es una superficie. Las plantas comestibles, cuando se usen,
 son recursos con cantidad consumible explícita. Consumirlas o recolectarlas
@@ -124,7 +124,7 @@ habitaciones a ambos lados. Una región conectada al borde del mapa se considera
 exterior. Los muebles no crean recintos. Al cambiar los límites se recalculan las
 regiones afectadas; sus índices son datos derivados.
 
-Los techos y sus posibles efectos quedan para una ampliación posterior.
+Los efectos de los techos sobre la simulación quedan para una ampliación posterior.
 
 ## Almacenes como zonas de acopio
 
@@ -164,9 +164,8 @@ Colocar plano
   → actualizar ocupación, navegación y habitaciones
 ```
 
-La designación de construcción es una orden para la colonia: crea trabajos
-asignables a roles. Una orden directa también puede asignar un trabajo a un
-ciudadano capaz de ejecutarlo, respetando las prioridades del MVP.
+La designación de construcción crea trabajos en la colonia. Cada colono decide
+si toma uno según su intención, oficio y las oportunidades accesibles.
 
 El plano es transitable mientras la estructura no esté terminada. El constructor
 trabaja desde un punto reservado válido y fuera de las celdas que la obra va a
@@ -197,23 +196,21 @@ Antes de cada paso se revalida el siguiente destino. Una pared nueva provoca
 recálculo de la ruta o bloqueo explícito, sin atravesarla ni abandonar reservas.
 Cerrar una puerta sobre un ocupante espera hasta que su casilla quede libre.
 
-Los puntos de aparición siempre son transitables y quedan dentro del mapa. Las
-órdenes sobre destinos fuera de límites se rechazan antes de crear trabajos.
+Los puntos de aparición siempre son transitables y quedan dentro del mapa.
+Se validan los límites de las designaciones antes de crear trabajos.
 
 ## Ciudadanos, roles y animales en el mapa
 
-Los roles iniciales son transportista, constructor y recolector. Definen trabajos
-permitidos y prioridades fijas; no generan intenciones sociales.
-
-Los ciudadanos reciben órdenes de movimiento, transporte, recolección,
-construcción, desmontaje y apertura o cierre de puertas. Las designaciones de
-colonia generan trabajos para esos roles. Comer y descansar usan reglas por umbral.
+Los oficios orientan qué trabajos considera un colono. Sus deseos, necesidades y
+las oportunidades accesibles determinan su intención. Las designaciones crean
+trabajos de transporte, recolección, construcción y desmontaje. Los colonos abren
+puertas cuando su ruta lo requiere y buscan comida o descanso según sus necesidades.
 
 La primera especie animal actúa por instinto: busca alimento compatible y accesible,
 evita amenazas, descansa y deambula. Su percepción se limita al radio definido para la especie;
 las entidades consideradas amenaza también se definen allí. Las paredes y las
-puertas cerradas restringen sus recorridos. No recibe trabajos de ciudadano ni
-órdenes narrativas. Consumir alimento respeta cantidades y reservas existentes.
+puertas cerradas restringen sus recorridos. Consumir alimento respeta cantidades
+y reservas existentes.
 
 ## Representación e interacción
 
@@ -251,21 +248,21 @@ Toda la instantánea se confirma en una única transacción; la captura se reali
 al terminar un tick. El escritor en segundo plano sigue pendiente para M4.
 
 Se guardan dimensiones, semilla, terreno, pisos, entidades, huellas, estados de
-puertas, pilas y ubicaciones, zonas, obras con materiales y progreso, órdenes y
-reservas. La semilla sola no sustituye el estado modificado. Los índices espaciales,
-habitaciones y cachés de rutas se reconstruyen y validan al cargar.
+puertas, pilas y ubicaciones, zonas, obras con materiales y progreso, intenciones,
+trabajos y reservas. La semilla sola no sustituye el estado modificado. Los índices
+espaciales, habitaciones y cachés de rutas se reconstruyen y validan al cargar.
 
 Escenario de aceptación del mapa para el MVP:
 
 1. Iniciar un mapa con suelo, agua, árboles, rocas, comida, ciudadanos y animales.
-2. Recolectar un árbol y una roca; llevar sus productos a una zona de acopio.
+2. Marcar un árbol y una roca y comprobar que los colonos recolectan y acopian
+   sus productos.
 3. Designar un recinto con paredes y puerta, colocar piso y construir una cama.
 4. Verificar materiales, puntos de trabajo y ausencia de solapamientos inválidos.
-5. Ordenar al ciudadano entrar; comprobar que puede abrir la puerta y usar la cama.
+5. Comprobar que un colono que quiere descansar abre la puerta y usa la cama.
 6. Comprobar que un animal no atraviesa agua, paredes ni puertas cerradas.
 7. Cerrar un paso durante un transporte; recalcular o informar bloqueo sin perder recursos.
 8. Cancelar una obra y desmontar una pared, conservando las cantidades correspondientes.
 9. Guardar a mitad de obra y transporte, cargar y continuar con el mismo estado lógico.
 
-El escenario verifica reglas del mundo y ejecución de instrucciones; no requiere
-recuerdos, relaciones, historias, crónicas ni LLM.
+El escenario verifica las decisiones de los colonos y sus efectos sobre el mundo.

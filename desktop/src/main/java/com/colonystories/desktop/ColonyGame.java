@@ -104,7 +104,7 @@ final class ColonyGame extends ApplicationAdapter {
     private ReadEconomy.View economy, illustrationEconomy;
     private WorldCalendar.Reading calendar;
     private Path saveFile;
-    private boolean dirty, grid, closingApp, showInterior, showResidents;
+    private boolean dirty, grid, closingApp, showRoofs, showInterior, showResidents;
     private int rotation;
     private float displayScale = 1f;
     private Tool tool = Tool.INSPECT;
@@ -406,7 +406,7 @@ final class ColonyGame extends ApplicationAdapter {
         stockFilter = StockFilter.WOOD;
         planting = Crop.VEGETABLE;
         personId = buildingId = 0;
-        showInterior = showResidents = false;
+        showRoofs = showInterior = showResidents = false;
         selected = hover = null;
         rotation = 0;
         grid = false;
@@ -546,7 +546,9 @@ final class ColonyGame extends ApplicationAdapter {
         bar.add(ui.command("Grilla", CommandIcon.GRID, null, grid, () -> {
             grid = !grid;
             hud();
-        })).height(34);
+        })).height(34).padRight(4);
+        bar.add(ui.command("Techos", CommandIcon.ROOF, Input.Keys.toString(Input.Keys.T),
+                showRoofs, this::toggleRoofs)).height(34);
         bar.add().expandX();
     }
 
@@ -650,10 +652,12 @@ final class ColonyGame extends ApplicationAdapter {
                     .padTop(12)
                     .row();
         } else if (buildingId != 0) {
-            side.add(ui.button(showInterior ? "Ver exterior" : "Ver interior", showInterior, () -> {
-                showInterior = !showInterior;
-                hud();
-            })).height(36).padTop(12).row();
+            if (showRoofs) {
+                side.add(ui.button(showInterior ? "Ver exterior" : "Ver interior", showInterior, () -> {
+                    showInterior = !showInterior;
+                    hud();
+                })).height(36).padTop(12).row();
+            }
         } else if (tool == Tool.INSPECT && selected != null && economy.plotAt(selected) != null) {
             side.add(ui.button("Retirar cultivo", false, () -> {
                 if (useCases.execute(Designations.REMOVE_PLANTING, new Designations.Removal(world, selected))) {
@@ -893,6 +897,11 @@ final class ColonyGame extends ApplicationAdapter {
     private void togglePause() {
         useCases.execute(Playback.TOGGLE_PAUSE, null);
         updateHud();
+    }
+
+    private void toggleRoofs() {
+        showRoofs = !showRoofs;
+        hud();
     }
 
     private void cycleSpeed() {
@@ -1148,6 +1157,7 @@ final class ColonyGame extends ApplicationAdapter {
             }
             switch (key) {
                 case Input.Keys.SPACE -> togglePause();
+                case Input.Keys.T -> toggleRoofs();
                 case Input.Keys.R -> {
                     if (tool == Tool.BUILD) rotate();
                 }
@@ -1190,16 +1200,16 @@ final class ColonyGame extends ApplicationAdapter {
         batch.setProjectionMatrix(stage.getCamera().combined);
         batch.begin();
         if (screen == Screen.COLONY) {
-            map.draw(batch, view, economy, grid, personId, showInterior ? buildingId : 0, selected);
+            map.draw(batch, view, economy, grid, showRoofs, personId, showInterior ? buildingId : 0, selected);
             if (hover != null && tool == Tool.BUILD && placement != null)
                 map.preview(batch, blueprint, hover, rotation, placement);
             else if (hover != null && tool.selectsArea())
                 map.selection(batch, dragStart == null ? hover : dragStart, hover,
                         view.map(), tool == Tool.CLEAR);
         } else if (world != null) {
-            scenery.draw(batch, view, economy, false, 0, 0, null);
+            scenery.draw(batch, view, economy, false, showRoofs, 0, 0, null);
         } else {
-            scenery.draw(batch, illustration, illustrationEconomy, false, 0, 0, null);
+            scenery.draw(batch, illustration, illustrationEconomy, false, true, 0, 0, null);
         }
         batch.setColor(Color.WHITE);
         batch.end();

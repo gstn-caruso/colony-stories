@@ -322,14 +322,14 @@ Los siguientes puntos corresponden a los animales con navegación y estado indiv
 - [ ] Mostrar la regla de instinto y el estado actual en el inspector.
 - [ ] Incorporar especie, instintos y acción en curso al guardado y verificar su continuidad.
 
-Aceptación: un animal actúa según los estímulos y umbrales de su especie,
-sin recibir roles ni órdenes de trabajo. La huida tiene precedencia sobre
-alimentarse cuando detecta peligro. Un destino inaccesible no bloquea su estado
+Un animal actúa según los estímulos y umbrales de su especie. Al detectar
+peligro, la huida tiene precedencia sobre alimentarse. Un destino inaccesible no bloquea su estado
 indefinidamente. Guardar y cargar conserva la continuidad de su comportamiento.
 
 ## M6 — Cierre del MVP y medición
 
-- [ ] Integrar órdenes, roles, comida, transporte, construcción, descanso y animales.
+- [ ] Integrar deseos, intenciones, oficios, comida, transporte, construcción,
+      descanso y animales.
 - [ ] Completar el escenario del mapa: extraer, acopiar, construir un recinto,
       atravesar su puerta, bloquear un paso y continuar después de guardar/cargar.
 - [ ] Ajustar una colonia inicial de 10–20 ciudadanos, animales y un mapa representativo.
@@ -364,19 +364,19 @@ Alcance previsto:
 - [ ] Solicitar propuestas estructuradas de escenas y continuaciones que utilicen
       mecánicas implementadas, con desenlaces abiertos a agentes y jugador.
 - [ ] Validar propuestas y volver a comprobar sus condiciones contra el mundo
-      actual antes de convertirlas en órdenes programadas.
+      actual antes de programar cambios en la colonia.
 - [ ] Ejecutar consultas ocasionales y asíncronas, con límites de tiempo, frecuencia
       y consumo; mantener reglas y plantillas disponibles ante fallo o desconexión.
-- [ ] Guardar el estado de los arcos, las propuestas aceptadas y las órdenes
-      resultantes con su tick de aplicación, evitando duplicarlas al cargar.
+- [ ] Guardar el estado de los arcos, las propuestas aceptadas y los cambios
+      programados con su tick de aplicación, evitando duplicarlos al cargar.
 - [ ] Comparar el mismo escenario con y sin LLM: coherencia, variedad, influencia
       real de las decisiones, latencia y costo o consumo de recursos.
 
 Los diálogos, cartas y pensamientos contextualizados podrán ampliar esta iteración
 después de validar crónicas y tramas. Deben respetar el conocimiento de cada
 personaje y distinguir hechos de sospechas. No se prevé consultar al LLM por
-ciudadano y por tick. Las órdenes, los roles y las reglas de instinto continúan
-siendo la base de ejecución; una propuesta narrativa respeta esas prioridades.
+ciudadano y por tick. Los colonos responden a las oportunidades narrativas según
+sus propias intenciones, y los animales siguen las reglas de su especie.
 
 Aceptación: el escenario de Ana y Bruno produce una crónica consistente y un arco
 personal que admite distintas resoluciones según las acciones del mundo. Las

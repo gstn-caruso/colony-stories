@@ -24,7 +24,7 @@ final class PixelArt implements Disposable {
     private static final int BUILDING_PIXELS_PER_TILE = 16;
 
     enum CommandIcon {
-        INSPECT, CHOP, STOCK, BUILD, CLEAR, HARVEST, PLANT, GRID
+        INSPECT, CHOP, STOCK, BUILD, CLEAR, HARVEST, PLANT, GRID, ROOF
     }
 
     private final Pixmap atlas = new Pixmap(512, 256, Pixmap.Format.RGBA8888);
@@ -228,6 +228,7 @@ final class PixelArt implements Disposable {
                 c.line(10, 3, 10, 18);
                 c.line(3, 10, 18, 10);
             }
+            case ROOF -> c.line(2, 12, 6, 5, 16, 5, 20, 12, 2, 12);
         }
         return finish(c);
     }
