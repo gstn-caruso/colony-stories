@@ -39,7 +39,9 @@ internal class PixelArt : Disposable {
     private var cuteFantasyLoaded = false
     val ground: Array<Array<TextureRegion>>
     val forest: Array<TextureRegion>
-    val settlers: Array<TextureRegion>
+    private val settlers: Array<TextureRegion>
+
+    fun settlerPortrait(id: Long): TextureRegion = settlers[((id - 1) % settlers.size).toInt()]
     val lettuces: Array<TextureRegion>
     val commands: EnumMap<CommandIcon, TextureRegion> =
         EnumMap<CommandIcon, TextureRegion>(CommandIcon::class.java)

@@ -121,26 +121,16 @@ object Inspection {
         val cell = input.cell
         val colony = input.world.colony()
         val building = colony.buildingAt(cell) ?: colony.floorAt(cell)
-        val people = input.view.colonists
+        val people = input.view.colonists.filter { it.position == cell }
         val hens = input.view.hens.filter { it.position == cell }
-        if (hens.isNotEmpty()) {
+        val previousPerson = people.indexOfFirst { it.id == input.previousPersonId }
+        if (previousPerson < 0) {
             val previous = hens.indexOfFirst { it.id == input.previousHenId }
-            val personIsSelected = people.any { it.id == input.previousPersonId && it.position == cell }
             val hen = hens.getOrNull(previous + 1)
-            if (hen != null && !personIsSelected) return Selection(0, 0, null, henId = hen.id)
-            if (!personIsSelected) {
-                val person = people.firstOrNull { it.position == cell }
-                if (person != null) return Selection(person.id, 0, null)
-            }
-            return Selection(0, building?.id ?: 0, cell)
+            if (hen != null) return Selection(0, 0, null, henId = hen.id)
         }
-        if (
-            building != null &&
-                people.any { it.id == input.previousPersonId && it.position == cell }
-        ) {
-            return Selection(0, building.id, cell)
-        }
-        val person = people.firstOrNull { it.position == cell && it.id != input.previousPersonId }
+        val person = people.getOrNull(previousPerson + 1)
+            ?: people.firstOrNull()?.takeIf { building == null && hens.isEmpty() && people.size > 1 }
         return if (person != null) Selection(person.id, 0, null)
         else Selection(0, building?.id ?: 0, cell)
     }

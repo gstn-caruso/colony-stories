@@ -83,7 +83,7 @@ private constructor(
 
     /** Check cross-entity references once at the save/load boundary, outside the tick loop. */
     fun validate(map: MapSnapshot, nextId: Long, tick: Long) {
-        require(colonists.size == 2) { "Se esperaban dos colonos" }
+        require(colonists.size >= 2) { "Se esperaban al menos dos colonos" }
         val ids: MutableSet<Long> = HashSet<Long>()
         val occupied: MutableSet<Cell> = HashSet<Cell>()
         val floors: MutableSet<Cell> = HashSet<Cell>()
