@@ -202,15 +202,17 @@ internal class RelationshipTest {
             world(relationships = mapOf(Direction(1, 3) to Relationship(2)))
         }
         assertThrows(IllegalArgumentException::class.java) {
-            world(lastConversation = Conversation(
-                tick = 1,
-                topic = Topic.SHARING,
-                initiatorId = 1,
-                listenerId = 3,
-                initiatorFavorsIdeal = true,
-                listenerFavorsIdeal = false,
-                lastTieStarterId = null,
-            ))
+            world(
+                lastConversation = Conversation(
+                    tick = 1,
+                    topic = Topic.SHARING,
+                    initiatorId = 1,
+                    listenerId = 3,
+                    initiatorFavorsIdeal = true,
+                    listenerFavorsIdeal = false,
+                    lastTieStarterId = null,
+                )
+            )
         }
     }
 
