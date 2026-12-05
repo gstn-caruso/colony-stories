@@ -168,6 +168,8 @@ internal class MapPainter(
                 ) {
                     rect(b, x(c) + tile - 2, y(c), 2f, tile, "b9ccb1")
                 }
+                val wear = map.groundWear[c]?.intensity ?: 0
+                if (wear > 0) drawTrail(b, map, c, wear)
                 val floor = floors.get(c)
                 if (floor != null && floor.complete) drawPiece(b, floor.type, c, 0, Color.WHITE)
                 if (grid) {
@@ -348,6 +350,25 @@ internal class MapPainter(
             }
         }
         b.setColor(Color.WHITE)
+    }
+
+    private fun drawTrail(b: Batch, map: MapSnapshot, cell: Cell, intensity: Int) {
+        val north = cell.plus(0, 1)
+        val east = cell.plus(1, 0)
+        var edges = 0
+        if ((map.groundWear[north]?.intensity ?: 0) > 0) edges = edges or PixelArt.TRAIL_NORTH
+        if ((map.groundWear[east]?.intensity ?: 0) > 0) edges = edges or PixelArt.TRAIL_EAST
+        if ((map.groundWear[cell.plus(0, -1)]?.intensity ?: 0) > 0) edges = edges or PixelArt.TRAIL_SOUTH
+        if ((map.groundWear[cell.plus(-1, 0)]?.intensity ?: 0) > 0) edges = edges or PixelArt.TRAIL_WEST
+        val tint = when (intensity) {
+            1 -> "8b754b58"
+            2 -> "8b70448e"
+            else -> "8e7041cd"
+        }
+        b.setColor(color(tint))
+        val x = x(cell)
+        val y = y(cell)
+        b.draw(art.trails[edges], x, y, x(east) - x, y(north) - y)
     }
 
     private fun settlerOffset(index: Int, count: Int): Float =

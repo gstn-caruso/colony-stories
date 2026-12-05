@@ -256,7 +256,7 @@ internal class H2SaveRepositoryTest {
             db.createStatement().use { sql ->
                 sql.executeQuery("SELECT schema_version FROM world_metadata").use { rows ->
                     assertTrue(rows.next())
-                    assertEquals(17, rows.getInt(1))
+                    assertEquals(19, rows.getInt(1))
                 }
             }
         }

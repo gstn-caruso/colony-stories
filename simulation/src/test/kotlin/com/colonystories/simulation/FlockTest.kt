@@ -66,6 +66,7 @@ internal class FlockTest {
         assertEquals(0, world.colony().forageAt(soil))
         assertEquals(0, world.colony().forageAt(grass))
         assertTrue(world.hens().all { it.position !in layout.footprint })
+        assertTrue(world.snapshot().map.groundWear.isEmpty())
 
         until(world) { world.hens().none { it.position == layout.door } }
         assertTrue(world.colony().setDoorOpen(coop.id, false))

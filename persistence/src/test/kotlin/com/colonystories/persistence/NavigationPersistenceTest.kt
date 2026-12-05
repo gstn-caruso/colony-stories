@@ -20,7 +20,8 @@ internal class NavigationPersistenceTest {
     @Test
     fun resumesAnUnfinishedSearchWithTheSameBudgetAndReservations() {
         val file = directory!!.resolve("busqueda.mv.db")
-        val world: WorldState = distantPickup()
+        val mark = Cell(50, 1)
+        val world = distantPickup(mapOf(mark to GroundWear(12, 1)))
         world.advanceTicks(1)
         assertEquals(
             256,
@@ -29,6 +30,7 @@ internal class NavigationPersistenceTest {
         assertTrue(
             navigation(world).search.count { visit -> !visit.explored } > 1
         )
+        assertEquals(1, navigation(world).search.first { it.cell == mark }.markedSteps)
         assertEquals(ColonySnapshot.Action.PICK_UP, courier(world).job.action)
         assertEquals(0, courier(world).cargo)
         assertEquals(4, world.colony().snapshot().unitsAt(DISTANT_PILE, Resource.WOOD))
@@ -36,6 +38,83 @@ internal class NavigationPersistenceTest {
         val resumed = roundTrip(file, world)
         verifyContinuation(world, resumed, 317)
         assertEquals(4, resumed.colony().snapshot().unitsAt(DISTANT_STORAGE, Resource.WOOD))
+    }
+
+    @Test
+    fun resumesBeforeMidnightWithFootstepsStillWaitingToBecomeWear() {
+        val storage = Cell(6, 1)
+        val firstMark = Cell(2, 1)
+        val wornGround = Cell(3, 1)
+        val map = withWear(corridor(8), mapOf(firstMark to GroundWear(0, 11), wornGround to GroundWear(22, 3)))
+        val courier = Colonist(1, "Alba", START, Role.HAUL, 4, Job(Action.DELIVER, 0, null, storage, 4))
+        val world = fixture(map, courier, emptyMap(), storage, tick = 76)
+        world.advanceTicks(3)
+        assertEquals(GroundWear(0, 12), world.snapshot().map.groundWear[firstMark])
+
+        val resumed = roundTrip(directory!!.resolve("antes-de-medianoche.mv.db"), world)
+        verifyContinuation(world, resumed, 1)
+        val wear = resumed.snapshot().map.groundWear
+        assertEquals(GroundWear(12, 0), wear[firstMark])
+        assertEquals(GroundWear(24, 0), wear[wornGround])
+        assertEquals(GroundWear(0, 1), wear[Cell(5, 1)])
+        verifyContinuation(world, resumed, 122)
+    }
+
+    @Test
+    fun schemaSeventeenLoadsPendingNavigationWithCleanGroundAndCanBeSavedAgain() {
+        val file = directory!!.resolve("esquema-17.mv.db")
+        val world = distantPickup()
+        world.advanceTicks(1)
+        repository.save(file, world.snapshot())
+        rawConnection(file).use { db ->
+            db.createStatement().use { sql ->
+                sql.execute("DROP TABLE ground_wear")
+                sql.execute("ALTER TABLE navigation_cells DROP CONSTRAINT colonist_navigation_marked_steps")
+                sql.execute("ALTER TABLE navigation_cells DROP COLUMN marked_steps")
+                sql.executeUpdate("UPDATE world_metadata SET schema_version = 17")
+            }
+        }
+
+        val legacy = repository.load(file)
+        assertEquals(world.snapshot(), legacy)
+        assertTrue(legacy.map.groundWear.isEmpty())
+        val resumed = restore(legacy)
+        verifyContinuation(world, resumed, 317)
+        assertEquals(4, resumed.colony().snapshot().unitsAt(DISTANT_STORAGE, Resource.WOOD))
+        roundTrip(file, resumed)
+        rawConnection(file).use { db ->
+            db.createStatement().use { sql ->
+                sql.executeQuery("SELECT schema_version FROM world_metadata").use { rows ->
+                    assertTrue(rows.next())
+                    assertEquals(19, rows.getInt(1))
+                }
+            }
+        }
+    }
+
+    @Test
+    fun schemaEighteenKeepsWearAndRestartsSearchesWhenMarksChange() {
+        val file = directory!!.resolve("esquema-18.mv.db")
+        val mark = Cell(50, 1)
+        val world = distantPickup(mapOf(mark to GroundWear(12, 2)))
+        world.advanceTicks(1)
+        assertEquals(1, navigation(world).search.first { it.cell == mark }.markedSteps)
+        repository.save(file, world.snapshot())
+        rawConnection(file).use { db ->
+            db.createStatement().use { sql ->
+                sql.executeUpdate("UPDATE world_metadata SET schema_version = 18")
+                sql.executeUpdate("UPDATE ground_wear SET wear = 8")
+            }
+        }
+
+        val loaded = repository.load(file)
+        assertEquals(GroundWear(8, 2), loaded.map.groundWear[mark])
+        assertTrue(loaded.colony!!.navigation.isEmpty())
+        val resumed = restore(loaded)
+        assertEquals(courier(world).job, courier(resumed).job)
+        resumed.advanceTicks(1)
+        assertEquals(256, navigation(resumed).search.count { it.explored })
+        assertTrue(navigation(resumed).search.all { it.markedSteps == 0 })
     }
 
     @Test
@@ -149,13 +228,13 @@ internal class NavigationPersistenceTest {
             }
         }
 
-        private fun distantPickup(): WorldState {
+        private fun distantPickup(wear: Map<Cell, GroundWear> = emptyMap()): WorldState {
             val pickup = Job(ColonySnapshot.Action.PICK_UP, 0, DISTANT_PILE, DISTANT_STORAGE, 4)
             val colonist = Colonist(1, "Alba", START, ColonySnapshot.Role.HAUL, 0, pickup)
             val map: WorldMap = corridor(320)
             for (x in 0..319) map.setTerrain(x, 0, Terrain.GRASS)
             return Companion.fixture(
-                map,
+                withWear(map, wear),
                 colonist,
                 mapOf(DISTANT_PILE to ItemStack(Resource.WOOD, 4)),
                 DISTANT_STORAGE,
@@ -168,11 +247,17 @@ internal class NavigationPersistenceTest {
             return map
         }
 
+        private fun withWear(map: WorldMap, wear: Map<Cell, GroundWear>): WorldMap {
+            val snapshot = map.snapshot()
+            return WorldMap.restore(MapSnapshot(snapshot.width, snapshot.height, snapshot.terrain, wear))
+        }
+
         private fun fixture(
             map: WorldMap,
             colonist: Colonist,
             piles: Map<Cell, ItemStack>,
             storage: Cell,
+            tick: Long = 0,
         ): WorldState {
             val other = Colonist(2, "Bruno", Cell(1, 3), ColonySnapshot.Role.FREE, 0, Job.IDLE)
             val colony =
@@ -187,7 +272,7 @@ internal class NavigationPersistenceTest {
             return restore(
                 WorldSnapshot(
                     "Navegación",
-                    0,
+                    tick,
                     3,
                     42,
                     42,

@@ -91,7 +91,16 @@ cada trabajo, como la madurez de un cultivo, determinan cuándo está disponible
 
 Los colonos siguen la ruta que tarda menos ticks. Entrar en tierra o pasto
 lleva 1 tick, y entrar en arena o piedra lleva 2. Abrir una puerta cerrada suma
-1 tick. El agua bloquea el paso.
+1 tick. El agua bloquea el paso. Entre rutas de la misma duración, prefieren
+la que pasa por más casillas marcadas.
+
+Cada vez que un colono termina de entrar en una casilla de pasto o tierra
+expuesta deja una pisada. Al cambiar el día, cada pisada suma un punto de
+desgaste, hasta 24 por casilla. Las huellas aparecen con 12 puntos, se hacen más
+visibles con 18 y quedan bien marcadas con 24. Las casillas marcadas que
+comparten un borde forman senderos. Cada día sin pisadas resta 2 puntos.
+Reemplazar el terreno, plantar un cultivo o terminar una construcción sobre la
+casilla borra sus huellas. Las gallinas y los colonos quietos no dejan pisadas.
 
 La osadía va de 0 a 4 y empieza entre 1 y 3 según la semilla y el ID del colono.
 Mientras tenga trabajo de su oficio, el puntaje de otro trabajo debe superarlo
@@ -232,6 +241,11 @@ El esquema 17 guarda el consumo de forraje y, por gallina, sus necesidades,
 instinto, ruta y avance de puesta. Al recuperar una partida anterior se creará
 una pareja de ponedoras por gallinero terminado y se conservarán los huevos,
 el avance de puesta y el estado de la puerta.
+El esquema 18 guarda el desgaste del suelo, las pisadas acumuladas del día y
+la puntuación de las búsquedas de ruta pendientes. Las partidas anteriores
+abren con el suelo sin huellas. El esquema 19 aplica los nuevos umbrales al
+desgaste guardado. Si cambia qué casillas están marcadas, recalcula las
+búsquedas pendientes al continuar.
 La fecha y el clima se reconstruyen con el tick y la semilla.
 Las partidas del esquema 8 conservan sus recuerdos y cesiones. La entrega empieza
 en el valor que corresponde a la semilla y el ID de cada colono.
@@ -346,3 +360,12 @@ después de compartir el costo de paso del mapa y ampliar cada búsqueda solo
 hasta los destinos consultados. Las cuatro poblaciones produjeron las mismas
 instantáneas finales antes y después del cambio. La medición cubre la simulación
 y el guardado. En escritorio se probaron ambos escenarios en Linux.
+
+La repetición de M6 para los senderos usó el mismo equipo y escenario. El p95
+quedó por debajo de 6,25 ms con las dos poblaciones verificadas. El desempate
+puede cambiar los recorridos de la colonia durante la medición.
+
+| Habitantes | p95 antes (ms/tick) | p95 con senderos (ms/tick) |
+|---:|---:|---:|
+| 12 | 2,207 | 2,237 |
+| 32 | 5,385 | 4,653 |

@@ -80,9 +80,10 @@ internal constructor(
             addBuilding(site)
             if (site.complete) blocked.addAll(layouts.get(site.id)!!.blocked)
         }
+        val trailDistances = map::trailDistances
         for (person in state.colonists) {
             people.put(person.id, person)
-            navigators.put(person.id, Navigator(state.navigation.get(person.id)))
+            navigators.put(person.id, Navigator(state.navigation.get(person.id), trailDistances))
         }
         professionSlots.putAll(state.professionSlots)
         doors.putAll(state.doors)
@@ -324,6 +325,7 @@ internal constructor(
             )
         )
             return false
+        if (map.clearWear(cell)) trailMarksChanged()
         cancelJobs({ job: Job -> Economy.isStorageTransferTo(job, cell) })
         return true
     }
@@ -336,8 +338,7 @@ internal constructor(
 
     private fun fertile(cell: Cell): Boolean {
         if (!map.contains(cell.x, cell.y)) return false
-        val terrain = map.terrainAt(cell.x, cell.y)
-        return terrain == Terrain.SOIL || terrain == Terrain.GRASS
+        return map.terrainAt(cell.x, cell.y).canWear()
     }
 
     fun forageAt(cell: Cell): Int = flock.forageAt(cell)
@@ -896,8 +897,14 @@ internal constructor(
             doorPassageChanged(next, true, navigator)
             return person
         }
-        val arrived = navigator.walk(map.terrainAt(next.x, next.y).movementTicks())
-        return if (arrived == null) person else person.move(arrived)
+        val terrain = map.terrainAt(next.x, next.y)
+        val arrived = navigator.walk(terrain.movementTicks()) ?: return person
+        if (terrain.canWear() && !economy.hasPlot(arrived) && !economy.hasBush(arrived) &&
+            buildingAt(arrived)?.complete != true && floorAt(arrived)?.complete != true
+        ) {
+            map.recordFootstep(arrived)
+        }
+        return person.move(arrived)
     }
 
     fun siteNeedsClearing(id: Long): Boolean {
@@ -1002,6 +1009,10 @@ internal constructor(
         routeCosts = null
         navigators.values.forEach({ obj: Navigator -> obj.invalidate() })
         flock.accessChanged()
+    }
+
+    internal fun trailMarksChanged() {
+        navigators.values.forEach(Navigator::invalidateSearch)
     }
 
     private fun doorPassageChanged(door: Cell, opened: Boolean, opener: Navigator?) {
@@ -2383,6 +2394,11 @@ internal constructor(
         val next = site.work()
         buildings.put(site.id, next)
         if (!site.complete && next.complete) {
+            var removedMark = false
+            for (cell in layouts.getValue(site.id).footprint) {
+                if (map.clearWear(cell)) removedMark = true
+            }
+            if (removedMark) trailMarksChanged()
             cancelJobs({ job: Job ->
                 (job.action == Action.CHOP ||
                     job.action == Action.HARVEST ||

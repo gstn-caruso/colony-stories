@@ -50,20 +50,21 @@ class WorldState private constructor(snapshot: WorldSnapshot) {
                 when (val command = pendingCommands.remove().command) {
                     is WorldCommand.SetTerrain -> {
                         val previous = map.terrainAt(command.x, command.y)
-                        map.setTerrain(command.x, command.y, command.terrain)
+                        val removedMark = map.setTerrain(command.x, command.y, command.terrain)
                         if (previous.movementTicks() != command.terrain.movementTicks()) {
                             colony?.navigationChanged()
+                        } else if (removedMark) {
+                            colony?.trailMarksChanged()
                         }
                     }
                 }
             }
-            if (colony != null) {
-                val day = WorldCalendar.dayIndex(tick)
-                if (day != WorldCalendar.dayIndex(followingTick)) {
-                    colony.finishDay(WorldCalendar.day(day, generationSeed))
-                }
-                colony.tick(followingTick)
+            val day = WorldCalendar.dayIndex(tick)
+            if (day != WorldCalendar.dayIndex(followingTick)) {
+                if (map.finishWearDay()) colony?.trailMarksChanged()
+                colony?.finishDay(WorldCalendar.day(day, generationSeed))
             }
+            colony?.tick(followingTick)
             tick = followingTick
         }
     }

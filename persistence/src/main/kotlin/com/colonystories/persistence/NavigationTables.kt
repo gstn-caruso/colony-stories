@@ -39,18 +39,30 @@ internal object NavigationTables {
             """
                 .trimIndent()
         )
+        if (owner == Owner.COLONIST) {
+            sql.execute(
+                """
+                ALTER TABLE ${owner.cells} ADD COLUMN IF NOT EXISTS marked_steps INTEGER NOT NULL DEFAULT 0
+                    CONSTRAINT colonist_navigation_marked_steps CHECK (marked_steps BETWEEN 0 AND COALESCE(travel_ticks, 0))
+                """.trimIndent()
+            )
+        }
     }
 
     @Throws(SQLException::class)
     fun write(db: Connection, states: Map<Long, NavigationSnapshot>, width: Int, owner: Owner = Owner.COLONIST) {
+        val storesMarks = owner == Owner.COLONIST
+        val scoreColumn = if (storesMarks) ", marked_steps" else ""
+        val scoreValue = if (storesMarks) ", ?" else ""
         db.prepareStatement(
                 "INSERT INTO ${owner.navigation} (${owner.id}, goal, step_ticks) VALUES (?, ?, ?)"
             )
             .use { navigation ->
                 db.prepareStatement(
                         """
-                        INSERT INTO ${owner.cells} (${owner.id}, cell_order, cell, previous_cell, travel_ticks, explored)
-                        VALUES (?, ?, ?, ?, ?, ?)
+                        INSERT INTO ${owner.cells}
+                        (${owner.id}, cell_order, cell, previous_cell, travel_ticks, explored$scoreColumn)
+                        VALUES (?, ?, ?, ?, ?, ?$scoreValue)
 
                         """
                             .trimIndent()
@@ -72,6 +84,7 @@ internal object NavigationTables {
                                 cells.setNull(4, Types.INTEGER)
                                 cells.setNull(5, Types.INTEGER)
                                 cells.setNull(6, Types.BOOLEAN)
+                                if (storesMarks) cells.setInt(7, 0)
                                 cells.addBatch()
                             }
                             for (visit in state.search) {
@@ -81,6 +94,7 @@ internal object NavigationTables {
                                 else cells.setInt(4, ColonyTables.index(visit.previous, width))
                                 cells.setInt(5, visit.ticks)
                                 cells.setBoolean(6, visit.explored)
+                                if (storesMarks) cells.setInt(7, visit.markedSteps)
                                 cells.addBatch()
                             }
                         }
@@ -93,14 +107,16 @@ internal object NavigationTables {
     @Throws(SQLException::class)
     fun read(
         db: Connection, width: Int, height: Int, owner: Owner = Owner.COLONIST,
+        hasMarkedSteps: Boolean = false,
     ): MutableMap<Long, NavigationSnapshot> {
+        val scoreColumn = if (hasMarkedSteps) "marked_steps" else "0 AS marked_steps"
         val states: MutableMap<Long, NavigationSnapshot> = TreeMap<Long, NavigationSnapshot>()
         db.createStatement().use { sql ->
             sql.executeQuery("SELECT ${owner.id}, goal, step_ticks FROM ${owner.navigation}").use {
                 navigation ->
                 db.prepareStatement(
                         """
-                        SELECT cell_order, cell, previous_cell, travel_ticks, explored
+                        SELECT cell_order, cell, previous_cell, travel_ticks, explored, $scoreColumn
                         FROM ${owner.cells} WHERE ${owner.id} = ? ORDER BY cell_order
 
                         """
@@ -137,6 +153,7 @@ internal object NavigationTables {
                                                 ),
                                                 ticks,
                                                 cells.getBoolean("explored"),
+                                                cells.getInt("marked_steps"),
                                             )
                                         )
                                 }

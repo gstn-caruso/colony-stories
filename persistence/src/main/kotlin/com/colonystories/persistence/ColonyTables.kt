@@ -358,7 +358,9 @@ internal object ColonyTables {
     }
 
     @Throws(SQLException::class)
-    fun read(db: Connection, width: Int, height: Int, schema: Int): ColonySnapshot? {
+    fun read(
+        db: Connection, width: Int, height: Int, schema: Int, restartTrailSearches: Boolean,
+    ): ColonySnapshot? {
         val legacy = schema == 2
         db.createStatement().use { sql ->
             sql.executeQuery("SELECT world_id FROM colony").use { rows ->
@@ -569,6 +571,11 @@ internal object ColonyTables {
                 }
             }
         }
+        val navigation = if (schema < 12) emptyMap() else {
+            NavigationTables.read(db, width, height, hasMarkedSteps = schema >= 18).apply {
+                if (restartTrailSearches) values.removeIf { it.search.isNotEmpty() }
+            }
+        }
         return ColonySnapshot(
             trees,
             bushes,
@@ -582,7 +589,7 @@ internal object ColonyTables {
             doors,
             dismantling,
             pending,
-            if (schema < 12) emptyMap() else NavigationTables.read(db, width, height),
+            navigation,
             if (schema < 15) emptyMap() else RelationshipTables.readRelationships(db),
             if (schema < 15) null else RelationshipTables.readConversation(db),
             if (schema < 16) emptyList() else ChronicleTables.read(db),
