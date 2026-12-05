@@ -20,7 +20,8 @@ enum class BuildingType(
     DOOR("Puerta", 1, 1, 2, 8),
     BED("Cama", 1, 2, 3, 12),
     WOOD_FLOOR("Piso de madera", 1, 1, 1, 4, Resource.WOOD),
-    STONE_FLOOR("Piso de piedra", 1, 1, 1, 4, Resource.STONE);
+    STONE_FLOOR("Piso de piedra", 1, 1, 1, 4, Resource.STONE),
+    TRADE_POST("Puesto comercial", 1, 1, 4, 16);
 
     val wood: Int
 
@@ -113,14 +114,14 @@ enum class BuildingType(
     }
 
     private fun pieceLayout(origin: Cell, rotation: Int): Layout {
-        if (this.isFloor) {
+        if (isFloor || this == TRADE_POST) {
             val stands: MutableList<Cell> = ArrayList<Cell>()
             stands.add(origin)
             stands.addAll(origin.neighbors())
             return BuildingType.Layout(
                 listOf(origin),
                 mutableListOf<Cell>(),
-                mutableListOf<Cell>(),
+                emptyList(),
                 null,
                 null,
                 mutableListOf<Cell>(),

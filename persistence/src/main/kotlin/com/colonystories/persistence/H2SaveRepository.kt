@@ -168,7 +168,7 @@ class H2SaveRepository : SaveRepository {
     }
 
     companion object {
-        private const val SCHEMA_VERSION = 19
+        private const val SCHEMA_VERSION = 20
         private const val CONTENT_VERSION = 1
         private const val FILE_SUFFIX = ".mv.db"
 

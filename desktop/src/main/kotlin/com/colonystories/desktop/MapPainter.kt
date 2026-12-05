@@ -464,6 +464,7 @@ internal class MapPainter(
             BuildingType.DOOR -> drawDoor(b, art.closedDoor, origin, rotation, tint)
             BuildingType.WOOD_FLOOR -> b.draw(art.floor, x(origin), y(origin!!), tile, tile)
             BuildingType.STONE_FLOOR -> b.draw(art.stoneFloor, x(origin), y(origin!!), tile, tile)
+            BuildingType.TRADE_POST -> b.draw(art.tradePost, x(origin), y(origin!!), tile, tile)
             BuildingType.BED -> {
                 val centerX = x(origin) + type.width(rotation) * tile / 2
                 val centerY = y(origin!!) + type.height(rotation) * tile / 2

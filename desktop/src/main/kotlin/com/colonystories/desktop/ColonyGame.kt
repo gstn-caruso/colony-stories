@@ -53,6 +53,7 @@ import com.colonystories.economy.ReadEconomy
 import com.colonystories.economy.ReadEconomy.ForageRequest
 import com.colonystories.economy.ReadEconomy.Goods
 import com.colonystories.economy.ReadEconomy.RockRequest
+import com.colonystories.economy.Trade
 import com.colonystories.inspection.Inspection
 import com.colonystories.inspection.Inspection.ActivityRequest
 import com.colonystories.inspection.Inspection.CellRequest
@@ -74,6 +75,8 @@ import com.colonystories.simulation.ColonySnapshot.DoorState
 import com.colonystories.simulation.ColonySnapshot.PendingReturn
 import com.colonystories.simulation.RoomPlan
 import com.colonystories.simulation.Terrain
+import com.colonystories.simulation.TradePact
+import com.colonystories.simulation.WorldCalendar
 import com.colonystories.simulation.WorldCalendar.Reading
 import com.colonystories.simulation.WorldSnapshot
 import com.colonystories.simulation.WorldState
@@ -184,6 +187,7 @@ internal class ColonyGame(
     private var stone: Label? = null
     private var cargo: Label? = null
     private var details: Label? = null
+    private var tradeButton: TextButton? = null
     private var notice: Label? = null
     private var play: TextButton? = null
     private var windowedOption: TextButton? = null
@@ -634,6 +638,7 @@ internal class ColonyGame(
 
         side = null
         details = null
+        tradeButton = null
         colonistInspector = null
         if (tool != Tool.INSPECT || selected != null || personId != 0L || henId != 0L) {
             val inspectorPanel = ui.hudPanel(Theme.PANEL)
@@ -959,6 +964,7 @@ internal class ColonyGame(
                     listOf(BuildingType.WOOD_FLOOR, BuildingType.STONE_FLOOR),
                     listOf(BuildingType.BED, BuildingType.CABIN),
                     listOf(BuildingType.DEPOT, BuildingType.COOP),
+                    listOf(BuildingType.TRADE_POST),
                 )) {
                 for (type in row) tools.add<TextButton?>(
                     ui.compactButton(
@@ -1153,6 +1159,11 @@ internal class ColonyGame(
             side.add<Table?>(doors).padTop(8f).row()
         }
         val dismantling = colonyView.dismantling.containsKey(buildingId)
+        if (site.type == BuildingType.TRADE_POST && !dismantling) {
+            val button = ui.button("Aceptar trueque", true) { changeTrade(site.id) }
+            tradeButton = button
+            side.add<TextButton?>(button).height(36f).padTop(8f).row()
+        }
         if (site.type == BuildingType.BED && !dismantling) {
             bedOwnerButton(side, "Sin dueño", 0)
             for (person in colonyView.colonists) bedOwnerButton(side, person.name, person.id)
@@ -1186,6 +1197,8 @@ internal class ColonyGame(
                         ) {
                             changed()
                             hud()
+                        } else if (colonyView.tradePact?.let { it.postId == site.id && !it.received } == true) {
+                            say("El puesto tiene un trueque en curso.")
                         } else {
                             say("Hay otra obra activa en la misma casilla.")
                         }
@@ -1195,6 +1208,45 @@ internal class ColonyGame(
             .height(36f)
             .padTop(8f)
             .row()
+    }
+
+    private fun changeTrade(postId: Long) {
+        val request = Trade.Request(world, postId)
+        val pact = colonyView.tradePact
+        val cancel = pact?.postId == postId && pact.arrivalTick == null
+        val command = if (cancel) Trade.CANCEL else Trade.ACCEPT
+        if (!useCases.execute(command, request)) return
+        changed()
+        feedback = if (cancel) "Trueque cancelado." else "Trueque aceptado."
+        updateHud()
+    }
+
+    private fun tradeText(postId: Long): String {
+        val offer = useCases.execute(Trade.OFFER, Trade.Request(world, postId))
+        val pact = offer.pact
+        val canCancel = pact?.postId == postId && pact.arrivalTick == null
+        tradeButton?.apply {
+            setText(if (canCancel) "Cancelar trueque" else "Aceptar trueque")
+            isDisabled = !canCancel && !offer.canAccept
+            color.a = if (isDisabled) .6f else 1f
+        }
+        val header = "${TradePact.NEIGHBOR}\n${TradePact.RATIONS} raciones por ${TradePact.WOOD} de madera" +
+            "\nRaciones libres en depósitos conectados · ${offer.freeRations}"
+        val detail = when {
+            pact == null || (pact.postId != postId && pact.received) ->
+                "Entrega un día después de la salida"
+            pact.postId != postId -> "Hay un trueque en curso en otro puesto"
+            pact.received -> "Último envío · madera recibida"
+            pact.arrivalTick == null ->
+                "Cargadas · ${pact.stagedRations} / ${TradePact.RATIONS}\nEntrega un día después de la salida"
+            else -> {
+                val arrival = checkNotNull(pact.arrivalTick)
+                val date = WorldCalendar.at(arrival, snapshot.generationSeed)
+                if (snapshot.tick >= arrival) "Entrega pendiente · liberá la casilla del puesto"
+                else "Madera en camino\nLlegada · ${colonyDate.format(date.day.date)} ${date.time}"
+            }
+        }
+        return "$header\n$detail" + storageText(selected)
     }
 
     private fun setDoor(open: Boolean) {
@@ -1375,6 +1427,7 @@ internal class ColonyGame(
                     BuildingType.CABIN -> "Refugio de dos plazas."
                     BuildingType.DEPOT -> "Las casillas interiores guardan madera, piedra y comida."
                     BuildingType.COOP -> "Aloja dos gallinas. Dejá pasto libre cerca de la entrada."
+                    BuildingType.TRADE_POST -> "Intercambia raciones del depósito por madera."
                 }
             if (usesTrace() && trace == null) return instruction + "\nCosto total · —"
             val cost = if (trace == null) blueprint.materialUnits else trace!!.cost
@@ -1454,7 +1507,9 @@ internal class ColonyGame(
             if (b.type == BuildingType.DOOR) return door.trimStart() + status
             val inside = b.layout().inside
             val use: String
-            if (b.type == BuildingType.COOP) {
+            if (b.type == BuildingType.TRADE_POST) {
+                use = tradeText(b.id)
+            } else if (b.type == BuildingType.COOP) {
                 use = coopText(b)
             } else if (b.type == BuildingType.CABIN) {
                 val occupants: Int = colonyView.colonists.count { it.position in inside }

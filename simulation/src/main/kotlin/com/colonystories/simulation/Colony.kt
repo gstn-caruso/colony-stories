@@ -62,6 +62,7 @@ internal constructor(
     private val relationships = state.relationships.toMutableMap()
     private var lastConversation = state.lastConversation
     private val chronicle = kotlin.collections.ArrayDeque(state.chronicle)
+    private var tradePact = state.tradePact
     private var rooms: Rooms? = null
 
     init {
@@ -125,7 +126,87 @@ internal constructor(
             chronicle,
             flock.snapshots(),
             flock.consumedForage(),
+            tradePact,
         )
+    }
+
+    data class TradeOffer(val freeRations: Int, val pact: TradePact?, val canAccept: Boolean)
+
+    fun tradeOffer(postId: Long): TradeOffer {
+        val post = buildings[postId]
+        val pact = tradePact
+        if (post == null || post.type != BuildingType.TRADE_POST || !post.complete ||
+            isDismantling(post) || !routePassable(post.origin)
+        ) return TradeOffer(0, pact, false)
+
+        val access = routesFrom(post.origin)
+        val free = buildings.values.sumOf { depot ->
+            if (depot.type != BuildingType.DEPOT || !depot.complete || isDismantling(depot)) 0
+            else layouts.getValue(depot.id).inside.sumOf { cell ->
+                if (access.distance(cell) < 0) 0 else economy.availableUnits(cell, Resource.FOOD, 0)
+            }
+        }
+        val canAccept = free >= TradePact.RATIONS && (pact == null || pact.received) &&
+            anyoneCanReach(listOf(post.origin))
+        return TradeOffer(free, pact, canAccept)
+    }
+
+    fun acceptTrade(postId: Long): Boolean {
+        if (!tradeOffer(postId).canAccept) return false
+        tradePact = TradePact(postId)
+        return true
+    }
+
+    fun cancelTrade(postId: Long): Boolean {
+        val pact = tradePact ?: return false
+        if (pact.postId != postId || pact.arrivalTick != null) return false
+        cancelJobs { job -> job.isTradeTransfer(postId) }
+        tradePact = null
+        if (pact.stagedRations > 0) {
+            val cell = buildings.getValue(postId).origin
+            if (!economy.deliver(cell, Resource.FOOD, pact.stagedRations, 0)) {
+                val pending = PendingReturn(cell, Resource.FOOD, pact.stagedRations)
+                if (!tryReturn(pending)) pendingReturns.add(pending)
+            }
+        }
+        return true
+    }
+
+    private fun Job.isTradeTransfer(postId: Long): Boolean =
+        buildingId == postId && transfers() && resource == Resource.FOOD
+
+    private fun remainingTradeRations(pact: TradePact, personId: Long): Int {
+        var remaining = TradePact.RATIONS - pact.stagedRations
+        for (other in people.values) {
+            if (other.id == personId) continue
+            if (other.job.isTradeTransfer(pact.postId)) remaining -= other.job.units
+            val paused = other.pausedJob
+            if (paused.action == Action.DELIVER && paused.isTradeTransfer(pact.postId)) {
+                remaining -= paused.units
+            }
+        }
+        return remaining
+    }
+
+    private fun tradeJob(person: Colonist, access: Routes): Job? {
+        val pact = tradePact ?: return null
+        if (pact.arrivalTick != null || person.cargo != 0) return null
+        val destination = buildings.getValue(pact.postId).origin
+        if (access.distance(destination) < 0) return null
+        return economy.transferJob(
+            person, access::distance, destination, pact.postId, Resource.FOOD,
+            remainingTradeRations(pact, person.id), 3, economy::isDepotStorage,
+        )
+    }
+
+    private fun receiveTrade(tick: Long) {
+        val pact = tradePact ?: return
+        val arrival = pact.arrivalTick ?: return
+        if (pact.received || tick < arrival) return
+        val destination = buildings.getValue(pact.postId).origin
+        if (routePassable(destination) && economy.deliver(destination, Resource.WOOD, TradePact.WOOD, 0)) {
+            tradePact = pact.copy(received = true)
+        }
     }
 
     private fun updateJob(previous: Colonist, next: Colonist): Colonist {
@@ -741,6 +822,7 @@ internal constructor(
         layout.footprint.forEach({ o: Cell -> occupancy(site.type).remove(o) })
         doors.remove(id)
         dismantling.remove(id)
+        if (tradePact?.postId == id) tradePact = null
         if (site.complete) {
             blocked.removeAll(layout.blocked)
             if (site.type == BuildingType.COOP) {
@@ -838,6 +920,8 @@ internal constructor(
         val site = buildings.get(id)
         if (site == null || !site.complete || isDismantling(site) || hasOtherLayerWork(site))
             return false
+        val pact = tradePact
+        if (pact?.postId == id && !pact.received) return false
         dismantling.put(id, 0)
         val layout: BuildingType.Layout = layouts.get(id)!!
         val nest: Cell? = if (site.type == BuildingType.COOP) layout.inside.first() else null
@@ -847,7 +931,9 @@ internal constructor(
                 (site.type == BuildingType.DEPOT &&
                     job.transfers() &&
                     job.buildingId == 0L &&
-                    layout.inside.contains(job.destination))
+                    layout.inside.contains(job.destination)) ||
+                (site.type == BuildingType.DEPOT && pact != null && job.action == Action.PICK_UP &&
+                    job.isTradeTransfer(pact.postId) && job.source in layout.inside)
         })
         return true
     }
@@ -1113,6 +1199,7 @@ internal constructor(
         for (role in Role.PROFESSIONS) claimWork(role, tick)
         claimWork(Role.FREE, tick)
         people.replaceAll { id: Long, person: Colonist -> updateJob(person, execute(person, tick)) }
+        receiveTrade(tick)
         if (!flock.isEmpty()) {
             val closingFootprints = buildings.values
                 .filter { !it.complete && it.progress + 1 == it.workNeeded() && it.suppliedWork() == it.workNeeded() }
@@ -1733,11 +1820,7 @@ internal constructor(
                         0,
                     )
 
-                Role.HAUL ->
-                    economy.storageJob(
-                        person,
-                        access::distance,
-                    )
+                Role.HAUL -> tradeJob(person, access) ?: economy.storageJob(person, access::distance)
 
                 Role.BUILD,
                 Role.FREE -> null
@@ -1956,6 +2039,7 @@ internal constructor(
             val target = buildings.get(job.buildingId)
             if (
                 job.transfers() &&
+                    job.resource == Resource.WOOD &&
                     target != null &&
                     target.complete &&
                     access.distance(
@@ -2163,7 +2247,10 @@ internal constructor(
             }
 
             Action.DELIVER -> {
-                if (job.buildingId == 0L) {
+                val pact = tradePact
+                if (pact != null && job.isTradeTransfer(pact.postId)) {
+                    tradePact = pact.stage(job.units, tick)
+                } else if (job.buildingId == 0L) {
                     if (
                         !economy.deliver(
                             job.destinationCell,
@@ -2356,6 +2443,12 @@ internal constructor(
     }
 
     private fun hasDeliverySpace(person: Colonist, job: Job, site: Building?): Boolean {
+        val pact = tradePact
+        if (pact != null && job.isTradeTransfer(pact.postId)) {
+            return pact.arrivalTick == null &&
+                (job.source == null || economy.isDepotStorage(job.source)) &&
+                remainingTradeRations(pact, person.id) >= job.units
+        }
         if (site == null)
             return economy.storageSpace(job.destinationCell, job.resource, person.id) >= job.units
         return (!site.complete || site.needsRepair()) &&

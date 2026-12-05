@@ -41,6 +41,7 @@ private constructor(
     val chronicle: List<ChronicleEntry>,
     val hens: List<HenSnapshot>,
     val forageConsumed: Map<Cell, Int>,
+    val tradePact: TradePact?,
 ) {
     internal fun withRocks(rocks: Map<Cell, Rock>): ColonySnapshot =
         copy(rocks = sortedSnapshot(rocks))
@@ -191,6 +192,17 @@ private constructor(
         val quarrying: MutableSet<Cell> = HashSet<Cell>()
         val reservedStands: MutableMap<Cell, Action> = HashMap<Cell, Action>()
         val peopleById: MutableMap<Long, Colonist> = HashMap<Long, Colonist>()
+        var tradeIncoming = 0
+        if (tradePact != null) {
+            val post = sites[tradePact.postId]
+            require(post?.type == BuildingType.TRADE_POST && post.complete &&
+                (tradePact.received || post.id !in dismantling)
+            ) { "Puesto comercial inválido" }
+            val arrival = tradePact.arrivalTick
+            require(arrival == null || (arrival - TradePact.TRAVEL_TICKS <= tick &&
+                (!tradePact.received || arrival <= tick))
+            ) { "Fecha de comercio inválida" }
+        }
         for (person in colonists) {
             checkId(ids, person.id, nextId)
             peopleById.put(person.id, person)
@@ -205,7 +217,21 @@ private constructor(
                     "Plaza de descanso reservada dos veces"
                 }
             }
-            if (
+            val paused = person.pausedJob
+            if (paused.action == Action.DELIVER && paused.buildingId == tradePact?.postId &&
+                paused.resource == Resource.FOOD
+            ) {
+                require(paused.destination == sites.getValue(paused.buildingId).origin &&
+                    person.cargoType == Resource.FOOD && person.cargo >= paused.units
+                ) { "Carga comercial pausada inválida" }
+                tradeIncoming += paused.units
+            }
+            if (job.transfers() && job.buildingId == tradePact?.postId && job.resource == Resource.FOOD) {
+                require(job.destination == sites.getValue(job.buildingId).origin) {
+                    "Destino comercial inválido"
+                }
+                tradeIncoming += job.units
+            } else if (
                 (job.transfers() && job.buildingId != 0L) ||
                     job.action == Action.WORK ||
                     job.action == Action.SHELTER ||
@@ -342,6 +368,9 @@ private constructor(
 
                 else -> {}
             }
+        }
+        require(tradeIncoming + (tradePact?.stagedRations ?: 0) <= TradePact.RATIONS) {
+            "Reserva comercial duplicada"
         }
         for (person in colonists) {
             validateScarcity(person, peopleById, map, tick)
@@ -930,6 +959,7 @@ private constructor(
             chronicle: List<ChronicleEntry> = emptyList(),
             hens: List<HenSnapshot> = emptyList(),
             forageConsumed: Map<Cell, Int> = emptyMap(),
+            tradePact: TradePact? = null,
         ): ColonySnapshot =
             ColonySnapshot(
                 sortedSnapshot(trees),
@@ -950,6 +980,7 @@ private constructor(
                 immutableList(chronicle),
                 immutableList(hens.sortedBy { it.id }),
                 sortedSnapshot(forageConsumed),
+                tradePact,
             )
 
         private fun <K : Comparable<K>, V> sortedSnapshot(entries: Map<K, V>): Map<K, V> =

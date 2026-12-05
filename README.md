@@ -82,6 +82,14 @@ Cada árbol da 6 unidades de madera. La cabaña cuesta 8 y tiene dos plazas. El
 depósito cuesta 12 y ofrece seis casillas interiores de acopio. Un colono carga
 hasta 4 unidades por viaje. El inspector muestra la actividad, los materiales y el avance.
 
+En **Construir → Puesto comercial**, colocá el puesto por 4 de madera. Inspeccionalo
+cuando esté terminado para intercambiar **6 raciones por 8 de madera** con Valle
+del Sauce. El inspector cuenta las raciones libres en depósitos conectados.
+Los transportistas reservan y llevan las raciones en lotes, y esperan si falta
+comida para completar la carga. Podés cancelar hasta que salga el envío y recuperar
+lo cargado. La madera llega al puesto un día de juego después de la salida y queda
+disponible para transportar o construir.
+
 Cada colono elige entre los trabajos disponibles que puede alcanzar. A su
 interés por una tarea se suma la exigencia de cumplir con su oficio y la urgencia
 de recolectar comida cuando tiene hambre y no encuentra una ración. Si dos
@@ -246,6 +254,7 @@ la puntuación de las búsquedas de ruta pendientes. Las partidas anteriores
 abren con el suelo sin huellas. El esquema 19 aplica los nuevos umbrales al
 desgaste guardado. Si cambia qué casillas están marcadas, recalcula las
 búsquedas pendientes al continuar.
+El esquema 20 guarda la carga del trueque y su fecha de llegada.
 La fecha y el clima se reconstruyen con el tick y la semilla.
 Las partidas del esquema 8 conservan sus recuerdos y cesiones. La entrega empieza
 en el valor que corresponde a la semilla y el ID de cada colono.

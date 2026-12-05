@@ -454,18 +454,14 @@ internal constructor(
         return false
     }
 
+    fun isDepotStorage(cell: Cell): Boolean {
+        val site = buildingAt(cell) ?: return false
+        return site.complete && site.type == BuildingType.DEPOT &&
+            !dismantling(site) && cell in interiorCells(site)
+    }
+
     private fun storageRank(cell: Cell, resource: Resource?): Int {
-        val site = buildingAt(cell)
-        if (site != null) {
-            return if (
-                site.complete &&
-                    site.type == BuildingType.DEPOT &&
-                    !dismantling(site) &&
-                    interiorCells(site).contains(cell)
-            )
-                2
-            else 0
-        }
+        if (buildingAt(cell) != null) return if (isDepotStorage(cell)) 2 else 0
         val filter = stockpiles.get(cell)
         return if (filter != null && filter.accepts(resource)) 1 else 0
     }
@@ -629,6 +625,7 @@ internal constructor(
         resource: Resource?,
         requested: Int,
         rank: Int,
+        sourceAllowed: (Cell) -> Boolean = { true },
     ): Job? {
         if (requested <= 0) return null
         if (person.cargo > 0) {
@@ -650,6 +647,7 @@ internal constructor(
             val distance = access(cell)
             if (
                 pile.value.resource != resource ||
+                    !sourceAllowed(cell) ||
                     distance < 0 ||
                     distance >= nearest ||
                     (site == 0L && cell == dest) ||

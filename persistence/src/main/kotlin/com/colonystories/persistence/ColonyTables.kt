@@ -142,6 +142,7 @@ internal object ColonyTables {
         RelationshipTables.create(sql)
         ChronicleTables.create(sql)
         HenTables.create(sql)
+        TradeTable.create(sql)
     }
 
     @Throws(SQLException::class)
@@ -310,6 +311,7 @@ internal object ColonyTables {
         RelationshipTables.write(db, colony)
         ChronicleTables.write(db, colony.chronicle)
         HenTables.write(db, colony, width)
+        TradeTable.write(db, colony.tradePact)
         writeConstructionResources(db, colony, width)
     }
 
@@ -595,6 +597,7 @@ internal object ColonyTables {
             if (schema < 16) emptyList() else ChronicleTables.read(db),
             if (schema < 17) emptyList() else HenTables.readHens(db, width, height),
             if (schema < 17) emptyMap() else HenTables.readForage(db, width, height),
+            if (schema < 20) null else TradeTable.read(db),
         )
     }
 
