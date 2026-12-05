@@ -1,7 +1,7 @@
 # Colony Stories
 
-Juego de gestión de colonias en Java y libGDX. Dos colonos llegan a un claro del
-bosque. Elegí dónde levantar el primer refugio y los colonos buscarán la madera
+Juego de gestión de colonias en Kotlin/JVM y libGDX. Dos colonos llegan a un claro
+del bosque. Elegí dónde levantar el primer refugio y los colonos buscarán la madera
 que haga falta. La madera se puede seguir desde el árbol hasta la
 pila, la carga de un colono y el edificio terminado.
 
@@ -200,6 +200,9 @@ Las partidas anteriores al esquema 6 conservan los trabajos en curso y usan la
 osadía inicial de cada colono. Las colonias anteriores a la comida también
 reciben una provisión inicial y arbustos en casillas accesibles.
 
+Podés abrir las colonias `.mv.db` guardadas antes de la migración a Kotlin desde
+**Recuperar partida**.
+
 Para usar otra carpeta de guardados o generar la distribución de escritorio:
 
 ```bash
@@ -262,7 +265,10 @@ carpeta `assets-local/cute-fantasy/` en el directorio de ejecución.
 
 La prueba `PlayableColonyTest` inicia una colonia, guarda durante el transporte
 al depósito, recupera una reparación en curso y verifica la madera restante.
-El wrapper fija Gradle 9.7.1. Se usan libGDX 1.14.2, LWJGL 3.4.3, H2 2.5.252 y JUnit 6.1.3.
+El código de los módulos está en `src/main/kotlin` y las pruebas en
+`src/test/kotlin`. La compilación usa Kotlin/JVM 2.5.0, JDK 25 y scripts
+`.gradle.kts`. El wrapper fija Gradle 9.7.1. Se usan libGDX 1.14.2,
+LWJGL 3.4.3, H2 2.5.252 y JUnit 6.1.3.
 
 El [plan general](PLAN.md), la [arquitectura objetivo](docs/ARQUITECTURA.md) y
 el [diseño de mapa y construcción](docs/MAPA_Y_CONSTRUCCION.md) describen también

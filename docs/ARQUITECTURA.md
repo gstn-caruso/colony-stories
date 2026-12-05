@@ -42,10 +42,11 @@ La presentación consulta una vista de lectura del estado y no modifica entidade
 directamente. El hilo de simulación es el único que aplica cambios inicialmente.
 
 Cada funcionalidad define sus claves tipadas, entradas y resultados, y registra
-sus operaciones en `UseCases`. `desktop.Main` conecta el repositorio H2 con los
-casos de uso e inyecta el registro en la UI. El registro ejecuta la operación
-asociada a cada clave. Las decisiones pertenecen al paquete de la funcionalidad.
-Para conectar nuevas operaciones, agregá el paquete, registralas en `Main` y
+sus operaciones en `UseCases`. La función `main` de `desktop`, definida en
+`Main.kt`, conecta el repositorio H2 con los casos de uso e inyecta el registro
+en la UI. El registro ejecuta la operación asociada a cada clave. Las decisiones
+pertenecen al paquete de la funcionalidad.
+Para conectar nuevas operaciones, agregá el paquete, registralas en `Main.kt` y
 usá sus claves tipadas desde la UI.
 
 Economía publica casos de uso para designar tareas y consultar su estado. El
