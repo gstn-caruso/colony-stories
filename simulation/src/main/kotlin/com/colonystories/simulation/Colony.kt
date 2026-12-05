@@ -58,6 +58,7 @@ internal constructor(
     private val navigators: MutableMap<Long, Navigator> = TreeMap<Long, Navigator>()
     private val relationships = state.relationships.toMutableMap()
     private var lastConversation = state.lastConversation
+    private val chronicle = kotlin.collections.ArrayDeque(state.chronicle)
     private var rooms: Rooms? = null
 
     init {
@@ -109,6 +110,7 @@ internal constructor(
             navigation,
             relationships,
             lastConversation,
+            chronicle,
         )
     }
 
@@ -1155,7 +1157,7 @@ internal constructor(
             relationships[reverse] = secondTrust.adjust(-1)
         }
         val initiatorId = if (firstStarts) first.id else second.id
-        lastConversation = Conversation(
+        val conversation = Conversation(
             tick,
             topic,
             initiatorId,
@@ -1163,6 +1165,20 @@ internal constructor(
             if (firstStarts) firstFavors else secondFavors,
             if (firstStarts) secondFavors else firstFavors,
             if (tied) initiatorId else lastTieStarter,
+        )
+        lastConversation = conversation
+        val firstChange = (relationships[forward] ?: Relationship.NEUTRAL).trust - firstTrust.trust
+        val secondChange = (relationships[reverse] ?: Relationship.NEUTRAL).trust - secondTrust.trust
+        recordChronicle(
+            ChronicleEntry.Talk(
+                tick,
+                conversation.initiatorId,
+                conversation.listenerId,
+                topic,
+                agreed = firstFavors == secondFavors,
+                actorTrustChange = if (firstStarts) firstChange else secondChange,
+                otherTrustChange = if (firstStarts) secondChange else firstChange,
+            )
         )
     }
 
@@ -1181,7 +1197,14 @@ internal constructor(
     private fun recordFoodGesture(fromId: Long, toId: Long, tick: Long, kind: FoodGesture.Kind) {
         val direction = Direction(fromId, toId)
         val previous = relationships[direction] ?: Relationship.NEUTRAL
-        relationships[direction] = previous.adjust(kind.trustChange, FoodGesture(tick, kind))
+        val updated = previous.adjust(kind.trustChange, FoodGesture(tick, kind))
+        relationships[direction] = updated
+        recordChronicle(ChronicleEntry.Food(tick, toId, fromId, kind, updated.trust - previous.trust))
+    }
+
+    private fun recordChronicle(entry: ChronicleEntry) {
+        if (chronicle.size == ColonySnapshot.CHRONICLE_LIMIT) chronicle.removeFirst()
+        chronicle.addLast(entry)
     }
 
     private fun observeFood(person: Colonist, tick: Long): Colonist {

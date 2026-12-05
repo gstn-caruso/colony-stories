@@ -100,6 +100,8 @@ internal class ColonyGame(
         LEAVE,
     }
 
+    private enum class ResidentsView { CLOSED, LIST, CHRONICLE }
+
     private enum class Tool(val label: String, val icon: CommandIcon, val key: Int) {
         INSPECT("Inspección", CommandIcon.INSPECT, Input.Keys.NUM_1),
         CHOP("Tala", CommandIcon.CHOP, Input.Keys.NUM_2),
@@ -156,7 +158,7 @@ internal class ColonyGame(
     private var closingApp = false
     private var showRoofs = false
     private var showInterior = false
-    private var showResidents = false
+    private var residentsView = ResidentsView.CLOSED
     private var rotation = 0
     private var displayScale = 1f
     private var tool = Tool.INSPECT
@@ -191,6 +193,7 @@ internal class ColonyGame(
     private var bar: Table? = null
     private var residents: Table? = null
     private var residentConversation: Label? = null
+    private var chronicle: ChroniclePanel? = null
     private var minimapPanel: Table? = null
     private var statusPanel: Table? = null
     private var windowedWidth = 0
@@ -204,7 +207,20 @@ internal class ColonyGame(
     private var saves: List<Saved> = emptyList()
 
     override fun create() {
-        stage = Stage(viewport)
+        stage = object : Stage(viewport) {
+            override fun scrolled(amountX: Float, amountY: Float): Boolean {
+                val pane = chronicle?.scroll
+                if (screen == Screen.COLONY && pane != null) {
+                    val point = pointer(Gdx.input.x, Gdx.input.y)
+                    if (hit(point.x, point.y, true)?.isDescendantOf(pane) == true) {
+                        scrollFocus = pane
+                    } else if (scrollFocus == pane || onMap(point)) {
+                        scrollFocus = null
+                    }
+                }
+                return super.scrolled(amountX, amountY)
+            }
+        }
         art = PixelArt()
         ui = Theme(art)
         map = MapPainter(art, ui.small, false)
@@ -258,8 +274,14 @@ internal class ColonyGame(
         if (screen == Screen.COLONY) {
             header!!.setBounds(0f, mapTop, width, HEADER_HEIGHT.toFloat())
             bar!!.setBounds(0f, 0f, width, TOOLBAR_HEIGHT.toFloat())
-            if (residents != null)
-                residents!!.setPosition(HUD_GAP.toFloat(), mapTop - HUD_GAP, Align.topLeft)
+            residents?.let { panel ->
+                val top = mapTop - HUD_GAP
+                if (chronicle != null) {
+                    val availableHeight = top - TOOLBAR_HEIGHT - HUD_GAP
+                    panel.setSize(ChroniclePanel.WIDTH, min(ChroniclePanel.MAX_HEIGHT, availableHeight))
+                }
+                panel.setPosition(HUD_GAP.toFloat(), top, Align.topLeft)
+            }
             layoutRightPanels()
             statusPanel!!.setPosition(HUD_GAP.toFloat(), (TOOLBAR_HEIGHT + HUD_GAP).toFloat())
         } else {
@@ -549,7 +571,7 @@ internal class ColonyGame(
         planting = Crop.VEGETABLE
         buildingId = 0
         personId = buildingId
-        showResidents = false
+        residentsView = ResidentsView.CLOSED
         showInterior = false
         showRoofs = false
         hover = null
@@ -582,7 +604,15 @@ internal class ColonyGame(
         buildHeader()
         buildToolbar()
         residentConversation = null
-        residents = if (showResidents) residentList() else null
+        chronicle = null
+        residents = when (residentsView) {
+            ResidentsView.CLOSED -> null
+            ResidentsView.LIST -> residentList()
+            ResidentsView.CHRONICLE -> ChroniclePanel(ui) {
+                residentsView = ResidentsView.LIST
+                hud()
+            }.also { chronicle = it }.panel
+        }
         if (residents != null) stage.addActor(residents)
 
         side = null
@@ -633,9 +663,10 @@ internal class ColonyGame(
             .add<TextButton?>(
                 ui.button(
                     "Habitantes " + colonyView.colonists.size,
-                    showResidents,
+                    residentsView != ResidentsView.CLOSED,
                     {
-                        showResidents = !showResidents
+                        residentsView = if (residentsView == ResidentsView.CLOSED) ResidentsView.LIST
+                        else ResidentsView.CLOSED
                         hud()
                     },
                 )
@@ -696,6 +727,10 @@ internal class ColonyGame(
         conversation.setWrap(true)
         residentConversation = conversation
         list.add<Label?>(conversation).pad(8f, 3f, 0f, 3f).row()
+        list.add(ui.button("Crónica", false) {
+            residentsView = ResidentsView.CHRONICLE
+            hud()
+        }).height(32f).padTop(8f).row()
 
         list
             .add<Label?>(ui.label("Puestos por oficio", ui.button, Theme.WHITE))
@@ -1178,6 +1213,7 @@ internal class ColonyGame(
     }
 
     private fun updateHud() {
+        chronicle?.update(snapshot)
         val day = reading.day
         val weather =
             if (day.rainMm > 0) "Lluvia " + day.rainMm + " mm"
@@ -1536,7 +1572,7 @@ internal class ColonyGame(
         tool = Tool.INSPECT
         personId = id
         buildingId = 0
-        showResidents = false
+        residentsView = ResidentsView.CLOSED
         showInterior = false
         selected = null
         feedback = ""

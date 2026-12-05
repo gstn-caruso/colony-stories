@@ -37,6 +37,8 @@ private constructor(
     val navigation: Map<Long, NavigationSnapshot>,
     val relationships: Map<Relationship.Direction, Relationship>,
     val lastConversation: Conversation?,
+    /** Oldest first, including the execution order within a tick. */
+    val chronicle: List<ChronicleEntry>,
 ) {
     fun relationship(fromId: Long, toId: Long): Relationship =
         relationships[Relationship.Direction(fromId, toId)] ?: Relationship.NEUTRAL
@@ -312,6 +314,14 @@ private constructor(
                 "Charla con colono desconocido"
             }
             require(lastConversation.tick <= tick) { "Charla posterior a la partida" }
+        }
+        var previousEntryTick = 1L
+        for (entry in chronicle) {
+            require(entry.actorId in peopleById && entry.otherId in peopleById && entry.actorId != entry.otherId) {
+                "Participantes de la crónica inválidos"
+            }
+            require(entry.tick in previousEntryTick..tick) { "Tick de la crónica fuera de orden o de rango" }
+            previousEntryTick = entry.tick
         }
         for (entry in navigation.entries) Companion.validateNavigation(
             requireNotNull(peopleById[entry.key]) { "Destino de navegación inválido" },
@@ -828,6 +838,7 @@ private constructor(
     }
 
     init {
+        require(chronicle.size <= CHRONICLE_LIMIT) { "Demasiadas entradas en la crónica" }
         validateProfessionCounts(professionSlots)
         if (professionSlots.isNotEmpty()) {
             for (role in Role.PROFESSIONS) {
@@ -848,6 +859,7 @@ private constructor(
         const val FATIGUE_REST_THRESHOLD: Int = 90
         const val MAX_FATIGUE: Int = 120
         const val REST_RECOVERY: Int = 6
+        const val CHRONICLE_LIMIT: Int = 32
 
         operator fun invoke(
             trees: Map<Cell, Tree>,
@@ -865,6 +877,7 @@ private constructor(
             navigation: Map<Long, NavigationSnapshot> = emptyMap(),
             relationships: Map<Relationship.Direction, Relationship> = emptyMap(),
             lastConversation: Conversation? = null,
+            chronicle: List<ChronicleEntry> = emptyList(),
         ): ColonySnapshot =
             ColonySnapshot(
                 sortedSnapshot(trees),
@@ -882,6 +895,7 @@ private constructor(
                 immutableMap(navigation),
                 immutableMap(relationships),
                 lastConversation,
+                immutableList(chronicle),
             )
 
         private fun <K : Comparable<K>, V> sortedSnapshot(entries: Map<K, V>): Map<K, V> =
