@@ -544,17 +544,21 @@ internal constructor(
         val ground = previewGround(type, proposal.footprint)
         if (!ground.valid()) return ground
         if (type.isFloor) return previewFloor(origin)
-        val entries: List<Cell> = entrances(proposal)
         val approach = proposal.approach
+        if (approach != null) {
+            val facing = buildingAt(approach)?.let { layouts.getValue(it.id) }
+            if (facing != null && facing.approach == proposal.door && facing.door == approach)
+                return Placement(approach, "Las dos entradas quedarían cerradas")
+        }
         val doorSides =
-            if (type == BuildingType.DOOR) doorSides(origin, rotation) else mutableListOf<Cell>()
+            if (type == BuildingType.DOOR) doorSides(origin, rotation) else emptyList()
         return previewAccess(
             proposal.footprint,
             proposal.blocked,
-            entries,
-            if (approach == null) origin else approach,
-            approach,
-            doorSides,
+            entrances(proposal),
+            approach ?: origin,
+            approach = approach,
+            doorSides = doorSides,
         )
     }
 
@@ -572,7 +576,14 @@ internal constructor(
         val rotation = room.doorRotation(door)
         if (rotation < 0) return Placement(door, "Elegí un lado del cuarto entre las esquinas")
         val walls = perimeter.filter { it != door }
-        return previewAccess(perimeter, walls, listOf(door), door, null, doorSides(door, rotation))
+        return previewAccess(
+            perimeter,
+            walls,
+            listOf(door),
+            door,
+            doorSides = doorSides(door, rotation),
+            wallPieces = walls,
+        )
     }
 
     @ConsistentCopyVisibility
@@ -702,8 +713,8 @@ internal constructor(
     }
 
     private fun wallAccess(cells: List<Cell>): Placement {
-        val entries: List<Cell> = cells.flatMap(Cell::neighbors).distinct()
-        return previewAccess(cells, cells, entries, cells.first(), null, mutableListOf<Cell>())
+        val entries = cells.flatMap(Cell::neighbors).distinct()
+        return previewAccess(cells, cells, entries, cells.first(), wallPieces = cells)
     }
 
     private fun contains(cell: Cell?): Boolean {
@@ -726,9 +737,10 @@ internal constructor(
         footprint: List<Cell>,
         newBlocked: List<Cell>,
         entries: List<Cell>,
-        focus: Cell?,
-        approach: Cell?,
-        doorSides: List<Cell>,
+        focus: Cell,
+        approach: Cell? = null,
+        doorSides: List<Cell> = emptyList(),
+        wallPieces: List<Cell> = emptyList(),
     ): Placement {
         val plannedBlocked: MutableSet<Cell> = HashSet<Cell>(newBlocked)
         for (layout in layouts.values) plannedBlocked.addAll(layout.blocked)
@@ -747,14 +759,49 @@ internal constructor(
                 (clearedGround.contains(cell) || (!economy.hasTree(cell) && !economy.hasRock(cell)))
         }
         val open = { cell: Cell -> openAfterClearing(cell) && !plannedBlocked.contains(cell) }
-        val entry = entries.firstOrNull(open)
-        if (entry == null) return Placement(focus, "Entrada inaccesible")
-        val future: Routes = Routes.unweighted(width, height, entry, open)
+        val openEntries = entries.filter(open)
+        if (openEntries.isEmpty()) return Placement(focus, "Entrada inaccesible")
+
+        // A resident on a cell that stays passable determines which component to search.
+        val resident = people.values.firstOrNull { open(it.position) }
+        val starts = if (resident == null) openEntries else listOf(resident.position)
+        val costs = Routes.Costs(width, height) { cell -> if (open(cell)) 1 else -1 }
+        val explored = mutableListOf<Routes>()
+        var firstFailure: Placement? = null
+        for (start in starts) {
+            if (explored.any { it.distance(start) >= 0 }) continue
+            val future = Routes(costs, start)
+            val entry = openEntries.firstOrNull { future.distance(it) >= 0 } ?: break
+            val check = checkFutureAccess(
+                future,
+                entry,
+                focus,
+                plannedBlocked,
+                openAfterClearing,
+                doorSides,
+                wallPieces,
+            )
+            if (check.valid()) return check
+            if (firstFailure == null) firstFailure = check
+            explored.add(future)
+        }
+        return firstFailure ?: Placement(focus, "Entrada inaccesible")
+    }
+
+    private fun checkFutureAccess(
+        future: Routes,
+        entry: Cell,
+        focus: Cell,
+        plannedBlocked: Set<Cell>,
+        openAfterClearing: (Cell) -> Boolean,
+        doorSides: List<Cell>,
+        wallPieces: List<Cell>,
+    ): Placement {
         for (side in doorSides) {
             if (future.distance(side) < 0)
                 return Placement(side, "Dejá paso a ambos lados de la puerta")
         }
-        for (wall in newBlocked) {
+        for (wall in wallPieces) {
             if (wall.neighbors().none { cell: Cell -> future.distance(cell) >= 0 })
                 return Placement(wall, "Dejá paso junto a cada pieza")
         }
@@ -775,14 +822,11 @@ internal constructor(
         }
         for (site in buildings.values) {
             if (site.complete && site.type.isFloor) continue
+            if (site.complete && site.type == BuildingType.WALL && !site.needsRepair() && !isDismantling(site))
+                continue
             val layout: BuildingType.Layout = layouts.get(site.id)!!
-            if (
-                (layout.approach != null && footprint.contains(layout.approach)) ||
-                    entrances(layout).none { cell: Cell -> future.distance(cell) >= 0 }
-            )
-                return Placement(layout.footprint.first(), "Bloquea otra entrada")
-            if (approach != null && layout.footprint.contains(approach))
-                return Placement(approach, "Entrada ocupada")
+            if (entrances(layout).none { cell: Cell -> future.distance(cell) >= 0 })
+                return Placement(layout.approach ?: layout.footprint.first(), "Bloquea otra entrada")
         }
         return Placement(null, "")
     }
