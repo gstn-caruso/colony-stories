@@ -451,6 +451,114 @@ internal class ColonyWorkTest {
         assertEquals(approach, colony.preview(BuildingType.DEPOT, approach, 3).problem)
     }
 
+    @Test
+    fun aCabinCanBeBuiltAgainstAnotherCabinWithNoPassageAtTheSharedCorner() {
+        val cabin = Building(3, BuildingType.CABIN, Cell(4, 0), 2, true, 0, 0, ColonySnapshot.FULL_CONDITION)
+        val world = flat(
+            listOf(cabin),
+            mapOf(OUTDOOR to 8),
+            listOf(person(1, Role.FREE), person(2, Role.FREE)),
+        )
+        val colony = world.colony()
+        val neighbor = Cell(8, 0)
+
+        val preview = colony.preview(BuildingType.CABIN, neighbor, 2)
+        assertTrue(preview.valid(), preview.reason)
+        val id = colony.place(BuildingType.CABIN, neighbor, 2)
+        world.advanceTicks(150)
+        assertTrue(colony.snapshot().buildings.single { it.id == id }.complete)
+
+        val entrance = checkNotNull(cabin.layout().approach)
+        assertEquals("Bloquea otra entrada", colony.preview(BuildingType.WALL, entrance, 0).reason)
+        assertFalse(colony.preview(BuildingType.CABIN, neighbor, 2).valid())
+    }
+
+    @Test
+    fun aWallCanCloseAnEmptyPocketWhenItsOtherSideIsReachable() {
+        val world = flat(
+            emptyList(),
+            mapOf(OUTDOOR to 4),
+            listOf(person(1, Role.FREE), person(2, Role.FREE)),
+        )
+        val colony = world.colony()
+        for (cell in listOf(Cell(7, 4), Cell(6, 5), Cell(8, 5))) {
+            colony.place(BuildingType.WALL, cell, 0)
+        }
+        world.advanceTicks(100)
+        assertTrue(colony.snapshot().buildings.all(Building::complete))
+
+        val closingWall = Cell(7, 6)
+        val trace = colony.previewTrace(BuildingType.WALL, closingWall, closingWall)
+        assertTrue(trace.placement.valid(), trace.placement.reason)
+        colony.placeTrace(BuildingType.WALL, closingWall, closingWall)
+        world.advanceTicks(100)
+        assertTrue(colony.buildingAt(closingWall)?.complete == true)
+    }
+
+    @Test
+    fun aNewWallCanCoverTheLastWorkStandOfAFinishedWall() {
+        val wall = Building(3, BuildingType.WALL, Cell(7, 5), 0, true, 0, 0, ColonySnapshot.FULL_CONDITION)
+        val world = flat(
+            listOf(wall),
+            mapOf(OUTDOOR to 1),
+            listOf(person(1, Role.FREE), person(2, Role.FREE)),
+        )
+        for (cell in listOf(Cell(7, 4), Cell(6, 5), Cell(8, 5))) {
+            world.schedule(1, SetTerrain(cell.x, cell.y, Terrain.WATER))
+        }
+        world.advanceTicks(1)
+
+        val colony = world.colony()
+        val neighbor = Cell(7, 6)
+        assertTrue(colony.designateDismantling(wall.id))
+        assertFalse(colony.previewTrace(BuildingType.WALL, neighbor, neighbor).placement.valid())
+        assertTrue(colony.cancelDismantling(wall.id))
+
+        val trace = colony.previewTrace(BuildingType.WALL, neighbor, neighbor)
+        assertTrue(trace.placement.valid(), trace.placement.reason)
+        colony.placeTrace(BuildingType.WALL, neighbor, neighbor)
+        world.advanceTicks(100)
+        assertTrue(colony.buildingAt(neighbor)?.complete == true)
+    }
+
+    @Test
+    fun aWalkableConstructionCanShareTheApproachOfACabinInEitherPlacementOrder() {
+        val origin = Cell(6, 6)
+        val approach = checkNotNull(BuildingType.CABIN.layout(origin, 0).approach)
+        for (approachType in listOf(BuildingType.WOOD_FLOOR, BuildingType.TRADE_POST)) {
+            val placements = listOf(BuildingType.CABIN to origin, approachType to approach)
+            for (order in listOf(placements, placements.reversed())) {
+                val world = flat(
+                    emptyList(),
+                    mapOf(OUTDOOR to 12),
+                    listOf(person(1, Role.FREE), person(2, Role.FREE)),
+                )
+                val colony = world.colony()
+                for ((type, cell) in order) {
+                    val preview = colony.preview(type, cell, 0)
+                    assertTrue(preview.valid(), "${type.label} en $cell: ${preview.reason}")
+                    colony.place(type, cell, 0)
+                }
+                world.advanceTicks(200)
+                assertTrue(colony.snapshot().buildings.all(Building::complete))
+                assertTrue(colony.walkable(approach))
+            }
+        }
+    }
+
+    @Test
+    fun facingCabinDoorsCannotSealTheOnlyWayOutsideEvenWhenEveryoneIsInside() {
+        val cabin = Building(3, BuildingType.CABIN, Cell(4, 4), 0, true, 0, 0, ColonySnapshot.FULL_CONDITION)
+        val settlers = cabin.layout().inside.mapIndexed { index, cell ->
+            person(index + 1L, Role.FREE).move(cell)
+        }
+        val colony = flat(listOf(cabin), emptyMap(), settlers).colony()
+
+        val preview = colony.preview(BuildingType.CABIN, Cell(3, 1), 2)
+        assertFalse(preview.valid())
+        assertEquals(cabin.layout().door, preview.problem)
+    }
+
     companion object {
         private val OUTDOOR = Cell(2, 4)
         private val DEPOT = Cell(8, 6)
