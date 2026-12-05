@@ -140,6 +140,7 @@ internal object ColonyTables {
         MindTables.create(sql)
         NavigationTables.create(sql)
         RelationshipTables.create(sql)
+        ChronicleTables.create(sql)
     }
 
     @Throws(SQLException::class)
@@ -306,6 +307,7 @@ internal object ColonyTables {
         MindTables.write(db, colony.colonists, width)
         NavigationTables.write(db, colony.navigation, width)
         RelationshipTables.write(db, colony)
+        ChronicleTables.write(db, colony.chronicle)
         writeConstructionResources(db, colony, width)
     }
 
@@ -581,6 +583,7 @@ internal object ColonyTables {
             if (schema < 12) emptyMap() else NavigationTables.read(db, width, height),
             if (schema < 15) emptyMap() else RelationshipTables.readRelationships(db),
             if (schema < 15) null else RelationshipTables.readConversation(db),
+            if (schema < 16) emptyList() else ChronicleTables.read(db),
         )
     }
 

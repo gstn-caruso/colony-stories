@@ -156,6 +156,11 @@ y su último recuerdo de una cesión consumida o de un agravio presenciado.
 La confianza puede influir al repartir la última ración. Su aporte aparece en
 el cálculo de **Aparato psíquico → Ración**.
 
+**Habitantes → Crónica** muestra los últimos 32 hechos, con los más recientes
+primero. Cada charla, cesión consumida o agravio presenciado lleva la fecha y
+hora del juego y el cambio de confianza que produjo. Usá la rueda sobre la
+lista para desplazarte y **Volver** para regresar a **Habitantes**.
+
 ## Calendario, producción y acopio
 
 La colonia empieza el 1 de septiembre del año 1 a las 08:00. Un día de juego
@@ -201,6 +206,10 @@ esquema 14 añade la identificación y el estado de la represión y su
 expresión sustitutiva. Desde el esquema 15 se guardan los vínculos, los gestos
 de comida y la última charla. Las partidas anteriores empiezan con confianza
 neutra y conservan los ideales y recuerdos de escasez que tenían guardados.
+Desde el esquema 16 se guarda también la crónica como parte de la partida.
+Las partidas del esquema 15 abren con la crónica vacía y conservan sus vínculos
+y su última charla. Las partidas de esquemas anteriores también empiezan con
+la crónica vacía.
 La fecha y el clima se reconstruyen con el tick y la semilla.
 Las partidas del esquema 8 conservan sus recuerdos y cesiones. La entrega empieza
 en el valor que corresponde a la semilla y el ID de cada colono.

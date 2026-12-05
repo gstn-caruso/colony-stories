@@ -3,6 +3,7 @@ package com.colonystories.persistence
 import com.colonystories.economy.internal.ItemStack
 import com.colonystories.economy.internal.Resource
 import com.colonystories.simulation.Cell
+import com.colonystories.simulation.ChronicleEntry
 import com.colonystories.simulation.ColonySnapshot
 import com.colonystories.simulation.ColonySnapshot.Colonist
 import com.colonystories.simulation.ColonySnapshot.Job
@@ -25,13 +26,19 @@ internal class RelationshipPersistenceTest {
     private val repository = H2SaveRepository()
 
     @Test
-    fun theLastConversationAndGestureSurviveSavingAndProduceTheSameContinuation() {
+    fun theLastConversationAndGestureSurviveSavingInOrderEvenWhenTheyShareATick() {
         val file = directory.resolve("vinculos.mv.db")
         val world = afterSharedMeal()
         val before = world.snapshot()
         val colony = before.colony!!
         val firstConversation = colony.lastConversation!!
         assertEquals(Kind.RECEIVED_RATION, colony.relationship(2, 1).lastFoodGesture?.kind)
+        assertEquals(2, colony.chronicle.size)
+        val (meal, talk) = colony.chronicle
+        assertEquals(ChronicleEntry.Food(12, 1, 2, Kind.RECEIVED_RATION, 2), meal)
+        assertInstanceOf(ChronicleEntry.Talk::class.java, talk)
+        assertEquals(meal.tick, talk.tick)
+        assertEquals(firstConversation.tick, talk.tick)
 
         repository.save(file, before)
         val loaded = repository.load(file)
@@ -42,8 +49,32 @@ internal class RelationshipPersistenceTest {
         val continued = world.snapshot()
         assertEquals(firstConversation.tick + 120, continued.colony!!.lastConversation!!.tick)
         assertEquals(2L, continued.colony!!.lastConversation!!.initiatorId)
+        assertEquals(3, continued.colony!!.chronicle.size)
+        assertEquals(colony.chronicle, continued.colony!!.chronicle.dropLast(1))
         assertEquals(continued, resumed.snapshot())
 
+        repository.save(file, continued)
+        assertEquals(continued, repository.load(file))
+    }
+
+    @Test
+    fun schemaFifteenKeepsRelationshipsAndTheLastConversationWithAnEmptyChronicle() {
+        val file = directory.resolve("version-15.mv.db")
+        val before = afterSharedMeal().snapshot()
+        repository.save(file, before)
+        editSave(file, "DROP TABLE colony_chronicle")
+        editSave(file, "UPDATE world_metadata SET schema_version = 15")
+
+        val loaded = repository.load(file)
+        val colony = loaded.colony!!
+        assertEquals(before.colony!!.relationships, colony.relationships)
+        assertEquals(before.colony!!.lastConversation, colony.lastConversation)
+        assertTrue(colony.chronicle.isEmpty())
+
+        val resumed = WorldState.restore(loaded)
+        resumed.advanceTicks(120)
+        val continued = resumed.snapshot()
+        assertEquals(before.tick + 120, continued.colony!!.chronicle.single().tick)
         repository.save(file, continued)
         assertEquals(continued, repository.load(file))
     }
@@ -64,13 +95,14 @@ internal class RelationshipPersistenceTest {
         assertEquals(Relationship.NEUTRAL, colony.relationship(1, 2))
         assertEquals(Relationship.NEUTRAL, colony.relationship(2, 1))
         assertNull(colony.lastConversation)
+        assertTrue(colony.chronicle.isEmpty())
 
         repository.save(file, loaded)
         assertEquals(loaded, repository.load(file))
     }
 
     @Test
-    fun loadingRejectsFoodGesturesAndConversationsFromFutureTicks() {
+    fun loadingRejectsFoodGesturesConversationsAndChronicleEntriesFromFutureTicks() {
         val file = directory.resolve("futuro.mv.db")
         val before = afterSharedMeal().snapshot()
         repository.save(file, before)
@@ -79,6 +111,10 @@ internal class RelationshipPersistenceTest {
 
         repository.save(file, before)
         editSave(file, "UPDATE last_conversation SET tick = 999")
+        assertThrows(SaveException::class.java) { repository.load(file) }
+
+        repository.save(file, before)
+        editSave(file, "UPDATE colony_chronicle SET tick = 999 WHERE entry_order = 1")
         assertThrows(SaveException::class.java) { repository.load(file) }
     }
 
