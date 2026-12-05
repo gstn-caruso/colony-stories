@@ -22,7 +22,7 @@ Central en la primera ejecución. Desde la raíz del proyecto:
 3. Desde **Construir**, colocá una cabaña o un gallinero. La entrada se indica
    en amarillo y **R** gira el plano. Dejá pasto libre cerca de la entrada del
    gallinero. Los colonos despejan la huella si hay árboles, cultivos o pilas,
-   y se apartan antes de que se cierren las paredes.
+   y esperan a que salgan los ocupantes antes de cerrar las paredes.
 4. Dejá a ambos **Sin oficio fijo** y pulsá **Reanudar**. Se reparten la tala,
    el traslado de madera y la construcción. Si la madera disponible y la que
    viene en camino no alcanzan, talan árboles cercanos automáticamente. Cada
@@ -36,6 +36,12 @@ Central en la primera ejecución. Desde la raíz del proyecto:
    puestos están ocupados del total abierto. Los colonos libres eligen entre las
    vacantes según sus preferencias y experiencia. Si hay empate, pesa la cercanía
    al trabajo. Conservan su oficio mientras tengan un puesto.
+
+Cuando el gallinero esté terminado, hacé clic en una pared con **Inspección** y
+usá **Abrir puerta** o **Cerrar puerta**. Hacé clic en una gallina para ver su
+instinto, motivo, hambre, cansancio y hogar. Si comparten una casilla, los clics
+sucesivos permiten recorrer sus inspectores. El gallinero muestra sus ponedoras
+y huevos. Seleccioná el suelo para ver cuántas porciones de forraje quedan.
 
 Para hacer un dormitorio, elegí **Construir → Cuarto** y arrastrá entre dos
 esquinas. Un rectángulo de 4 × 4 deja lugar para una cama y para que el colono
@@ -175,9 +181,17 @@ combina la semilla de la partida con las normales de Tandil Aero. [SMN, 1991–2
 - **Manzanos.** Los injertos brotan en primavera, maduran durante el verano y
   pueden dar una cosecha en otoño. Las heladas tardías retrasan el desarrollo.
   En invierno pierden las hojas y entran en reposo. [Extensión de la Universidad de Minnesota](https://extension.umn.edu/garden-and-home/yard-and-garden/gardening-in-minnesota/growing-apples)
-- **Gallinero.** Cuesta 6 de madera y aloja dos ponedoras adultas. Necesitan
-  pasto libre y accesible cerca de la entrada. Los días largos favorecen la
-  postura y el tiempo extremo la frena. [Extensión de la Universidad de Minnesota](https://extension.umn.edu/agriculture/animals-and-livestock/poultry/raising-chickens-for-eggs)
+- **Gallinero.** Cuesta 6 de madera y aloja dos ponedoras. Si la puerta está
+  abierta, salen a picotear pasto y escarbar tierra. El pasto despejado da hasta
+  tres porciones y la tierra da una. Cada casilla libre recupera una porción al
+  cambiar el día. Las gallinas huyen de la tala y del desmontaje en curso y
+  buscan refugio al anochecer. Si no pueden volver, descansan en terreno
+  accesible. El forraje del día, las horas de luz y la temperatura influyen en
+  la puesta. Cada gallina deja su huevo en el nido, que admite seis.
+  Al desmontar su refugio, las gallinas quedan libres para ocupar otro
+  gallinero recién terminado cuya entrada puedan alcanzar.
+  [Comportamiento de las gallinas de corral](https://poultry.extension.org/articles/poultry-behavior/normal-behaviors-of-chickens-in-small-and-backyard-poultry-flocks/)
+  [Extensión de la Universidad de Minnesota](https://extension.umn.edu/agriculture/animals-and-livestock/poultry/raising-chickens-for-eggs)
 
 Recoger la producción madura es trabajo de Agricultura y genera pilas físicas
 de raciones. Quien elige transportarlas las retira en lotes de hasta cuatro y
@@ -210,6 +224,10 @@ Desde el esquema 16 se guarda también la crónica como parte de la partida.
 Las partidas del esquema 15 abren con la crónica vacía y conservan sus vínculos
 y su última charla. Las partidas de esquemas anteriores también empiezan con
 la crónica vacía.
+El esquema 17 guarda el consumo de forraje y, por gallina, sus necesidades,
+instinto, ruta y avance de puesta. Al recuperar una partida anterior se creará
+una pareja de ponedoras por gallinero terminado y se conservarán los huevos,
+el avance de puesta y el estado de la puerta.
 La fecha y el clima se reconstruyen con el tick y la semilla.
 Las partidas del esquema 8 conservan sus recuerdos y cesiones. La entrega empieza
 en el valor que corresponde a la semilla y el ID de cada colono.
@@ -247,7 +265,7 @@ cp -a /ruta/Cute_Fantasy_Free/. assets-local/cute-fantasy/
 ./gradlew :desktop:run
 ```
 
-Se usan pasto, camino, agua, dos robles y una gallina estática. Los archivos
+Se usan pasto, camino, agua, dos robles y el sprite de gallina. Los archivos
 faltantes, ilegibles o incompatibles conservan el arte generado. El menú de
 inicio acredita a Kenmi cuando se carga algún sprite del pack.
 

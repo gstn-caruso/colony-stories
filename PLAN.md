@@ -325,18 +325,22 @@ distintos y no accede a las estructuras mutables del mundo desde el escritor.
 
 ## M5 — Animales por instinto
 
-El circuito de comida usa gallineros con una pareja de ponedoras y forrajeo local.
-Los siguientes puntos corresponden a los animales con navegación y estado individual.
+Cada gallinero terminado aloja dos ponedoras con forrajeo local y estado individual.
 
-- [ ] Definir una especie con alimento, umbrales de necesidades y radio de percepción.
-- [ ] Incorporar un controlador animal separado del controlador de ciudadanos.
-- [ ] Resolver instintos con prioridades fijas: peligro cercano → huir; hambre →
-      buscar alimento; cansancio → descansar; en otro caso, deambular o esperar.
-- [ ] Reutilizar movimiento y navegación con objetivos alcanzables y reintentos acotados.
-- [ ] Respetar paredes, agua y puertas cerradas al buscar alimento o huir.
-- [ ] Consumir alimento sin cantidades negativas ni interferir con reservas ajenas.
-- [ ] Mostrar la regla de instinto y el estado actual en el inspector.
-- [ ] Incorporar especie, instintos y acción en curso al guardado y verificar su continuidad.
+- [x] Definir el alimento, las necesidades y un radio de percepción de cuatro casillas.
+- [x] Incorporar un controlador animal separado del controlador de colonos.
+- [x] Resolver los instintos en orden de prioridad. Primero huir, luego buscar
+      alimento, descansar, ir al nido y por último deambular o esperar.
+- [x] Reutilizar la navegación ponderada con objetivos alcanzables y reintentos
+      en un máximo de seis ticks.
+- [x] Respetar paredes, agua y puertas cerradas. Esperar antes de cerrar una obra
+      ocupada y adoptar gallinas sin hogar que puedan llegar a un gallinero nuevo.
+- [x] Consumir y reponer forraje por casilla. Calcular la puesta por gallina y
+      recoger y transportar los huevos mediante el circuito de Agricultura.
+- [x] Mostrar instinto, motivo y necesidades en el inspector. Revisar en
+      escritorio la selección, el manejo manual de la puerta y el retorno al anochecer.
+- [x] Guardar las gallinas y el forraje en el esquema 17, verificar la continuidad
+      y migrar los gallineros anteriores conservando huevos, puesta y puertas.
 
 Un animal actúa según los estímulos y umbrales de su especie. Al detectar
 peligro, la huida tiene precedencia sobre alimentarse. Un destino inaccesible no bloquea su estado

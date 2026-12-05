@@ -188,6 +188,7 @@ internal class H2SaveRepositoryTest {
         rawConnection(file).use { db ->
             db.createStatement().use { sql ->
                 sql.execute("DROP TABLE colony_chronicle, last_conversation, colonist_relationships")
+                sql.execute("DROP TABLE hen_navigation_cells, hen_navigation, hens, forage_consumption")
                 sql.execute("DROP TABLE navigation_cells, colonist_navigation")
                 sql.execute("DROP TABLE hunger_memories, ration_shares_received, ration_decisions")
                 sql.execute("DROP TABLE food_memories, mind_decisions, colonist_minds")
@@ -255,7 +256,7 @@ internal class H2SaveRepositoryTest {
             db.createStatement().use { sql ->
                 sql.executeQuery("SELECT schema_version FROM world_metadata").use { rows ->
                     assertTrue(rows.next())
-                    assertEquals(16, rows.getInt(1))
+                    assertEquals(17, rows.getInt(1))
                 }
             }
         }

@@ -156,15 +156,13 @@ internal constructor(
     fun finishDay(
         day: Day,
         fertile: (Cell) -> Boolean,
-        pasture: (Cell) -> Boolean,
         harvestExpired: (Cell) -> Unit,
     ) {
         for (entry in foodPlots.entries) {
             val cell = entry.key
             val plot = entry.value
-            val hasPasture = plot.kind == FoodPlot.Kind.COOP && pasture(cell)
-            if (plot.kind != FoodPlot.Kind.COOP && !fertile(cell)) continue
-            val next = plot.nextDay(day, hasPasture)
+            if (plot.kind == FoodPlot.Kind.COOP || !fertile(cell)) continue
+            val next = plot.nextDay(day)
             entry.setValue(next)
             if (plot.units > 0 && next.units == 0) harvestExpired(cell)
         }
@@ -172,6 +170,18 @@ internal constructor(
 
     fun addCoop(nest: Cell) {
         foodPlots.put(nest, FoodPlot.start(FoodPlot.Kind.COOP))
+    }
+
+    fun nestHasSpace(cell: Cell): Boolean {
+        val nest = foodPlots[cell] ?: return false
+        return nest.kind == FoodPlot.Kind.COOP && nest.units < FoodPlot.NEST_CAPACITY
+    }
+
+    fun depositEgg(cell: Cell): Boolean {
+        if (!nestHasSpace(cell)) return false
+        val nest = foodPlots.getValue(cell)
+        foodPlots[cell] = nest.copy(units = nest.units + 1)
+        return true
     }
 
     fun removeCoop(nest: Cell?) {

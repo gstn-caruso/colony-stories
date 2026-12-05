@@ -93,6 +93,7 @@ class H2SaveRepository : SaveRepository {
                                             schema,
                                         ),
                                 )
+                            if (schema < 17) snapshot = snapshot.withLegacyHens()
                             snapshot.colony?.validate(
                                 snapshot.map,
                                 snapshot.nextEntityId,
@@ -163,7 +164,7 @@ class H2SaveRepository : SaveRepository {
     }
 
     companion object {
-        private const val SCHEMA_VERSION = 16
+        private const val SCHEMA_VERSION = 17
         private const val CONTENT_VERSION = 1
         private const val FILE_SUFFIX = ".mv.db"
 
