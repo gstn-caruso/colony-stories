@@ -165,6 +165,8 @@ internal object Clearing {
             colony.doors,
             colony.dismantling,
             colony.pendingReturns,
+            relationships = colony.relationships,
+            lastConversation = colony.lastConversation,
         )
     }
 
@@ -233,6 +235,8 @@ internal object Clearing {
             colony.colonists,
             colony.foodPlots,
             colony.professionSlots,
+            relationships = colony.relationships,
+            lastConversation = colony.lastConversation,
         )
     }
 }

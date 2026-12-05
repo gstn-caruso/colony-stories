@@ -17,6 +17,8 @@ import com.colonystories.simulation.ColonySnapshot.ProfessionInterest
 import com.colonystories.simulation.ColonySnapshot.Role
 import com.colonystories.simulation.MindState.Decision
 import com.colonystories.simulation.RationDecision.Evaluation
+import com.colonystories.simulation.Relationship.Direction
+import com.colonystories.simulation.Relationship.FoodGesture
 import com.colonystories.simulation.WorldCalendar.Day
 import java.util.ArrayDeque
 import java.util.ArrayList
@@ -54,6 +56,8 @@ internal constructor(
     private val blocked: MutableSet<Cell> = HashSet<Cell>()
     private val routes: MutableMap<Cell, Routes> = HashMap<Cell, Routes>()
     private val navigators: MutableMap<Long, Navigator> = TreeMap<Long, Navigator>()
+    private val relationships = state.relationships.toMutableMap()
+    private var lastConversation = state.lastConversation
     private var rooms: Rooms? = null
 
     init {
@@ -103,6 +107,8 @@ internal constructor(
             dismantling,
             pendingReturns,
             navigation,
+            relationships,
+            lastConversation,
         )
     }
 
@@ -1111,6 +1117,71 @@ internal constructor(
             doorPassageChanged(checkNotNull(layouts.getValue(id).door), false, null)
             DoorState.CLOSED
         }
+        converse(tick)
+    }
+
+    private fun converse(tick: Long) {
+        val previous = lastConversation
+        if (previous != null && tick - previous.tick < CONVERSATION_INTERVAL) return
+        val first = people.firstEntry().value
+        val second = people.lastEntry().value
+        if (!availableToTalk(first) || !availableToTalk(second)) return
+        if (!withinTwoWalkableSteps(first.position, second.position)) return
+
+        val forward = Direction(first.id, second.id)
+        val reverse = Direction(second.id, first.id)
+        val firstTrust = relationships[forward] ?: Relationship.NEUTRAL
+        val secondTrust = relationships[reverse] ?: Relationship.NEUTRAL
+        val lastTieStarter = previous?.lastTieStarterId
+        val tied = firstTrust.trust == secondTrust.trust
+        val firstStarts = when {
+            tied -> lastTieStarter != first.id
+            else -> firstTrust.trust > secondTrust.trust
+        }
+
+        val topic =
+            if (previous?.topic == Conversation.Topic.SHARING) Conversation.Topic.DUTY
+            else Conversation.Topic.SHARING
+        val firstIdeal = topic.ideal(first, seed)
+        val secondIdeal = topic.ideal(second, seed)
+        val firstFavors = firstIdeal >= 2
+        val secondFavors = secondIdeal >= 2
+        if (firstFavors == secondFavors) {
+            relationships[forward] = firstTrust.adjust(1)
+            relationships[reverse] = secondTrust.adjust(1)
+        } else if (firstIdeal - secondIdeal >= 2) {
+            relationships[forward] = firstTrust.adjust(-1)
+        } else if (secondIdeal - firstIdeal >= 2) {
+            relationships[reverse] = secondTrust.adjust(-1)
+        }
+        val initiatorId = if (firstStarts) first.id else second.id
+        lastConversation = Conversation(
+            tick,
+            topic,
+            initiatorId,
+            if (firstStarts) second.id else first.id,
+            if (firstStarts) firstFavors else secondFavors,
+            if (firstStarts) secondFavors else firstFavors,
+            if (tied) initiatorId else lastTieStarter,
+        )
+    }
+
+    private fun availableToTalk(person: Colonist): Boolean {
+        val job = person.job
+        return job.action == Action.IDLE ||
+            (job.action == Action.SHELTER && job.destination == person.position)
+    }
+
+    private fun withinTwoWalkableSteps(from: Cell, to: Cell): Boolean {
+        val distance = from.distanceTo(to)
+        if (distance > 2 || !walkable(from) || !walkable(to)) return false
+        return distance < 2 || from.neighbors().any { it.distanceTo(to) == 1 && walkable(it) }
+    }
+
+    private fun recordFoodGesture(fromId: Long, toId: Long, tick: Long, kind: FoodGesture.Kind) {
+        val direction = Direction(fromId, toId)
+        val previous = relationships[direction] ?: Relationship.NEUTRAL
+        relationships[direction] = previous.adjust(kind.trustChange, FoodGesture(tick, kind))
     }
 
     private fun observeFood(person: Colonist, tick: Long): Colonist {
@@ -1184,6 +1255,7 @@ internal constructor(
                 alternative.cell,
                 alternative.travelTicks,
                 alternative.unavailable,
+                relationships[Direction(person.id, other.id)]?.trust ?: 0,
             )
         val decision = evaluation.decision
         var mind = person.mind.withTrace(Decision.RATION, evaluation.trace)
@@ -2101,6 +2173,12 @@ internal constructor(
             val other: Colonist = people.get(own.otherId)!!
             val otherHungrier = other.hunger > eater.hunger
             eater = eater.withMind(eater.mind.settleOwnRation(ate, otherHungrier, tick))
+            if (
+                ate && own.otherHungrier && other.hunger >= ColonySnapshot.HUNGER_CRITICAL &&
+                    withinTwoWalkableSteps(other.position, eater.position)
+            ) {
+                recordFoodGesture(other.id, eater.id, tick, FoodGesture.Kind.WITNESSED_RATION_KEPT)
+            }
         }
         for (giver in people.values) {
             val decision = giver.scarcity.lastDecision
@@ -2115,7 +2193,9 @@ internal constructor(
                         .withScarcity(giver.scarcity.withDecision(decision.resolveShare(ate)))
                         .withMind(giver.mind.resolveShare(ate))
                 people.put(giver.id, if (ate) resolved.learnFromSharing(seed) else resolved)
-                return if (ate) eater.receiveShare(giver.id, seed, tick) else eater
+                if (!ate) return eater
+                recordFoodGesture(eater.id, giver.id, tick, FoodGesture.Kind.RECEIVED_RATION)
+                return eater.receiveShare(giver.id, seed, tick)
             }
         }
         return eater
@@ -2419,6 +2499,7 @@ internal constructor(
     }
 
     companion object {
+        private const val CONVERSATION_INTERVAL = 120
         private const val MAX_EMERGENCY_TRAVEL = 20
 
         private fun hasChosenWork(person: Colonist): Boolean {

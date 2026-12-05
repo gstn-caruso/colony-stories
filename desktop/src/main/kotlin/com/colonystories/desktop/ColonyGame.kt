@@ -40,7 +40,6 @@ import com.colonystories.construction.Blueprints.PlacementRequest
 import com.colonystories.construction.Blueprints.RoomProbe
 import com.colonystories.construction.Blueprints.RoomRequest
 import com.colonystories.construction.Blueprints.TraceRequest
-import com.colonystories.desktop.ColonyGame.Controls
 import com.colonystories.desktop.PixelArt.CommandIcon
 import com.colonystories.economy.Designations
 import com.colonystories.economy.Designations.AreaRequest
@@ -191,6 +190,7 @@ internal class ColonyGame(
     private var side: Table? = null
     private var bar: Table? = null
     private var residents: Table? = null
+    private var residentConversation: Label? = null
     private var minimapPanel: Table? = null
     private var statusPanel: Table? = null
     private var windowedWidth = 0
@@ -550,8 +550,8 @@ internal class ColonyGame(
         buildingId = 0
         personId = buildingId
         showResidents = false
-        showInterior = showResidents
-        showRoofs = showInterior
+        showInterior = false
+        showRoofs = false
         hover = null
         selected = hover
         drawingRoom = false
@@ -581,6 +581,7 @@ internal class ColonyGame(
         begin(Screen.COLONY)
         buildHeader()
         buildToolbar()
+        residentConversation = null
         residents = if (showResidents) residentList() else null
         if (residents != null) stage.addActor(residents)
 
@@ -691,6 +692,11 @@ internal class ColonyGame(
             row.add<TextButton?>(pick).growX().height(32f).pad(2f)
             list.add<Table?>(row).row()
         }
+        val conversation = ui.label(residentConversationText(), ui.small, Theme.SOFT)
+        conversation.setWrap(true)
+        residentConversation = conversation
+        list.add<Label?>(conversation).pad(8f, 3f, 0f, 3f).row()
+
         list
             .add<Label?>(ui.label("Puestos por oficio", ui.button, Theme.WHITE))
             .left()
@@ -724,6 +730,16 @@ internal class ColonyGame(
         }
         list.pack()
         return list
+    }
+
+    private fun residentConversationText(): String {
+        val conversation = colonyView.lastConversation ?: return "Todavía no hubo charlas."
+        val topic = conversation.topic
+        val initiator = colonyView.colonists.first { it.id == conversation.initiatorId }
+        val listener = colonyView.colonists.first { it.id == conversation.listenerId }
+        return "Última charla · ${topic.label}\n" +
+            "${initiator.name} · ${topic.stance(conversation.initiatorFavorsIdeal)}\n" +
+            "${listener.name} · ${topic.stance(conversation.listenerFavorsIdeal)}"
     }
 
     private fun setProfessionSlots(role: ColonySnapshot.Role, slots: Int) {
@@ -927,7 +943,7 @@ internal class ColonyGame(
         } else if (tool == Tool.STOCK) {
             val filters = Table()
             var column = 0
-            for (filter in StockFilter.values()) {
+            for (filter in StockFilter.entries) {
                 filters
                     .add<TextButton?>(
                         ui.button(
@@ -1205,6 +1221,8 @@ internal class ColonyGame(
         }
         if (colonistInspector != null) {
             val person = currentPerson()
+            val other = colonyView.colonists.first { it.id != person.id }
+            colonistInspector!!.updateRelationship(other.name, colonyView.relationship(person.id, other.id))
             val position: Cell = person.position
             map.centerOn(position.x + .5f, position.y + .5f)
             val activity = useCases.execute(Inspection.ACTIVITY, ActivityRequest(world, person))
@@ -1519,7 +1537,7 @@ internal class ColonyGame(
         personId = id
         buildingId = 0
         showResidents = false
-        showInterior = showResidents
+        showInterior = false
         selected = null
         feedback = ""
         hud()
@@ -2033,7 +2051,13 @@ internal class ColonyGame(
             )
         if (ticks > 0) {
             val wasPlan = buildingId != 0L && !currentBuilding().complete
+            val lastConversation = colonyView.lastConversation
             changed()
+            if (residentConversation != null && lastConversation != colonyView.lastConversation) {
+                residentConversation!!.setText(residentConversationText())
+                residents!!.pack()
+                layoutScreen()
+            }
             if (buildingId != 0L && colonyView.buildings.none { it.id == buildingId }) {
                 var exposed = layerAt(false)
                 if (exposed == null) exposed = layerAt(true)

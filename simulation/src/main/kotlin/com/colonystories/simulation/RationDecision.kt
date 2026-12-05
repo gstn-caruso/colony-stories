@@ -79,18 +79,24 @@ data class RationDecision(
             alternative: Cell?,
             travelTicks: Int,
             unavailable: String?,
+            trust: Int,
         ): Evaluation {
             val predisposition = person.sharingPredisposition(seed)
             val generosity = person.generosity(seed)
             val sharingBonus = person.scarcity.sharingBonus()
             val reciprocityBonus = person.scarcity.reciprocityBonus(other.id)
+            val trustModifier = when {
+                trust <= -2 -> -1
+                trust >= 2 && reciprocityBonus == 0 -> 1
+                else -> 0
+            }
             val otherHungrier = other.hunger - person.hunger >= HUNGER_DIFF
             val hungerPenalty = person.scarcity.hungerPenalty(tick)
             val guilt = person.mind.solidarityGuilt(tick)
             val urgent = person.hunger >= KEEP_HUNGER
             val otherHungerBonus = if (otherHungrier) 1 else 0
             val shareScore: Int =
-                (generosity + sharingBonus + reciprocityBonus + otherHungerBonus + guilt -
+                (generosity + sharingBonus + reciprocityBonus + trustModifier + otherHungerBonus + guilt -
                     SHARING_THRESHOLD -
                     hungerPenalty)
             val harvest = !urgent && alternative != null && shareScore + 1 >= 0
@@ -143,6 +149,7 @@ data class RationDecision(
                     generosity +
                     " + culpa inconsciente " +
                     guilt)
+            val trustTerm = if (trustModifier < 0) " − desconfianza 1" else " + confianza $trustModifier"
             var calculation =
                 ("Quedarse con la ración 0" +
                     "\nCeder " +
@@ -153,6 +160,7 @@ data class RationDecision(
                     sharingBonus +
                     " + reciprocidad " +
                     reciprocityBonus +
+                    trustTerm +
                     " + hambre ajena " +
                     otherHungerBonus +
                     " + culpa " +

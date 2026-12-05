@@ -7,7 +7,6 @@ import com.badlogic.gdx.graphics.Texture
 import com.badlogic.gdx.graphics.g2d.TextureRegion
 import com.badlogic.gdx.utils.Disposable
 import com.badlogic.gdx.utils.GdxRuntimeException
-import com.colonystories.desktop.PixelArt.CommandIcon
 import com.colonystories.economy.ReadEconomy.Goods
 import com.colonystories.simulation.BuildingType
 import com.colonystories.simulation.Terrain

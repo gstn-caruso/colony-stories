@@ -35,7 +35,12 @@ private constructor(
     val dismantling: Map<Long, Int>,
     val pendingReturns: List<PendingReturn>,
     val navigation: Map<Long, NavigationSnapshot>,
+    val relationships: Map<Relationship.Direction, Relationship>,
+    val lastConversation: Conversation?,
 ) {
+    fun relationship(fromId: Long, toId: Long): Relationship =
+        relationships[Relationship.Direction(fromId, toId)] ?: Relationship.NEUTRAL
+
     fun occupiedSlots(role: Role): Int {
         return Companion.occupiedSlots(colonists, role)
     }
@@ -289,6 +294,24 @@ private constructor(
         for (person in colonists) {
             validateScarcity(person, peopleById, map, tick)
             validateMind(person, peopleById, map, tick)
+        }
+        relationships.forEach { direction, relationship ->
+            require(direction.fromId in peopleById && direction.toId in peopleById) {
+                "Vínculo con colono desconocido"
+            }
+            val gesture = relationship.lastFoodGesture
+            require(gesture == null || gesture.tick <= tick) {
+                "Gesto de comida posterior a la partida"
+            }
+        }
+        if (lastConversation != null) {
+            require(
+                lastConversation.initiatorId in peopleById &&
+                    lastConversation.listenerId in peopleById
+            ) {
+                "Charla con colono desconocido"
+            }
+            require(lastConversation.tick <= tick) { "Charla posterior a la partida" }
         }
         for (entry in navigation.entries) Companion.validateNavigation(
             requireNotNull(peopleById[entry.key]) { "Destino de navegación inválido" },
@@ -840,6 +863,8 @@ private constructor(
             dismantling: Map<Long, Int> = emptyMap(),
             pendingReturns: List<PendingReturn> = emptyList(),
             navigation: Map<Long, NavigationSnapshot> = emptyMap(),
+            relationships: Map<Relationship.Direction, Relationship> = emptyMap(),
+            lastConversation: Conversation? = null,
         ): ColonySnapshot =
             ColonySnapshot(
                 sortedSnapshot(trees),
@@ -855,6 +880,8 @@ private constructor(
                 sortedSnapshot(dismantling),
                 immutableList(pendingReturns),
                 immutableMap(navigation),
+                immutableMap(relationships),
+                lastConversation,
             )
 
         private fun <K : Comparable<K>, V> sortedSnapshot(entries: Map<K, V>): Map<K, V> =

@@ -9,8 +9,8 @@ import kotlin.math.min
 /** Calendario y clima templado austral. La semilla y la fecha bastan para reproducirlo. */
 object WorldCalendar {
     const val TICKS_PER_DAY: Int = 120
-    private val START_TICK_OF_DAY = TICKS_PER_DAY / 3
-    private val MINUTES_PER_DAY = 24 * 60
+    private const val START_TICK_OF_DAY = TICKS_PER_DAY / 3
+    private const val MINUTES_PER_DAY = 24 * 60
     private val START_DATE: LocalDate = LocalDate.of(1, 9, 1)
     private val LATITUDE = StrictMath.toRadians(-37.24)
 
