@@ -26,6 +26,9 @@ class WorldState private constructor(snapshot: WorldSnapshot) {
 
     fun colony(): Colony = checkNotNull(colony) { "El escenario técnico no tiene colonos" }
 
+    fun voteOnTrade(postId: Long, reserve: Int): TradePolitics.Vote? =
+        colony().voteOnTrade(postId, reserve, tick)
+
     fun schedule(atTick: Long, command: WorldCommand): Long {
         require(atTick > tick) { "La orden debe programarse para un tick futuro" }
         when (command) {
@@ -50,20 +53,21 @@ class WorldState private constructor(snapshot: WorldSnapshot) {
                 when (val command = pendingCommands.remove().command) {
                     is WorldCommand.SetTerrain -> {
                         val previous = map.terrainAt(command.x, command.y)
-                        map.setTerrain(command.x, command.y, command.terrain)
+                        val removedMark = map.setTerrain(command.x, command.y, command.terrain)
                         if (previous.movementTicks() != command.terrain.movementTicks()) {
                             colony?.navigationChanged()
+                        } else if (removedMark) {
+                            colony?.trailMarksChanged()
                         }
                     }
                 }
             }
-            if (colony != null) {
-                val day = WorldCalendar.dayIndex(tick)
-                if (day != WorldCalendar.dayIndex(followingTick)) {
-                    colony.finishDay(WorldCalendar.day(day, generationSeed))
-                }
-                colony.tick(followingTick)
+            val day = WorldCalendar.dayIndex(tick)
+            if (day != WorldCalendar.dayIndex(followingTick)) {
+                if (map.finishWearDay()) colony?.trailMarksChanged()
+                colony?.finishDay(WorldCalendar.day(day, generationSeed))
             }
+            colony?.tick(followingTick)
             tick = followingTick
         }
     }
@@ -115,6 +119,11 @@ class WorldState private constructor(snapshot: WorldSnapshot) {
         }
 
         fun newColony(name: String, seed: Long): WorldState = restore(Clearing.generate(name, seed))
+
+        fun newExpandedColony(name: String, seed: Long, population: Int = 12): WorldState {
+            require(population in 2..32) { "La población inicial debe estar entre 2 y 32" }
+            return restore(Clearing.generate(name, seed, size = 128, population = population))
+        }
 
         fun restore(snapshot: WorldSnapshot): WorldState {
             snapshot.colony?.validate(snapshot.map, snapshot.nextEntityId, snapshot.tick)

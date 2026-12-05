@@ -57,6 +57,10 @@ internal class RelationshipTest {
         assertTrue(state.lastConversation.listenerFavorsIdeal)
         assertEquals(4, state.relationship(1, 2).trust)
         assertEquals(1, state.relationship(2, 1).trust)
+        assertEquals(
+            listOf(ChronicleEntry.Talk(1, 1, 2, Topic.SHARING, true, 0, 1)),
+            state.chronicle,
+        )
     }
 
     @Test
@@ -68,6 +72,7 @@ internal class RelationshipTest {
         assertFalse(state.lastConversation.listenerFavorsIdeal)
         assertEquals(-1, state.relationship(1, 2).trust)
         assertEquals(0, state.relationship(2, 1).trust)
+        assertEquals(ChronicleEntry.Talk(1, 1, 2, Topic.SHARING, false, -1, 0), state.chronicle.single())
 
         colony.advanceTicks(120)
         assertEquals(2L, view(colony).lastConversation!!.initiatorId)
@@ -76,6 +81,7 @@ internal class RelationshipTest {
         val mild = world(alba = colonist(1, sharing = 2), bruno = colonist(2, sharing = 1))
         mild.advanceTicks(1)
         assertTrue(view(mild).relationships.isEmpty())
+        assertEquals(ChronicleEntry.Talk(1, 1, 2, Topic.SHARING, false, 0, 0), view(mild).chronicle.single())
     }
 
     @Test
@@ -124,12 +130,23 @@ internal class RelationshipTest {
         colony.advanceTicks(1)
         assertEquals(RationDecision.Status.PENDING, person(view(colony), 1).scarcity.lastDecision!!.status)
         assertTrue(view(colony).relationships.isEmpty())
+        assertTrue(view(colony).chronicle.isEmpty())
 
         colony.advanceTicks(1)
         val state = view(colony)
         assertEquals(RationDecision.Status.SHARED, person(state, 1).scarcity.lastDecision!!.status)
         assertEquals(Relationship(2, FoodGesture(3, Kind.RECEIVED_RATION)), state.relationship(2, 1))
         assertEquals(Relationship.NEUTRAL, state.relationship(1, 2))
+        assertEquals(ChronicleEntry.Food(3, 1, 2, Kind.RECEIVED_RATION, 2), state.chronicle.single())
+    }
+
+    @Test
+    fun aConsumedShareRecordsOnlyTheTrustThatFitsAtTheLimit() {
+        val colony = rationWorld(sharing = 2, relationships = mapOf(BRUNO_TO_ALBA to Relationship(3)))
+        colony.advanceTicks(2)
+
+        assertEquals(4, view(colony).relationship(2, 1).trust)
+        assertEquals(ChronicleEntry.Food(3, 1, 2, Kind.RECEIVED_RATION, 1), view(colony).chronicle.single())
     }
 
     @Test
@@ -143,6 +160,7 @@ internal class RelationshipTest {
         assertEquals(RationDecision.Status.CANCELLED, person(state, 1).scarcity.lastDecision!!.status)
         assertEquals(mapOf(BRUNO_TO_ALBA to old), state.relationships)
         assertEquals(1, state.unitsAt(BETWEEN, Resource.FOOD))
+        assertTrue(state.chronicle.isEmpty())
     }
 
     @Test
@@ -164,8 +182,29 @@ internal class RelationshipTest {
         val state = view(witnessed)
         assertEquals(Relationship(-2, FoodGesture(2, Kind.WITNESSED_RATION_KEPT)), state.relationship(2, 1))
         assertEquals(Relationship.NEUTRAL, state.relationship(1, 2))
+        assertEquals(ChronicleEntry.Food(2, 1, 2, Kind.WITNESSED_RATION_KEPT, -2), state.chronicle.single())
         assertTrue(view(smallerGap).relationships.isEmpty())
         assertTrue(view(closedDoor).relationships.isEmpty())
+        assertTrue(view(smallerGap).chronicle.isEmpty())
+        assertTrue(view(closedDoor).chronicle.isEmpty())
+    }
+
+    @Test
+    fun theChronicleKeepsTheLatestEntriesAndDoesNotChangePastSnapshots() {
+        val history = (1L..32L).map { tick -> ChronicleEntry.Talk(tick, 1, 2, Topic.SHARING, true, 0, 0) }
+        val colony = world(
+            lastConversation = Conversation(32, Topic.SHARING, 1, 2, true, true, 1),
+            chronicle = history,
+        )
+        val before = view(colony).chronicle
+        colony.advanceTicks(120)
+
+        val after = view(colony).chronicle
+        assertEquals(32, after.size)
+        assertEquals(history.drop(1), after.dropLast(1))
+        assertEquals(152L, after.last().tick)
+        assertEquals(history, before)
+        assertThrows(UnsupportedOperationException::class.java) { (after as MutableList).clear() }
     }
 
     @Test
@@ -290,12 +329,14 @@ internal class RelationshipTest {
             trees: Map<Cell, Tree> = emptyMap(),
             relationships: Map<Direction, Relationship> = emptyMap(),
             lastConversation: Conversation? = null,
+            chronicle: List<ChronicleEntry> = emptyList(),
         ): WorldState {
             val colony = ColonySnapshot(
                 trees, emptyMap(), piles, emptyMap(), buildings, listOf(alba, bruno),
                 doors = buildings.filter { it.layout().door != null }
                     .associate { it.id to (door ?: DoorState.HELD_OPEN) },
                 relationships = relationships, lastConversation = lastConversation,
+                chronicle = chronicle,
             )
             val map = MapSnapshot(8, 8, List(64) { Terrain.GRASS })
             return WorldState.restore(

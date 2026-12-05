@@ -14,4 +14,6 @@ enum class Terrain(private val movementTicks: Int) {
     fun movementTicks(): Int {
         return movementTicks
     }
+
+    internal fun canWear(): Boolean = this == SOIL || this == GRASS
 }

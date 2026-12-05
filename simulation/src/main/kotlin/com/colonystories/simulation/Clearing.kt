@@ -1,6 +1,7 @@
 package com.colonystories.simulation
 
 import com.colonystories.economy.internal.Bush
+import com.colonystories.economy.internal.Economy
 import com.colonystories.economy.internal.ItemStack
 import com.colonystories.economy.internal.Resource
 import com.colonystories.economy.internal.Rock
@@ -18,6 +19,14 @@ import kotlin.math.sin
 
 internal object Clearing {
     private const val BUSH_RATIONS = 4
+    private val STARTING_FORAGE = mapOf(
+        Cell(29, 31) to Terrain.GRASS,
+        Cell(30, 31) to Terrain.GRASS,
+        Cell(33, 31) to Terrain.GRASS,
+        Cell(34, 31) to Terrain.GRASS,
+        Cell(30, 32) to Terrain.SOIL,
+        Cell(34, 32) to Terrain.SOIL,
+    )
     private val STARTING_BUSHES: List<Cell> =
         listOf(
             Cell(29, 27),
@@ -28,17 +37,22 @@ internal object Clearing {
             Cell(34, 26),
         )
 
-    fun generate(name: String, seed: Long): WorldSnapshot {
-        val size = 64
+    private val ADDITIONAL_NAMES =
+        listOf("Clara", "Darío", "Elena", "Félix", "Greta", "Hugo", "Inés", "Julián", "Lara", "Mateo")
+
+    fun generate(name: String, seed: Long, size: Int = 64, population: Int = 2): WorldSnapshot {
+        val center = size / 2
+        val offset = center - 32
+        val expanded = size > 64
         val map = WorldMap(size, size, Terrain.GRASS)
         val trees: MutableMap<Cell, Tree> = TreeMap<Cell, Tree>()
         val random = StatefulRandom(seed)
         val phase = random.nextInt(628) / 100.0
         for (y in 0..<size) {
-            val river = 48 + 3 * sin(y * 0.16 + phase) + 2 * sin(y * 0.31)
+            val river = center + 16 + 3 * sin(y * 0.16 + phase) + 2 * sin(y * 0.31)
             for (x in 0..<size) {
                 val bank = abs(x - river)
-                val clearing = ((x - 32) / 8.0).pow(2.0) + ((y - 32) / 6.0).pow(2.0)
+                val clearing = ((x - center) / 8.0).pow(2.0) + ((y - center) / 6.0).pow(2.0)
                 val meadow = clearing < 1.35
                 var terrain = Terrain.GRASS
                 if (bank < 2.0) terrain = Terrain.WATER
@@ -61,20 +75,46 @@ internal object Clearing {
                 Cell(28, 28),
                 Cell(33, 37),
             )) {
-            trees.put(tree, Tree(false, 0))
+            trees[tree.plus(offset, offset)] = Tree(false, 0)
         }
-        val people: List<Colonist> =
-            listOf(
-                Colonist(1, "Alba", Cell(31, 32), ColonySnapshot.Role.FREE, 0, Job.IDLE),
-                Colonist(2, "Bruno", Cell(33, 32), ColonySnapshot.Role.FREE, 0, Job.IDLE),
-            )
-        val bushes: MutableMap<Cell, Bush> = TreeMap<Cell, Bush>()
-        for (cell in STARTING_BUSHES) bushes.put(cell, Bush(false, BUSH_RATIONS))
-        val supplies = mapOf(Cell(32, 32) to ItemStack(Resource.FOOD, people.size))
+        val forage = STARTING_FORAGE.mapKeys { (cell, _) -> cell.plus(offset, offset) }
+        forage.forEach { (cell, terrain) -> map.setTerrain(cell.x, cell.y, terrain) }
+
+        val bushes = TreeMap<Cell, Bush>()
+        for (cell in STARTING_BUSHES) bushes[cell.plus(offset, offset)] = Bush(false, BUSH_RATIONS)
+        if (expanded) {
+            for (dx in -4..4) {
+                val cell = Cell(center + dx, center - 4)
+                if (cell !in trees) bushes[cell] = Bush(false, BUSH_RATIONS)
+            }
+        }
+
+        val camp = Cell(center, center)
+        val supplies = (1..population).chunked(Economy.STACK_LIMIT).mapIndexed { index, rations ->
+            camp.plus(0, index) to ItemStack(Resource.FOOD, rations.size)
+        }.toMap()
+        val positions = mutableListOf(camp.plus(-1, 0), camp.plus(1, 0))
+        if (population > positions.size) {
+            val occupied = positions.toSet() + supplies.keys + forage.keys + bushes.keys + trees.keys
+            val available = buildList {
+                for (dy in -3..3) {
+                    for (dx in -4..4) {
+                        val cell = camp.plus(dx, dy)
+                        if (cell !in occupied && map.terrainAt(cell.x, cell.y).walkable()) add(cell)
+                    }
+                }
+            }.sortedWith(compareBy(camp::distanceTo).thenBy { it })
+            positions.addAll(available.take(population - positions.size))
+        }
+        val names = listOf("Alba", "Bruno") + ADDITIONAL_NAMES
+        val people = positions.mapIndexed { index, position ->
+            val nameOfColonist = names.getOrElse(index) { "Colono ${index + 1}" }
+            Colonist(index + 1L, nameOfColonist, position, ColonySnapshot.Role.FREE, 0, Job.IDLE)
+        }
         return WorldSnapshot(
                 name,
                 0,
-                3,
+                people.size + 1L,
                 seed,
                 random.state(),
                 1,
@@ -89,15 +129,20 @@ internal object Clearing {
                     people,
                 ),
             )
-            .withStartingRocks()
+            .withStartingRocks(forage.keys)
     }
 
-    fun addStartingRocks(map: MapSnapshot, colony: ColonySnapshot): ColonySnapshot {
+    fun addStartingRocks(
+        map: MapSnapshot,
+        colony: ColonySnapshot,
+        reservedGround: Set<Cell>,
+    ): ColonySnapshot {
         val rocks: MutableMap<Cell, Rock> = TreeMap<Cell, Rock>(colony.rocks)
         val occupied: MutableSet<Cell> = HashSet<Cell>(colony.piles.keys)
         occupied.addAll(colony.stockpiles.keys)
         occupied.addAll(colony.bushes.keys)
         occupied.addAll(colony.foodPlots.keys)
+        occupied.addAll(reservedGround)
         val blocked: MutableSet<Cell> = HashSet<Cell>()
         val bedFeet: MutableSet<Cell> = HashSet<Cell>()
         for (building in colony.buildings) {
@@ -152,22 +197,7 @@ internal object Clearing {
                     .firstOrNull { preservesAccess(map, it, open) }
             if (rock != null) rocks.put(rock, Rock(false, 0))
         }
-        return ColonySnapshot(
-            colony.trees,
-            colony.bushes,
-            colony.piles,
-            colony.stockpiles,
-            colony.buildings,
-            colony.colonists,
-            colony.foodPlots,
-            colony.professionSlots,
-            rocks,
-            colony.doors,
-            colony.dismantling,
-            colony.pendingReturns,
-            relationships = colony.relationships,
-            lastConversation = colony.lastConversation,
-        )
+        return colony.withRocks(rocks)
     }
 
     private fun preservesAccess(map: MapSnapshot, rock: Cell, open: (Cell) -> Boolean): Boolean {

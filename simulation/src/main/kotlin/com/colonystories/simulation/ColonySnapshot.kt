@@ -37,7 +37,35 @@ private constructor(
     val navigation: Map<Long, NavigationSnapshot>,
     val relationships: Map<Relationship.Direction, Relationship>,
     val lastConversation: Conversation?,
+    /** Oldest first, including the execution order within a tick. */
+    val chronicle: List<ChronicleEntry>,
+    val hens: List<HenSnapshot>,
+    val forageConsumed: Map<Cell, Int>,
+    val tradePact: TradePact?,
+    val tradePolitics: TradePolitics,
 ) {
+    internal fun withRocks(rocks: Map<Cell, Rock>): ColonySnapshot =
+        copy(rocks = sortedSnapshot(rocks))
+
+    internal fun withLegacyHens(firstId: Long): ColonySnapshot {
+        var id = firstId
+        val plots = foodPlots.toMutableMap()
+        val hens = buildings.asSequence()
+            .filter { it.complete && it.type == BuildingType.COOP }
+            .sortedBy { it.id }
+            .flatMap { coop ->
+                val inside = coop.layout().inside
+                val oldNest = requireNotNull(plots[inside.first()]) { "Falta el nido del gallinero" }
+                plots[inside.first()] = oldNest.copy(growth = 0)
+                inside.map { cell ->
+                    val hen = HenSnapshot(id, cell, homeId = coop.id, layingProgress = oldNest.growth)
+                    id = Math.incrementExact(id)
+                    hen
+                }
+            }.toList()
+        return copy(foodPlots = sortedSnapshot(plots), hens = immutableList(hens))
+    }
+
     fun relationship(fromId: Long, toId: Long): Relationship =
         relationships[Relationship.Direction(fromId, toId)] ?: Relationship.NEUTRAL
 
@@ -57,7 +85,7 @@ private constructor(
 
     /** Check cross-entity references once at the save/load boundary, outside the tick loop. */
     fun validate(map: MapSnapshot, nextId: Long, tick: Long) {
-        require(colonists.size == 2) { "Se esperaban dos colonos" }
+        require(colonists.size >= 2) { "Se esperaban al menos dos colonos" }
         val ids: MutableSet<Long> = HashSet<Long>()
         val occupied: MutableSet<Cell> = HashSet<Cell>()
         val floors: MutableSet<Cell> = HashSet<Cell>()
@@ -113,6 +141,7 @@ private constructor(
                     "Obras superpuestas"
                 }
                 require(!(site.complete && rocks.containsKey(cell))) { "Roca superpuesta" }
+                require(!site.complete || cell !in map.groundWear) { "Desgaste bajo una construcción" }
             }
         }
         require(!(doorIds != doors.keys || !sites.keys.containsAll(dismantling.keys))) {
@@ -120,6 +149,7 @@ private constructor(
         }
         for ((cell, plot) in foodPlots) {
             checkCell(map, cell)
+            require(cell !in map.groundWear) { "Desgaste bajo un cultivo" }
             require(
                 !(trees.containsKey(cell) ||
                     bushes.containsKey(cell) ||
@@ -131,6 +161,30 @@ private constructor(
             }
         }
         require(coops.isEmpty()) { "Faltan los nidos del gallinero" }
+        for ((cell, amount) in forageConsumed) {
+            checkCell(map, cell)
+            require(amount in 1..3) { "Consumo de forraje inválido" }
+        }
+        val residents = mutableMapOf<Long, Int>()
+        for (hen in hens) {
+            checkId(ids, hen.id, nextId)
+            checkCell(map, hen.position)
+            hen.destination?.let { checkCell(map, it) }
+            hen.homeId?.let { id ->
+                val home = sites[id]
+                require(home != null && home.complete && home.type == BuildingType.COOP) {
+                    "Gallina con hogar inválido"
+                }
+                residents.merge(id, 1, Int::plus)
+            }
+            hen.navigation?.let { validateNavigation(hen.position, it, map) }
+        }
+        for (coop in buildings.filter { it.complete && it.type == BuildingType.COOP }) {
+            require(residents[coop.id] == HenSnapshot.HENS_PER_COOP) { "Faltan ponedoras en el gallinero" }
+            require(foodPlots.getValue(coop.layout().inside.first()).growth == 0) {
+                "El avance de puesta debe pertenecer a la ponedora"
+            }
+        }
 
         val pickups: MutableMap<Cell, Int> = HashMap<Cell, Int>()
         val deliveries: MutableMap<Long, Int> = HashMap<Long, Int>()
@@ -139,6 +193,17 @@ private constructor(
         val quarrying: MutableSet<Cell> = HashSet<Cell>()
         val reservedStands: MutableMap<Cell, Action> = HashMap<Cell, Action>()
         val peopleById: MutableMap<Long, Colonist> = HashMap<Long, Colonist>()
+        var tradeIncoming = 0
+        if (tradePact != null) {
+            val post = sites[tradePact.postId]
+            require(post?.type == BuildingType.TRADE_POST && post.complete &&
+                (tradePact.received || post.id !in dismantling)
+            ) { "Puesto comercial inválido" }
+            val arrival = tradePact.arrivalTick
+            require(arrival == null || (arrival - TradePact.TRAVEL_TICKS <= tick &&
+                (!tradePact.received || arrival <= tick))
+            ) { "Fecha de comercio inválida" }
+        }
         for (person in colonists) {
             checkId(ids, person.id, nextId)
             peopleById.put(person.id, person)
@@ -153,7 +218,21 @@ private constructor(
                     "Plaza de descanso reservada dos veces"
                 }
             }
-            if (
+            val paused = person.pausedJob
+            if (paused.action == Action.DELIVER && paused.buildingId == tradePact?.postId &&
+                paused.resource == Resource.FOOD
+            ) {
+                require(paused.destination == sites.getValue(paused.buildingId).origin &&
+                    person.cargoType == Resource.FOOD && person.cargo >= paused.units
+                ) { "Carga comercial pausada inválida" }
+                tradeIncoming += paused.units
+            }
+            if (job.transfers() && job.buildingId == tradePact?.postId && job.resource == Resource.FOOD) {
+                require(job.destination == sites.getValue(job.buildingId).origin) {
+                    "Destino comercial inválido"
+                }
+                tradeIncoming += job.units
+            } else if (
                 (job.transfers() && job.buildingId != 0L) ||
                     job.action == Action.WORK ||
                     job.action == Action.SHELTER ||
@@ -197,7 +276,7 @@ private constructor(
                     val ready =
                         if (job.buildingId == 0L)
                             (bush != null &&
-                                (bush.marked || job.reason == JobReason.EMERGENCY_HARVEST)) ||
+                                (bush.marked || job.reason.isEmergencyHarvest())) ||
                                 (plot != null && plot.units > 0)
                         else
                             (construction != null &&
@@ -291,6 +370,10 @@ private constructor(
                 else -> {}
             }
         }
+        require(tradeIncoming + (tradePact?.stagedRations ?: 0) <= TradePact.RATIONS) {
+            "Reserva comercial duplicada"
+        }
+        tradePolitics.validate(peopleById.keys, tick, map)
         for (person in colonists) {
             validateScarcity(person, peopleById, map, tick)
             validateMind(person, peopleById, map, tick)
@@ -313,6 +396,14 @@ private constructor(
                 "Charla con colono desconocido"
             }
             require(lastConversation.tick <= tick) { "Charla posterior a la partida" }
+        }
+        var previousEntryTick = 1L
+        for (entry in chronicle) {
+            require(entry.actorId in peopleById && entry.otherId in peopleById && entry.actorId != entry.otherId) {
+                "Participantes de la crónica inválidos"
+            }
+            require(entry.tick in previousEntryTick..tick) { "Tick de la crónica fuera de orden o de rango" }
+            previousEntryTick = entry.tick
         }
         for (entry in navigation.entries) Companion.validateNavigation(
             requireNotNull(peopleById[entry.key]) { "Destino de navegación inválido" },
@@ -386,7 +477,12 @@ private constructor(
         CLEAR_PATH,
         SHELTER,
         SECURE_CARGO,
-        EMERGENCY_HARVEST;
+        EMERGENCY_HARVEST,
+        FOOD_SHORTAGE;
+
+        internal fun isEmergencyHarvest(): Boolean {
+            return this == EMERGENCY_HARVEST || this == FOOD_SHORTAGE
+        }
 
         fun outsideProfession(): Boolean {
             return this == PREFERRED_WORK || this == HELPING
@@ -455,7 +551,7 @@ private constructor(
             require(
                 !((action == Action.IDLE) != (destination == null) ||
                     (action == Action.IDLE) != (reason == JobReason.NONE) ||
-                    (reason == JobReason.EMERGENCY_HARVEST &&
+                    (reason.isEmergencyHarvest() &&
                         (action != Action.HARVEST || buildingId != 0L)) ||
                     ((action == Action.PICK_UP ||
                         action == Action.CHOP ||
@@ -496,6 +592,7 @@ private constructor(
         val fatigue: Int = 0,
         val scarcity: ScarcityMemory = ScarcityMemory.EMPTY,
         val mind: MindState = MindState.EMPTY,
+        val importedWood: Int = 0,
     ) {
         constructor(
             id: Long,
@@ -614,10 +711,16 @@ private constructor(
 
         fun move(cell: Cell): Colonist = copy(position = cell)
 
-        fun carry(resource: Resource?, units: Int, next: Job): Colonist =
+        fun carry(
+            resource: Resource?,
+            units: Int,
+            next: Job,
+            importedWood: Int = if (resource == cargoType) minOf(this.importedWood, units) else 0,
+        ): Colonist =
             copy(
                 cargoType = if (units == 0) null else resource,
                 cargo = units,
+                importedWood = importedWood,
                 job = next,
                 pausedJob = Job.IDLE,
             )
@@ -669,6 +772,8 @@ private constructor(
                 !(id < 1 ||
                     cargo < 0 ||
                     cargo > Economy.CARRY_LIMIT ||
+                    importedWood !in 0..cargo ||
+                    (importedWood != 0 && cargoType != Resource.WOOD) ||
                     (cargo == 0) != (cargoType == null) ||
                     hunger < 0 ||
                     hunger > MAX_HUNGER ||
@@ -704,6 +809,7 @@ private constructor(
                 fatigue: Int = 0,
                 scarcity: ScarcityMemory = ScarcityMemory.EMPTY,
                 mind: MindState = MindState.EMPTY,
+                importedWood: Int = 0,
             ): Colonist =
                 Colonist(
                     id,
@@ -721,6 +827,7 @@ private constructor(
                     fatigue,
                     scarcity,
                     mind,
+                    importedWood,
                 )
         }
     }
@@ -736,10 +843,13 @@ private constructor(
         }
     }
 
-    data class PendingReturn(val anchor: Cell, val material: Resource, val units: Int) {
+    data class PendingReturn(val anchor: Cell, val material: Resource, val units: Int, val importedWood: Int = 0) {
         init {
 
             require(!(units <= 0 || units > Economy.STACK_LIMIT)) { "Devolución inválida" }
+            require(importedWood in 0..units && (importedWood == 0 || material == Resource.WOOD)) {
+                "Devolución de madera importada inválida"
+            }
         }
     }
 
@@ -754,6 +864,7 @@ private constructor(
         val progress: Int,
         val condition: Int,
         val ownerId: Long = 0,
+        val importedWood: Int = 0,
     ) {
         fun layout(): BuildingType.Layout {
             return type.layout(origin, rotation)
@@ -779,14 +890,15 @@ private constructor(
             return Companion.suppliedWork(type, complete, delivered)
         }
 
-        fun receive(units: Int): Building = copy(delivered = delivered + units)
+        fun receive(units: Int, imported: Int = 0): Building =
+            copy(delivered = delivered + units, importedWood = importedWood + imported)
 
         fun wear(uses: Int): Building =
             copy(complete = true, condition = maxOf(0, condition - uses))
 
         fun work(): Building =
             if (progress + 1 == workNeeded()) {
-                copy(complete = true, delivered = 0, progress = 0, condition = FULL_CONDITION)
+                copy(complete = true, delivered = 0, progress = 0, condition = FULL_CONDITION, importedWood = 0)
             } else {
                 copy(progress = progress + 1)
             }
@@ -803,6 +915,8 @@ private constructor(
                     rotation > 3 ||
                     delivered < 0 ||
                     delivered > cost ||
+                    importedWood !in 0..delivered ||
+                    (importedWood != 0 && material() != Resource.WOOD) ||
                     progress < 0 ||
                     progress >= work ||
                     progress >
@@ -829,6 +943,7 @@ private constructor(
     }
 
     init {
+        require(chronicle.size <= CHRONICLE_LIMIT) { "Demasiadas entradas en la crónica" }
         validateProfessionCounts(professionSlots)
         if (professionSlots.isNotEmpty()) {
             for (role in Role.PROFESSIONS) {
@@ -849,6 +964,7 @@ private constructor(
         const val FATIGUE_REST_THRESHOLD: Int = 90
         const val MAX_FATIGUE: Int = 120
         const val REST_RECOVERY: Int = 6
+        const val CHRONICLE_LIMIT: Int = 32
 
         operator fun invoke(
             trees: Map<Cell, Tree>,
@@ -866,6 +982,11 @@ private constructor(
             navigation: Map<Long, NavigationSnapshot> = emptyMap(),
             relationships: Map<Relationship.Direction, Relationship> = emptyMap(),
             lastConversation: Conversation? = null,
+            chronicle: List<ChronicleEntry> = emptyList(),
+            hens: List<HenSnapshot> = emptyList(),
+            forageConsumed: Map<Cell, Int> = emptyMap(),
+            tradePact: TradePact? = null,
+            tradePolitics: TradePolitics = TradePolitics.EMPTY,
         ): ColonySnapshot =
             ColonySnapshot(
                 sortedSnapshot(trees),
@@ -883,6 +1004,11 @@ private constructor(
                 immutableMap(navigation),
                 immutableMap(relationships),
                 lastConversation,
+                immutableList(chronicle),
+                immutableList(hens.sortedBy { it.id }),
+                sortedSnapshot(forageConsumed),
+                tradePact,
+                tradePolitics,
             )
 
         private fun <K : Comparable<K>, V> sortedSnapshot(entries: Map<K, V>): Map<K, V> =
@@ -914,14 +1040,21 @@ private constructor(
             state: NavigationSnapshot,
             map: MapSnapshot,
         ) {
-            require(
-                (person.job.action == Action.IDLE || state.goal == person.job.nextGoal()) &&
-                    state.goal != person.position
-            ) {
+            require(person.job.action == Action.IDLE || state.goal == person.job.nextGoal()) {
                 "Destino de navegación inválido"
             }
+            validateNavigation(person.position, state, map, preferTrails = true)
+        }
+
+        private fun validateNavigation(
+            position: Cell,
+            state: NavigationSnapshot,
+            map: MapSnapshot,
+            preferTrails: Boolean = false,
+        ) {
+            require(state.goal != position) { "Destino de navegación inválido" }
             checkCell(map, state.goal)
-            var previous = person.position
+            var previous = position
             val steps: MutableSet<Cell> = HashSet<Cell>()
             steps.add(previous)
             for (step in state.route) {
@@ -934,7 +1067,7 @@ private constructor(
             if (state.search.isEmpty()) return
             val origin: Visit = state.search.first()
             require(
-                !((origin.cell != person.position) ||
+                !((origin.cell != position) ||
                     origin.previous != null ||
                     !origin.explored ||
                     state.search.all(Visit::explored))
@@ -963,6 +1096,10 @@ private constructor(
                         visit.ticks - parent.ticks > 3)
                 ) {
                     "Origen de visita de navegación inválido"
+                }
+                val marked = preferTrails && (map.groundWear[visit.cell]?.intensity ?: 0) > 0
+                require(visit.markedSteps == parent.markedSteps + if (marked) 1 else 0) {
+                    "Puntuación de visita de navegación inválida"
                 }
             }
         }

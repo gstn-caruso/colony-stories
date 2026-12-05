@@ -38,8 +38,11 @@ internal class PixelArt : Disposable {
     private var rowHeight = 0
     private var cuteFantasyLoaded = false
     val ground: Array<Array<TextureRegion>>
+    val trails: Array<TextureRegion>
     val forest: Array<TextureRegion>
-    val settlers: Array<TextureRegion>
+    private val settlers: Array<TextureRegion>
+
+    fun settlerPortrait(id: Long): TextureRegion = settlers[((id - 1) % settlers.size).toInt()]
     val lettuces: Array<TextureRegion>
     val commands: EnumMap<CommandIcon, TextureRegion> =
         EnumMap<CommandIcon, TextureRegion>(CommandIcon::class.java)
@@ -62,6 +65,7 @@ internal class PixelArt : Disposable {
     val stones: TextureRegion
     val boulder: TextureRegion
     val stoneFloor: TextureRegion
+    val tradePost: TextureRegion
 
     init {
         ground =
@@ -78,6 +82,7 @@ internal class PixelArt : Disposable {
         wall = timber()
         floor = boards()
         stoneFloor = paving()
+        tradePost = marketStall()
         stones = stone(false)
         boulder = stone(true)
         door = entrance()
@@ -93,6 +98,7 @@ internal class PixelArt : Disposable {
         eggs = eggs()
         emblem = forest[0]
         for (icon in CommandIcon.entries) commands.put(icon, commandIcon(icon))
+        trails = Array(16, ::trail)
         val canvas = Canvas(1, 1)
         canvas.box(0, 0, 1, 1, "ffffff")
         pixel = finish(canvas)
@@ -413,6 +419,34 @@ internal class PixelArt : Disposable {
         return finish(c)
     }
 
+    private fun trail(edges: Int): TextureRegion {
+        val c = Canvas(16, 16)
+        c.map.setBlending(Pixmap.Blending.None)
+        if (edges == 0) {
+            c.oval(4, 7, 3, 5, "ffffffc8")
+            c.oval(9, 4, 3, 5, "ffffffe8")
+            c.box(4, 11, 2, 1, "ffffff90")
+            c.box(10, 3, 2, 1, "ffffff90")
+        } else {
+            val edge = "ffffff90"
+            val center = "ffffffe8"
+            c.oval(3, 3, 10, 10, edge)
+            if (edges and TRAIL_NORTH != 0) c.box(5, 0, 6, 8, edge)
+            if (edges and TRAIL_EAST != 0) c.box(8, 5, 8, 6, edge)
+            if (edges and TRAIL_SOUTH != 0) c.box(5, 8, 6, 8, edge)
+            if (edges and TRAIL_WEST != 0) c.box(0, 5, 8, 6, edge)
+            c.oval(4, 4, 8, 8, center)
+            if (edges and TRAIL_NORTH != 0) c.box(6, 0, 4, 8, center)
+            if (edges and TRAIL_EAST != 0) c.box(8, 6, 8, 4, center)
+            if (edges and TRAIL_SOUTH != 0) c.box(6, 8, 4, 8, center)
+            if (edges and TRAIL_WEST != 0) c.box(0, 6, 8, 4, center)
+            c.box(5, 8, 2, 1, "ffffff9a")
+            c.box(8, 5, 2, 1, "ffffffad")
+            c.box(8, 9, 3, 1, "ffffffb8")
+        }
+        return finish(c)
+    }
+
     private fun conifer(blue: Boolean): TextureRegion {
         val c = Canvas(30, 39)
         c.oval(3, 31, 25, 7, "455c465e")
@@ -522,6 +556,20 @@ internal class PixelArt : Disposable {
         return finish(c)
     }
 
+    private fun marketStall(): TextureRegion {
+        val stall = Canvas(24, 24)
+        stall.oval(1, 17, 22, 7, "41514165")
+        stall.box(4, 6, 3, 16, "624b35")
+        stall.box(17, 6, 3, 16, "624b35")
+        stall.box(3, 14, 18, 4, "a77a49")
+        stall.box(3, 17, 18, 2, "7d5939")
+        stall.box(2, 4, 20, 6, "4c7778")
+        stall.box(5, 4, 4, 6, "e5c791")
+        stall.box(15, 4, 4, 6, "e5c791")
+        stall.box(2, 9, 20, 2, "325358")
+        return finish(stall)
+    }
+
     private fun paving(): TextureRegion {
         val c = Canvas(24, 24)
         c.box(0, 0, 24, 24, "626a67")
@@ -607,5 +655,9 @@ internal class PixelArt : Disposable {
 
     companion object {
         private const val BUILDING_PIXELS_PER_TILE = 16
+        const val TRAIL_NORTH = 1
+        const val TRAIL_EAST = 2
+        const val TRAIL_SOUTH = 4
+        const val TRAIL_WEST = 8
     }
 }

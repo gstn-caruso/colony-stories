@@ -34,6 +34,99 @@ internal class ColonyNavigationTest {
     }
 
     @Test
+    fun prefersMoreTrailCellsOnlyWhenTheRoutesTakeTheSameTime() {
+        val trail = (1..4).associate { Cell(it, 3) to GroundWear(12, 0) }
+        for (slowerTrail in listOf(false, true)) {
+            val map = WorldMap(8, 6, Terrain.GRASS)
+            for (x in 2..4) map.setTerrain(x, 2, Terrain.STONE)
+            if (slowerTrail) map.setTerrain(5, 3, Terrain.SAND)
+            val world = delivery(withWear(map, trail), START, GOAL, emptyList(), emptyMap())
+
+            world.advanceTicks(1)
+            val y = if (slowerTrail) 1 else 3
+            assertEquals(Cell(1, y), courier(world).position)
+            assertEquals((2..5).map { Cell(it, y) } + GOAL, navigation(world).route)
+            world.advanceTicks(5)
+            assertEquals(GOAL, courier(world).position)
+        }
+    }
+
+    @Test
+    fun newTrailMarksRestartPendingSearchesAndLeaveChosenRoutesInProgress() {
+        val newMark = Cell(50, 2)
+        val longMap = withWear(corridor(320), mapOf(newMark to GroundWear(11, 1)))
+        val searching = delivery(longMap, START, Cell(310, 2), emptyList(), emptyMap(), tick = 78)
+        searching.advanceTicks(1)
+        assertEquals(256, navigation(searching).search.count { it.explored })
+        assertTrue(navigation(searching).search.all { it.markedSteps == 0 })
+        searching.advanceTicks(1)
+        val restarted = navigation(searching).search
+        assertEquals(256, restarted.count { it.explored })
+        assertEquals(1, restarted.first { it.cell == newMark }.markedSteps)
+        assertEquals(START, courier(searching).position)
+
+        val shortMap = WorldMap(8, 6, Terrain.GRASS)
+        for (x in 2..4) shortMap.setTerrain(x, 2, Terrain.STONE)
+        val newTrail = (1..5).associate { Cell(it, 3) to GroundWear(11, 1) }
+        val walking = delivery(withWear(shortMap, newTrail), START, GOAL, emptyList(), emptyMap(), tick = 78)
+        walking.advanceTicks(1)
+        val chosenRoute = navigation(walking).route
+        assertEquals(Cell(1, 1), courier(walking).position)
+        walking.advanceTicks(1)
+        assertEquals(chosenRoute.first(), courier(walking).position)
+        assertEquals(chosenRoute.drop(1), navigation(walking).route)
+        assertEquals(1, walking.snapshot().map.groundWear.getValue(Cell(2, 3)).intensity)
+    }
+
+    @Test
+    fun repeatedEntrancesMarkExposedGroundThenFadeAndCanBeCleared() {
+        val source = Cell(0, 2)
+        val map = corridor(8)
+        val markedGrass = Cell(1, 2)
+        val walkedSoil = Cell(2, 2)
+        val storage = Cell(4, 2)
+        val overflow = Cell(5, 2)
+        map.setTerrain(walkedSoil.x, walkedSoil.y, Terrain.SOIL)
+        val world = fixture(
+            map,
+            Colonist(1, "Alba", START, ColonySnapshot.Role.HAUL, 0, Job.IDLE),
+            mapOf(source to ItemStack(Resource.WOOD, 28)),
+            mapOf(storage to Stockpile.WOOD, overflow to Stockpile.WOOD),
+            emptyList(),
+            emptyMap(),
+            emptyMap(),
+        )
+
+        world.advanceTicks(79)
+        val beforeMidnight = world.snapshot().map.groundWear
+        assertEquals(16, world.colony().snapshot().unitsAt(storage, Resource.WOOD))
+        assertEquals(12, world.colony().snapshot().unitsAt(overflow, Resource.WOOD))
+        assertEquals(GroundWear(0, 13), beforeMidnight[walkedSoil])
+        assertTrue(world.colony().snapshot().colonists.all { it.job == Job.IDLE })
+        world.advanceTicks(1)
+        val afterMidnight = world.snapshot().map.groundWear
+        assertEquals(GroundWear(13, 0), afterMidnight[walkedSoil])
+        assertEquals(1, afterMidnight.getValue(walkedSoil).intensity)
+        assertEquals(1, afterMidnight.getValue(markedGrass).intensity)
+        assertEquals(0, afterMidnight.getValue(overflow).intensity)
+
+        assertTrue(world.colony().plant(walkedSoil, FoodPlot.Kind.VEGETABLE))
+        assertFalse(world.colony().plant(storage, FoodPlot.Kind.VEGETABLE))
+        val changedTerrain = Cell(3, 2)
+        world.schedule(81, SetTerrain(changedTerrain.x, changedTerrain.y, Terrain.SOIL))
+        world.advanceTicks(1)
+        assertFalse(walkedSoil in world.snapshot().map.groundWear)
+        assertFalse(changedTerrain in world.snapshot().map.groundWear)
+        assertEquals(afterMidnight[storage], world.snapshot().map.groundWear[storage])
+        world.advanceTicks(119)
+        val faded = world.snapshot().map.groundWear.getValue(markedGrass)
+        assertEquals(GroundWear(11, 0), faded)
+        assertEquals(0, faded.intensity)
+        world.advanceTicks(720)
+        assertTrue(world.snapshot().map.groundWear.isEmpty())
+    }
+
+    @Test
     fun comparesJobsByTravelTimeFromTheSameOrigin() {
         val map = WorldMap(8, 6, Terrain.WATER)
         val nearButSlow = Cell(3, 2)
@@ -203,7 +296,7 @@ internal class ColonyNavigationTest {
                     42,
                     42,
                     1,
-                    map.snapshot(),
+                    withWear(map, mapOf(wall to GroundWear(16, 2))).snapshot(),
                     mutableListOf<ScheduledCommand>(),
                     colony,
                 )
@@ -211,6 +304,7 @@ internal class ColonyNavigationTest {
 
         world.advanceTicks(1)
         assertTrue(world.colony().buildingAt(wall)!!.complete)
+        assertFalse(wall in world.snapshot().map.groundWear)
         assertFalse(world.colony().walkable(wall))
         assertEquals(START.plus(1, 0), courier(world).position)
         assertTrue(world.colony().snapshot().navigation.isEmpty())
@@ -222,6 +316,7 @@ internal class ColonyNavigationTest {
         assertNull(world.colony().buildingAt(wall))
         world.advanceTicks(1)
         assertEquals(wall, courier(world).position)
+        assertEquals(GroundWear(0, 1), world.snapshot().map.groundWear[wall])
         assertEquals(4, courier(world).cargo)
         world.advanceTicks(4)
         assertEquals(0, courier(world).cargo)
@@ -346,6 +441,11 @@ internal class ColonyNavigationTest {
             return map
         }
 
+        private fun withWear(map: WorldMap, wear: Map<Cell, GroundWear>): WorldMap {
+            val snapshot = map.snapshot()
+            return WorldMap.restore(MapSnapshot(snapshot.width, snapshot.height, snapshot.terrain, wear))
+        }
+
         private fun door(cell: Cell): Building {
             return Building(
                 3,
@@ -365,6 +465,7 @@ internal class ColonyNavigationTest {
             goal: Cell,
             buildings: List<Building>,
             doors: Map<Long, DoorState>,
+            tick: Long = 0,
         ): WorldState {
             val colonist =
                 Colonist(
@@ -383,6 +484,7 @@ internal class ColonyNavigationTest {
                 buildings,
                 doors,
                 emptyMap(),
+                tick,
             )
         }
 
@@ -419,6 +521,7 @@ internal class ColonyNavigationTest {
             buildings: List<Building>,
             doors: Map<Long, DoorState>,
             slots: Map<ColonySnapshot.Role, Int>,
+            tick: Long = 0,
         ): WorldState {
             val other = Colonist(2, "Bruno", Cell(0, 5), ColonySnapshot.Role.FREE, 0, Job.IDLE)
             val colony =
@@ -439,7 +542,7 @@ internal class ColonyNavigationTest {
             return restore(
                 WorldSnapshot(
                     "Rutas",
-                    0,
+                    tick,
                     4,
                     42,
                     42,

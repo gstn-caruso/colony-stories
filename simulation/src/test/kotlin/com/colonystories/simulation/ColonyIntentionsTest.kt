@@ -3,6 +3,7 @@ package com.colonystories.simulation
 import com.colonystories.economy.internal.*
 import com.colonystories.economy.internal.FoodPlot.Companion.start
 import com.colonystories.simulation.ColonySnapshot.*
+import com.colonystories.simulation.TradePolitics.Reaction
 import com.colonystories.simulation.WorldCommand.SetTerrain
 import com.colonystories.simulation.WorldState.Companion.restore
 import org.junit.jupiter.api.Assertions.*
@@ -155,6 +156,62 @@ internal class ColonyIntentionsTest {
             ColonySnapshot.Action.HARVEST,
             firstChoice(colonist(1, ColonySnapshot.Role.FREE), CROP.plus(1, -1)),
         )
+    }
+
+    @Test
+    fun angryColonistHarvestsInsteadOfLoadingTheNextShipment() {
+        val depot = Building(3, BuildingType.DEPOT, Cell(4, 4), 0, true, 0, 0, ColonySnapshot.FULL_CONDITION)
+        val post = Building(4, BuildingType.TRADE_POST, Cell(10, 6), 0, true, 0, 0, ColonySnapshot.FULL_CONDITION)
+        val anger = Reaction(tick = 10, colonistId = 1, kind = Reaction.Kind.ANGER)
+        val control = tradingWork(listOf(depot, post), null, tick = 11)
+        val angry = tradingWork(listOf(depot, post), anger, tick = 11)
+
+        control.advanceTicks(1)
+        angry.advanceTicks(1)
+
+        assertEquals(Action.PICK_UP, first(control).job.action)
+        assertEquals(post.id, first(control).job.buildingId)
+        assertEquals(Action.HARVEST, first(angry).job.action)
+        val trace = checkNotNull(first(angry).mind.work)
+        assertTrue(trace.calculation.contains("− enojo por el trueque 3"))
+        assertTrue(trace.calculation.contains("+ enojo por el trueque 4"))
+    }
+
+    @Test
+    fun joyfulColonistBuildsInsteadOfHarvestingUntilTheReactionWearsOff() {
+        val cabin = Building(3, BuildingType.CABIN, Cell(8, 4), 0, false, 8, 0, ColonySnapshot.FULL_CONDITION)
+        val joy = Reaction(tick = 10, colonistId = 1, kind = Reaction.Kind.JOY, building = BuildingType.CABIN)
+        val control = tradingWork(listOf(cabin), null, tick = 11)
+        val joyful = tradingWork(listOf(cabin), joy, tick = 11)
+        val later = tradingWork(listOf(cabin), joy, tick = joy.tick + TradePolitics.BEHAVIOR_DURATION - 1)
+
+        for (world in listOf(control, joyful, later)) world.advanceTicks(1)
+
+        assertEquals(Action.HARVEST, first(control).job.action)
+        assertEquals(Action.WORK, first(joyful).job.action)
+        assertEquals(cabin.id, first(joyful).job.buildingId)
+        assertTrue(checkNotNull(first(joyful).mind.work).calculation.contains("+ alegría por el trueque 3"))
+        assertEquals(Action.HARVEST, first(later).job.action)
+        assertFalse(checkNotNull(first(later).mind.work).calculation.contains("alegría"))
+    }
+
+    private fun tradingWork(buildings: List<Building>, reaction: Reaction?, tick: Long): WorldState {
+        val depot = buildings.firstOrNull { it.type == BuildingType.DEPOT }
+        val post = buildings.firstOrNull { it.type == BuildingType.TRADE_POST }
+        val food = if (depot == null) emptyMap() else mapOf(Cell(5, 5) to ItemStack(Resource.FOOD, 8))
+        val alba = colonist(1, Role.FREE).gainExperience(Role.HAUL, 1)
+        val colony = ColonySnapshot(
+            trees = emptyMap(),
+            bushes = emptyMap(),
+            piles = food,
+            stockpiles = emptyMap(),
+            buildings = buildings,
+            colonists = listOf(alba, colonist(2, Role.FREE)),
+            foodPlots = readyCrop(),
+            tradePact = post?.let { TradePact(it.id) },
+            tradePolitics = TradePolitics(emptyList(), listOfNotNull(reaction), departure = null),
+        )
+        return world(colony, MATCHING_INTERESTS_SEED, tick, nextId = 5)
     }
 
     @Test

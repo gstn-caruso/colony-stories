@@ -22,9 +22,15 @@ private constructor(
     }
 
     /** Listed in discovery order, including settled visits needed to reconstruct a route. */
-    data class Visit(val cell: Cell, val previous: Cell?, val ticks: Int, val explored: Boolean) {
+    data class Visit(
+        val cell: Cell,
+        val previous: Cell?,
+        val ticks: Int,
+        val explored: Boolean,
+        val markedSteps: Int = 0,
+    ) {
         init {
-            require(ticks >= 0 && (previous == null) == (ticks == 0)) {
+            require(ticks >= 0 && (previous == null) == (ticks == 0) && markedSteps in 0..ticks) {
                 "Visita de navegación inválida"
             }
         }

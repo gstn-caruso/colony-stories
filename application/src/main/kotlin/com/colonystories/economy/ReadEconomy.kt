@@ -16,16 +16,16 @@ import com.colonystories.simulation.WorldState
 /** Read-only economic contracts built from the session's already captured snapshot. */
 object ReadEconomy : UseCase<WorldSnapshot, ReadEconomy.View> {
     val READ = UseCases.Key<WorldSnapshot, View>("economy.read")
-    val HAS_PASTURE = UseCases.Key<PastureRequest, Boolean>("economy.hasPasture")
+    val FORAGE = UseCases.Key<ForageRequest, Int>("economy.forage")
     val ROCK_BLOCKAGE = UseCases.Key<RockRequest, String>("economy.rockBlockage")
 
-    data class PastureRequest(val world: WorldState, val nest: Cell)
+    data class ForageRequest(val world: WorldState, val cell: Cell)
 
     data class RockRequest(val world: WorldState, val cell: Cell)
 
     fun register(useCases: UseCases) {
         useCases.register(READ, this)
-        useCases.register(HAS_PASTURE) { it.world.colony().coopHasPasture(it.nest) }
+        useCases.register(FORAGE) { it.world.colony().forageAt(it.cell) }
         useCases.register(ROCK_BLOCKAGE) { it.world.colony().rockBlockage(it.cell) }
     }
 
@@ -141,7 +141,5 @@ object ReadEconomy : UseCase<WorldSnapshot, ReadEconomy.View> {
         val rockStone
             get() = DomainRock.YIELD
 
-        val hensPerCoop
-            get() = FoodPlot.HENS_PER_COOP
     }
 }

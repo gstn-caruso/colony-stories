@@ -325,18 +325,22 @@ distintos y no accede a las estructuras mutables del mundo desde el escritor.
 
 ## M5 — Animales por instinto
 
-El circuito de comida usa gallineros con una pareja de ponedoras y forrajeo local.
-Los siguientes puntos corresponden a los animales con navegación y estado individual.
+Cada gallinero terminado aloja dos ponedoras con forrajeo local y estado individual.
 
-- [ ] Definir una especie con alimento, umbrales de necesidades y radio de percepción.
-- [ ] Incorporar un controlador animal separado del controlador de ciudadanos.
-- [ ] Resolver instintos con prioridades fijas: peligro cercano → huir; hambre →
-      buscar alimento; cansancio → descansar; en otro caso, deambular o esperar.
-- [ ] Reutilizar movimiento y navegación con objetivos alcanzables y reintentos acotados.
-- [ ] Respetar paredes, agua y puertas cerradas al buscar alimento o huir.
-- [ ] Consumir alimento sin cantidades negativas ni interferir con reservas ajenas.
-- [ ] Mostrar la regla de instinto y el estado actual en el inspector.
-- [ ] Incorporar especie, instintos y acción en curso al guardado y verificar su continuidad.
+- [x] Definir el alimento, las necesidades y un radio de percepción de cuatro casillas.
+- [x] Incorporar un controlador animal separado del controlador de colonos.
+- [x] Resolver los instintos en orden de prioridad. Primero huir, luego buscar
+      alimento, descansar, ir al nido y por último deambular o esperar.
+- [x] Reutilizar la navegación ponderada con objetivos alcanzables y reintentos
+      en un máximo de seis ticks.
+- [x] Respetar paredes, agua y puertas cerradas. Esperar antes de cerrar una obra
+      ocupada y adoptar gallinas sin hogar que puedan llegar a un gallinero nuevo.
+- [x] Consumir y reponer forraje por casilla. Calcular la puesta por gallina y
+      recoger y transportar los huevos mediante el circuito de Agricultura.
+- [x] Mostrar instinto, motivo y necesidades en el inspector. Revisar en
+      escritorio la selección, el manejo manual de la puerta y el retorno al anochecer.
+- [x] Guardar las gallinas y el forraje en el esquema 17, verificar la continuidad
+      y migrar los gallineros anteriores conservando huevos, puesta y puertas.
 
 Un animal actúa según los estímulos y umbrales de su especie. Al detectar
 peligro, la huida tiene precedencia sobre alimentarse. Un destino inaccesible no bloquea su estado
@@ -344,16 +348,19 @@ indefinidamente. Guardar y cargar conserva la continuidad de su comportamiento.
 
 ## M6 — Cierre del MVP y medición
 
-- [ ] Integrar deseos, intenciones, oficios, comida, transporte, construcción,
+- [x] Integrar deseos, intenciones, oficios, comida, transporte, construcción,
       descanso y animales.
-- [ ] Completar el escenario del mapa: extraer, acopiar, construir un recinto,
+- [x] Completar el escenario del mapa: extraer, acopiar, construir un recinto,
       atravesar su puerta, bloquear un paso y continuar después de guardar/cargar.
-- [ ] Ajustar una colonia inicial de 10–20 ciudadanos, animales y un mapa representativo.
-- [ ] Crear escenarios de carga con poblaciones crecientes.
-- [ ] Medir tiempo por sistema, costo de rutas, asignaciones de memoria y tamaño de guardado.
-- [ ] Definir presupuestos de tiempo a partir del hardware de referencia registrado.
-- [ ] Optimizar únicamente los cuellos de botella observados y repetir las mediciones afectadas.
-- [ ] Empaquetar una distribución de escritorio y documentar cómo ejecutarla.
+- [x] Ofrecer una colonia de 12 habitantes en un mapa de 128 × 128 junto al claro inicial.
+- [x] Crear escenarios de carga con 2, 12, 20 y 32 habitantes.
+- [x] Medir tiempo por sistema, costo de rutas, asignaciones de memoria y tamaño de guardado.
+- [x] Comparar las mediciones con el presupuesto de 6,25 ms por tick para 32× en el hardware de referencia.
+- [x] Optimizar las búsquedas de ruta y repetir las mediciones.
+- [x] Empaquetar una distribución de escritorio y verificar el lanzador en Linux.
+
+Los comandos, el equipo de referencia y los resultados están en la
+[medición de M6](README.md#medición-de-m6).
 
 En una sesión de validación, el jugador abre cupos, coloca planos y designa
 zonas. Los colonos deciden qué trabajos tomar y cómo cubrir sus necesidades.

@@ -15,7 +15,6 @@ import com.colonystories.simulation.Colony
 import com.colonystories.simulation.Colony.Placement
 import com.colonystories.simulation.ColonySnapshot
 import com.colonystories.simulation.ColonySnapshot.Building
-import com.colonystories.simulation.ColonySnapshot.Colonist
 import com.colonystories.simulation.ColonySnapshot.DoorState
 import com.colonystories.simulation.MapSnapshot
 import com.colonystories.simulation.RoomPlan
@@ -57,10 +56,11 @@ internal class MapPainter(
         return x >= 0 && x < right && y >= bottom && y < top
     }
 
-    fun reset() {
-        centerX = 32.5f
-        centerY = 32.5f
+    fun reset(bounds: MapSnapshot) {
+        worldWidth = bounds.width
+        worldHeight = bounds.height
         tile = 36f
+        centerOn(worldWidth / 2f + .5f, worldHeight / 2f + .5f)
     }
 
     fun pan(dx: Float, dy: Float) {
@@ -168,6 +168,8 @@ internal class MapPainter(
                 ) {
                     rect(b, x(c) + tile - 2, y(c), 2f, tile, "b9ccb1")
                 }
+                val wear = map.groundWear[c]?.intensity ?: 0
+                if (wear > 0) drawTrail(b, map, c, wear)
                 val floor = floors.get(c)
                 if (floor != null && floor.complete) drawPiece(b, floor.type, c, 0, Color.WHITE)
                 if (grid) {
@@ -193,8 +195,10 @@ internal class MapPainter(
                 }
             }
         }
-        val selectedPersonCell: Cell? =
-            colony.colonists.firstOrNull { it.id == selectedId }?.position
+        val hensByCell = colony.hens.groupBy { it.position }
+        val settlersByCell = colony.colonists.groupBy { it.position }
+        val selectedEntityCell = colony.colonists.firstOrNull { it.id == selectedId }?.position
+            ?: colony.hens.firstOrNull { it.id == selectedId }?.position
         val exteriorsByRow: MutableMap<Int, MutableList<Building>> =
             HashMap<Int, MutableList<Building>>()
         for (site in colony.buildings) {
@@ -220,8 +224,8 @@ internal class MapPainter(
             } else if (
                 !showRoofs ||
                     site.id == interiorId ||
-                    selectedPersonCell != null &&
-                        site.layout().footprint.contains(selectedPersonCell)
+                (selectedEntityCell != null && selectedEntityCell in site.layout().footprint) ||
+                site.layout().footprint.any(hensByCell::containsKey)
             ) {
                 drawInterior(b, site, floors, colony.doors.getValue(site.id))
             } else {
@@ -286,14 +290,18 @@ internal class MapPainter(
                         small.draw(b, pile.units.toString(), x(c) + tile - 16, y(c) + 14)
                     }
                 }
-                for (i in 0..<colony.colonists.size) {
-                    val p: Colonist = colony.colonists.get(i)
-                    if (!p.position.equals(c)) continue
+                val hens = hensByCell[c].orEmpty()
+                for ((index, hen) in hens.withIndex()) {
+                    if (hen.id == selectedId) outline(b, c, "ffdf93", 2f)
+                    drawChicken(b, c, index, hens.size)
+                }
+                val settlers = settlersByCell[c].orEmpty()
+                for ((index, p) in settlers.withIndex()) {
                     if (selectedId == p.id) outline(b, c, "ffdf93", 2f)
-                    val offset = settlerOffset(colony, i)
+                    val offset = settlerOffset(index, settlers.size)
                     sprite(
                         b,
-                        art.settlers[i],
+                        art.settlerPortrait(p.id),
                         x(c) + tile * .12f + offset,
                         y(c) + tile * .05f,
                         tile * .77f,
@@ -333,19 +341,38 @@ internal class MapPainter(
         if (selectedCell != null) outline(b, selectedCell, "ffdf93", 2f)
         val conversation = colony.lastConversation
         if (!scenery && conversation != null && world.tick - conversation.tick < CHAT_MARKER_TICKS) {
-            val i = colony.colonists.indexOfFirst { it.id == conversation.initiatorId }
-            val position = colony.colonists[i].position
+            val position = colony.colonists.first { it.id == conversation.initiatorId }.position
             if (position.x in x0..x1 && position.y in y0..y1) {
-                val center = x(position) + tile * .5f + settlerOffset(colony, i)
+                val settlers = settlersByCell.getValue(position)
+                val index = settlers.indexOfFirst { it.id == conversation.initiatorId }
+                val center = x(position) + tile * .5f + settlerOffset(index, settlers.size)
                 drawChatMarker(b, center, y(position) + tile * 1.13f)
             }
         }
         b.setColor(Color.WHITE)
     }
 
-    private fun settlerOffset(colony: ColonySnapshot, index: Int): Float =
-        if (index == 1 && colony.colonists[0].position == colony.colonists[1].position) tile * .22f
-        else 0f
+    private fun drawTrail(b: Batch, map: MapSnapshot, cell: Cell, intensity: Int) {
+        val north = cell.plus(0, 1)
+        val east = cell.plus(1, 0)
+        var edges = 0
+        if ((map.groundWear[north]?.intensity ?: 0) > 0) edges = edges or PixelArt.TRAIL_NORTH
+        if ((map.groundWear[east]?.intensity ?: 0) > 0) edges = edges or PixelArt.TRAIL_EAST
+        if ((map.groundWear[cell.plus(0, -1)]?.intensity ?: 0) > 0) edges = edges or PixelArt.TRAIL_SOUTH
+        if ((map.groundWear[cell.plus(-1, 0)]?.intensity ?: 0) > 0) edges = edges or PixelArt.TRAIL_WEST
+        val tint = when (intensity) {
+            1 -> "8b754b58"
+            2 -> "8b70448e"
+            else -> "8e7041cd"
+        }
+        b.setColor(color(tint))
+        val x = x(cell)
+        val y = y(cell)
+        b.draw(art.trails[edges], x, y, x(east) - x, y(north) - y)
+    }
+
+    private fun settlerOffset(index: Int, count: Int): Float =
+        if (count > 1) tile * .22f * index / (count - 1) else 0f
 
     private fun drawChatMarker(b: Batch, center: Float, base: Float) {
         val unit = (tile / 32f).coerceIn(.75f, 1.5f)
@@ -404,11 +431,7 @@ internal class MapPainter(
     private fun drawExterior(b: Batch, site: Building, door: DoorState) {
         buildingSprite(b, site.type, site.origin, site.rotation, Color.WHITE)
         if (!scenery) outline(b, site.layout().door, if (door.open()) "a8ca99" else "b58f6e", 2f)
-        if (site.type == BuildingType.COOP || site.needsRepair()) {
-            val layout = site.layout()
-            if (site.type == BuildingType.COOP) drawChicken(b, layout.inside.first())
-            if (site.needsRepair()) outline(b, layout.door, "f9a263", 3f)
-        }
+        if (site.needsRepair()) outline(b, site.layout().door, "f9a263", 3f)
     }
 
     private fun buildingSprite(
@@ -441,6 +464,7 @@ internal class MapPainter(
             BuildingType.DOOR -> drawDoor(b, art.closedDoor, origin, rotation, tint)
             BuildingType.WOOD_FLOOR -> b.draw(art.floor, x(origin), y(origin!!), tile, tile)
             BuildingType.STONE_FLOOR -> b.draw(art.stoneFloor, x(origin), y(origin!!), tile, tile)
+            BuildingType.TRADE_POST -> b.draw(art.tradePost, x(origin), y(origin!!), tile, tile)
             BuildingType.BED -> {
                 val centerX = x(origin) + type.width(rotation) * tile / 2
                 val centerY = y(origin!!) + type.height(rotation) * tile / 2
@@ -506,14 +530,13 @@ internal class MapPainter(
                 tile * .7f,
                 tile * .85f,
             )
-        } else if (site.type == BuildingType.COOP) {
-            for (c in layout.inside) drawChicken(b, c)
         }
         if (site.needsRepair()) outline(b, door, "f9a263", 3f)
     }
 
-    private fun drawChicken(b: Batch, c: Cell?) {
-        sprite(b, art.hen, x(c) + tile * .38f, y(c!!) + tile * .42f, tile * .55f, tile * .48f)
+    private fun drawChicken(b: Batch, cell: Cell, index: Int, count: Int) {
+        val offset = if (count == 1) .25f else .05f + .4f * index / (count - 1)
+        sprite(b, art.hen, x(cell) + tile * offset, y(cell) + tile * .27f, tile * .50f, tile * .44f)
     }
 
     fun preview(b: Batch, type: BuildingType, origin: Cell, rotation: Int, placement: Placement) {

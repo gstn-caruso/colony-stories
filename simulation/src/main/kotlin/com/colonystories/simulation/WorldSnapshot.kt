@@ -44,8 +44,18 @@ private constructor(
     fun withLegacyFoodSupplies(): WorldSnapshot =
         if (colony == null) this else copy(colony = Clearing.supplyLegacyColony(map, colony))
 
-    fun withStartingRocks(): WorldSnapshot =
-        if (colony == null) this else copy(colony = Clearing.addStartingRocks(map, colony))
+    fun withStartingRocks(reservedGround: Set<Cell> = emptySet()): WorldSnapshot =
+        if (colony == null) this else copy(colony = Clearing.addStartingRocks(map, colony, reservedGround))
+
+    /** Give a pre-17 colony's finished coops their individual hens. */
+    fun withLegacyHens(): WorldSnapshot {
+        val state = colony ?: return this
+        val migrated = state.withLegacyHens(nextEntityId)
+        return copy(
+            nextEntityId = Math.addExact(nextEntityId, migrated.hens.size.toLong()),
+            colony = migrated,
+        )
+    }
 
     companion object {
         operator fun invoke(

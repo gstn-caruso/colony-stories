@@ -347,7 +347,7 @@ internal class ConstructionMvpTest {
                     map.snapshot(),
                     mutableListOf<ScheduledCommand>(),
                     colony,
-                )
+                ).withLegacyHens()
             )
         }
 

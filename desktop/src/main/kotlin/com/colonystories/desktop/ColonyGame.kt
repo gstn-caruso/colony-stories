@@ -30,6 +30,7 @@ import com.colonystories.colonies.Colonies
 import com.colonystories.colonies.Colonies.Founding
 import com.colonystories.colonies.Colonies.SaveRequest
 import com.colonystories.colonies.Colonies.Saved
+import com.colonystories.colonies.Colonies.Scenario
 import com.colonystories.construction.Blueprints
 import com.colonystories.construction.Blueprints.BedOwnership
 import com.colonystories.construction.Blueprints.Cancellation
@@ -49,9 +50,10 @@ import com.colonystories.economy.Designations.Removal
 import com.colonystories.economy.Designations.StockFilter
 import com.colonystories.economy.Designations.StockRequest
 import com.colonystories.economy.ReadEconomy
+import com.colonystories.economy.ReadEconomy.ForageRequest
 import com.colonystories.economy.ReadEconomy.Goods
-import com.colonystories.economy.ReadEconomy.PastureRequest
 import com.colonystories.economy.ReadEconomy.RockRequest
+import com.colonystories.economy.Trade
 import com.colonystories.inspection.Inspection
 import com.colonystories.inspection.Inspection.ActivityRequest
 import com.colonystories.inspection.Inspection.CellRequest
@@ -73,6 +75,8 @@ import com.colonystories.simulation.ColonySnapshot.DoorState
 import com.colonystories.simulation.ColonySnapshot.PendingReturn
 import com.colonystories.simulation.RoomPlan
 import com.colonystories.simulation.Terrain
+import com.colonystories.simulation.TradePact
+import com.colonystories.simulation.WorldCalendar
 import com.colonystories.simulation.WorldCalendar.Reading
 import com.colonystories.simulation.WorldSnapshot
 import com.colonystories.simulation.WorldState
@@ -99,6 +103,8 @@ internal class ColonyGame(
         SAVE,
         LEAVE,
     }
+
+    private enum class ResidentsView { CLOSED, LIST, CHRONICLE }
 
     private enum class Tool(val label: String, val icon: CommandIcon, val key: Int) {
         INSPECT("Inspección", CommandIcon.INSPECT, Input.Keys.NUM_1),
@@ -156,7 +162,7 @@ internal class ColonyGame(
     private var closingApp = false
     private var showRoofs = false
     private var showInterior = false
-    private var showResidents = false
+    private var residentsView = ResidentsView.CLOSED
     private var rotation = 0
     private var displayScale = 1f
     private var tool = Tool.INSPECT
@@ -167,6 +173,7 @@ internal class ColonyGame(
     private var drawingRoom = false
     private var roomDraft: RoomPlan? = null
     private var personId: Long = 0
+    private var henId: Long = 0
     private var buildingId: Long = 0
     private var selected: Cell? = null
     private var hover: Cell? = null
@@ -180,6 +187,11 @@ internal class ColonyGame(
     private var stone: Label? = null
     private var cargo: Label? = null
     private var details: Label? = null
+    private var tradeButton: TextButton? = null
+    private var tradeReserveLabel: Label? = null
+    private var tradeReserveLess: TextButton? = null
+    private var tradeReserveMore: TextButton? = null
+    private var tradeReserve = DEFAULT_TRADE_RESERVE
     private var notice: Label? = null
     private var play: TextButton? = null
     private var windowedOption: TextButton? = null
@@ -190,7 +202,9 @@ internal class ColonyGame(
     private var side: Table? = null
     private var bar: Table? = null
     private var residents: Table? = null
+    private var residentScroll: ScrollPane? = null
     private var residentConversation: Label? = null
+    private var chronicle: ChroniclePanel? = null
     private var minimapPanel: Table? = null
     private var statusPanel: Table? = null
     private var windowedWidth = 0
@@ -204,7 +218,20 @@ internal class ColonyGame(
     private var saves: List<Saved> = emptyList()
 
     override fun create() {
-        stage = Stage(viewport)
+        stage = object : Stage(viewport) {
+            override fun scrolled(amountX: Float, amountY: Float): Boolean {
+                val pane = chronicle?.scroll ?: residentScroll
+                if (screen == Screen.COLONY && pane != null) {
+                    val point = pointer(Gdx.input.x, Gdx.input.y)
+                    if (hit(point.x, point.y, true)?.isDescendantOf(pane) == true) {
+                        scrollFocus = pane
+                    } else if (scrollFocus == pane || onMap(point)) {
+                        scrollFocus = null
+                    }
+                }
+                return super.scrolled(amountX, amountY)
+            }
+        }
         art = PixelArt()
         ui = Theme(art)
         map = MapPainter(art, ui.small, false)
@@ -258,10 +285,19 @@ internal class ColonyGame(
         if (screen == Screen.COLONY) {
             header!!.setBounds(0f, mapTop, width, HEADER_HEIGHT.toFloat())
             bar!!.setBounds(0f, 0f, width, TOOLBAR_HEIGHT.toFloat())
-            if (residents != null)
-                residents!!.setPosition(HUD_GAP.toFloat(), mapTop - HUD_GAP, Align.topLeft)
+            residents?.let { panel ->
+                val top = mapTop - HUD_GAP
+                val availableHeight = top - TOOLBAR_HEIGHT - HUD_GAP
+                if (chronicle != null) {
+                    panel.setSize(ChroniclePanel.WIDTH, min(ChroniclePanel.MAX_HEIGHT, availableHeight))
+                } else {
+                    panel.setHeight(min(panel.prefHeight, availableHeight))
+                }
+                panel.setPosition(HUD_GAP.toFloat(), top, Align.topLeft)
+            }
             layoutRightPanels()
-            statusPanel!!.setPosition(HUD_GAP.toFloat(), (TOOLBAR_HEIGHT + HUD_GAP).toFloat())
+            val statusX = residents?.let { it.x + it.width + HUD_GAP } ?: HUD_GAP.toFloat()
+            statusPanel!!.setPosition(statusX, (TOOLBAR_HEIGHT + HUD_GAP).toFloat())
         } else {
             val menuBottom = if (displayOptions == null) 0 else DISPLAY_OPTIONS_HEIGHT
             menu!!.setBounds(0f, menuBottom.toFloat(), MENU_WIDTH.toFloat(), height - menuBottom)
@@ -451,7 +487,15 @@ internal class ColonyGame(
             .row()
         val seed = ui.field(ThreadLocalRandom.current().nextLong(1000000000).toString())
         seed.setMaxLength(20)
-        panel.add<TextField?>(seed).height(42f).padBottom(24f).row()
+        panel.add<TextField?>(seed).height(42f).row()
+        panel.add(ui.label("Escenario", ui.body, Theme.SOFT)).padTop(18f).padBottom(6f).row()
+        var scenario = Scenario.CLEARING
+        lateinit var scenarioButton: TextButton
+        scenarioButton = ui.button(scenario.label, false) {
+            scenario = if (scenario == Scenario.CLEARING) Scenario.EXPANDED else Scenario.CLEARING
+            scenarioButton.setText(scenario.label)
+        }
+        panel.add(scenarioButton).height(42f).padBottom(24f).row()
         fun startColony() {
             if (name.getText().isBlank()) {
                 say("Escribí un nombre para la colonia.")
@@ -465,6 +509,7 @@ internal class ColonyGame(
                             name.getText().trim(),
                             seed.getText().trim().toLong(),
                             directory,
+                            scenario,
                         ),
                     )
                 enter(colony.world, colony.file, true)
@@ -549,7 +594,8 @@ internal class ColonyGame(
         planting = Crop.VEGETABLE
         buildingId = 0
         personId = buildingId
-        showResidents = false
+        henId = 0
+        residentsView = ResidentsView.CLOSED
         showInterior = false
         showRoofs = false
         hover = null
@@ -560,11 +606,12 @@ internal class ColonyGame(
         resetTrace()
         rotation = 0
         grid = false
-        map.reset()
         feedback =
             if (fresh) "Marcá bayas y plantá una huerta. Después pulsá Reanudar."
             else "Partida recuperada en pausa."
         refreshView()
+        tradeReserve = colonyView.tradePolitics.votes.lastOrNull()?.reserve ?: DEFAULT_TRADE_RESERVE
+        map.reset(snapshot.map)
         hud()
     }
 
@@ -582,13 +629,26 @@ internal class ColonyGame(
         buildHeader()
         buildToolbar()
         residentConversation = null
-        residents = if (showResidents) residentList() else null
+        residentScroll = null
+        chronicle = null
+        residents = when (residentsView) {
+            ResidentsView.CLOSED -> null
+            ResidentsView.LIST -> residentList()
+            ResidentsView.CHRONICLE -> ChroniclePanel(ui) {
+                residentsView = ResidentsView.LIST
+                hud()
+            }.also { chronicle = it }.panel
+        }
         if (residents != null) stage.addActor(residents)
 
         side = null
         details = null
+        tradeButton = null
+        tradeReserveLabel = null
+        tradeReserveLess = null
+        tradeReserveMore = null
         colonistInspector = null
-        if (tool != Tool.INSPECT || selected != null || personId != 0L) {
+        if (tool != Tool.INSPECT || selected != null || personId != 0L || henId != 0L) {
             val inspectorPanel = ui.hudPanel(Theme.PANEL)
             inspectorPanel.pad(PANEL_PADDING.toFloat())
             inspectorPanel.defaults().left().growX()
@@ -633,9 +693,10 @@ internal class ColonyGame(
             .add<TextButton?>(
                 ui.button(
                     "Habitantes " + colonyView.colonists.size,
-                    showResidents,
+                    residentsView != ResidentsView.CLOSED,
                     {
-                        showResidents = !showResidents
+                        residentsView = if (residentsView == ResidentsView.CLOSED) ResidentsView.LIST
+                        else ResidentsView.CLOSED
                         hud()
                     },
                 )
@@ -675,13 +736,12 @@ internal class ColonyGame(
     }
 
     private fun residentList(): Table {
-        val list = ui.hudPanel(Theme.PANEL)
+        val list = Table().top()
         list.pad(8f)
         list.defaults().width(246f).growX()
-        for (i in 0..<colonyView.colonists.size) {
-            val person: Colonist = colonyView.colonists.get(i)
+        for (person in colonyView.colonists) {
             val row = Table()
-            row.add<Image?>(Image(art.settlers[i])).size(21f, 27f).pad(3f, 2f, 3f, 7f)
+            row.add<Image?>(Image(art.settlerPortrait(person.id))).size(21f, 27f).pad(3f, 2f, 3f, 7f)
             val pick =
                 ui.button(
                     person.name + "  ·  " + person.role.label,
@@ -696,6 +756,10 @@ internal class ColonyGame(
         conversation.setWrap(true)
         residentConversation = conversation
         list.add<Label?>(conversation).pad(8f, 3f, 0f, 3f).row()
+        list.add(ui.button("Crónica", false) {
+            residentsView = ResidentsView.CHRONICLE
+            hud()
+        }).height(32f).padTop(8f).row()
 
         list
             .add<Label?>(ui.label("Puestos por oficio", ui.button, Theme.WHITE))
@@ -728,8 +792,17 @@ internal class ColonyGame(
             row.add<TextButton?>(more).size(29f, 28f)
             list.add<Table?>(row).padBottom(3f).row()
         }
-        list.pack()
-        return list
+        val scroll = ScrollPane(list, ScrollPane.ScrollPaneStyle().apply {
+            vScroll = ui.fill(Theme.DARK).apply { minWidth = 4f }
+            vScrollKnob = ui.fill(Theme.SOFT).apply { minWidth = 4f }
+        })
+        scroll.setScrollingDisabled(true, false)
+        scroll.setFadeScrollBars(false)
+        residentScroll = scroll
+        val panel = ui.hudPanel(Theme.PANEL)
+        panel.add(scroll).grow()
+        panel.pack()
+        return panel
     }
 
     private fun residentConversationText(): String {
@@ -834,7 +907,11 @@ internal class ColonyGame(
         else if (tool == Tool.STOCK) title = "Acopio exterior"
         else if (tool == Tool.CLEAR) title = tool.label
         else if (personId != 0L) title = currentPerson().name
-        else if (buildingId != 0L) title = currentBuilding().type.label else title = "Inspector"
+        else if (henId != 0L) title = "Gallina #$henId"
+        else if (buildingId != 0L) {
+            val site = currentBuilding()
+            title = if (site.type == BuildingType.COOP) "Gallinero #$buildingId" else site.type.label
+        } else title = "Inspector"
         val heading = Table()
         val titleLabel =
             ui.label(title, if (personId != 0L) ui.heading else ui.hudTitle, Theme.WHITE)
@@ -895,6 +972,7 @@ internal class ColonyGame(
                     listOf(BuildingType.WOOD_FLOOR, BuildingType.STONE_FLOOR),
                     listOf(BuildingType.BED, BuildingType.CABIN),
                     listOf(BuildingType.DEPOT, BuildingType.COOP),
+                    listOf(BuildingType.TRADE_POST),
                 )) {
                 for (type in row) tools.add<TextButton?>(
                     ui.compactButton(
@@ -1089,6 +1167,26 @@ internal class ColonyGame(
             side.add<Table?>(doors).padTop(8f).row()
         }
         val dismantling = colonyView.dismantling.containsKey(buildingId)
+        if (site.type == BuildingType.TRADE_POST && !dismantling) {
+            val proposal = Table()
+            val less = ui.compactButton("−", false) { adjustTradeReserve(-1) }
+            val more = ui.compactButton("+", false) { adjustTradeReserve(1) }
+            val reserve = ui.label("", ui.small, Theme.WHITE)
+            tradeReserveLabel = reserve
+            tradeReserveLess = less
+            tradeReserveMore = more
+            proposal.add(less).size(28f)
+            proposal.add(reserve).expandX()
+            proposal.add(more).size(28f)
+            side.add(proposal).growX().padTop(8f).row()
+            val button = ui.button("Votar el envío", true) { changeTrade(site.id) }
+            tradeButton = button
+            side.add<TextButton?>(button).height(36f).padTop(8f).row()
+            side.add(ui.compactButton("Ver crónica de la asamblea", false) {
+                residentsView = ResidentsView.CHRONICLE
+                hud()
+            }).height(32f).padTop(6f).row()
+        }
         if (site.type == BuildingType.BED && !dismantling) {
             bedOwnerButton(side, "Sin dueño", 0)
             for (person in colonyView.colonists) bedOwnerButton(side, person.name, person.id)
@@ -1122,6 +1220,8 @@ internal class ColonyGame(
                         ) {
                             changed()
                             hud()
+                        } else if (colonyView.tradePact?.let { it.postId == site.id && !it.received } == true) {
+                            say("El puesto tiene un trueque en curso.")
                         } else {
                             say("Hay otra obra activa en la misma casilla.")
                         }
@@ -1131,6 +1231,66 @@ internal class ColonyGame(
             .height(36f)
             .padTop(8f)
             .row()
+    }
+
+    private fun changeTrade(postId: Long) {
+        val pact = colonyView.tradePact
+        val cancel = pact?.postId == postId && pact.arrivalTick == null
+        if (cancel) {
+            if (!useCases.execute(Trade.CANCEL, Trade.Request(world, postId))) return
+            feedback = "Trueque cancelado."
+        } else {
+            val vote = useCases.execute(Trade.VOTE, Trade.Proposal(world, postId, tradeReserve)) ?: return
+            val result = if (vote.approved) "aprobó" else "rechazó"
+            feedback = "La asamblea $result el envío · ${vote.support} de ${vote.ballots.size} a favor."
+        }
+        changed()
+        updateHud()
+    }
+
+    private fun adjustTradeReserve(change: Int) {
+        tradeReserve = (tradeReserve + change).coerceAtLeast(0)
+        updateHud()
+    }
+
+    private fun tradeText(postId: Long): String {
+        val offer = useCases.execute(Trade.OFFER, Trade.Request(world, postId))
+        val pact = offer.pact
+        val canCancel = pact?.postId == postId && pact.arrivalTick == null
+        val active = pact?.received == false
+        val reserve = if (active && pact.postId == postId) pact.reserve else tradeReserve
+        val maxReserve = offer.freeRations - TradePact.RATIONS
+        tradeReserveLabel?.setText("Reserva mínima · $reserve")
+        tradeReserveLess?.isDisabled = active || tradeReserve == 0
+        tradeReserveMore?.isDisabled = active || tradeReserve >= maxReserve
+        tradeButton?.apply {
+            setText(if (canCancel) "Cancelar trueque" else "Votar el envío")
+            isDisabled = !canCancel && (!offer.canVote || tradeReserve > maxReserve)
+            color.a = if (isDisabled) .6f else 1f
+        }
+        val header = "${TradePact.NEIGHBOR}\n${TradePact.RATIONS} raciones por ${TradePact.WOOD} de madera" +
+            "\nRaciones libres en depósitos conectados · ${offer.freeRations}"
+        val needed = (TradePact.RATIONS + tradeReserve - offer.freeRations).coerceAtLeast(0)
+        val detail = when {
+            !active && needed > 0 -> "Faltan $needed raciones para votar esta propuesta"
+            pact == null || (pact.postId != postId && pact.received) ->
+                "Entrega un día después de la salida"
+            pact.postId != postId -> "Hay un trueque en curso en otro puesto"
+            pact.received -> "Último envío · madera recibida"
+            pact.arrivalTick == null -> {
+                val loaded = "Cargadas · ${pact.stagedRations} / ${TradePact.RATIONS}"
+                if (pact.stagedRations + offer.freeRations < TradePact.RATIONS + pact.reserve)
+                    "$loaded\nEn espera de raciones para respetar la reserva"
+                else "$loaded\nEntrega un día después de la salida"
+            }
+            else -> {
+                val arrival = checkNotNull(pact.arrivalTick)
+                val date = WorldCalendar.at(arrival, snapshot.generationSeed)
+                if (snapshot.tick >= arrival) "Entrega pendiente · liberá la casilla del puesto"
+                else "Madera en camino\nLlegada · ${colonyDate.format(date.day.date)} ${date.time}"
+            }
+        }
+        return "$header\n$detail" + storageText(selected)
     }
 
     private fun setDoor(open: Boolean) {
@@ -1178,6 +1338,7 @@ internal class ColonyGame(
     }
 
     private fun updateHud() {
+        chronicle?.update(snapshot)
         val day = reading.day
         val weather =
             if (day.rainMm > 0) "Lluvia " + day.rainMm + " mm"
@@ -1213,6 +1374,11 @@ internal class ColonyGame(
         cargo!!.setText(resources.carried)
         if (details != null) {
             var text = inspectorText()
+            val cell = selected
+            if (tool == Tool.INSPECT && cell != null) {
+                val forage = useCases.execute(ReadEconomy.FORAGE, ForageRequest(world, cell))
+                text += "\nForraje disponible · $forage"
+            }
             if (tool == Tool.INSPECT && !colonyView.pendingReturns.isEmpty()) {
                 val units: Int = colonyView.pendingReturns.sumOf(PendingReturn::units)
                 text += "\nDevolución pendiente · " + units + " unidades"
@@ -1223,6 +1389,9 @@ internal class ColonyGame(
             val person = currentPerson()
             val other = colonyView.colonists.first { it.id != person.id }
             colonistInspector!!.updateRelationship(other.name, colonyView.relationship(person.id, other.id))
+            val reaction = colonyView.tradePolitics.lastReaction(person.id)
+            val motive = colonyView.tradePolitics.activeReaction(person.id, snapshot.tick)?.kind?.workMotive
+            colonistInspector!!.updateTradeReaction(reaction?.description(), motive)
             val position: Cell = person.position
             map.centerOn(position.x + .5f, position.y + .5f)
             val activity = useCases.execute(Inspection.ACTIVITY, ActivityRequest(world, person))
@@ -1305,6 +1474,7 @@ internal class ColonyGame(
                     BuildingType.CABIN -> "Refugio de dos plazas."
                     BuildingType.DEPOT -> "Las casillas interiores guardan madera, piedra y comida."
                     BuildingType.COOP -> "Aloja dos gallinas. Dejá pasto libre cerca de la entrada."
+                    BuildingType.TRADE_POST -> "Intercambia raciones del depósito por madera."
                 }
             if (usesTrace() && trace == null) return instruction + "\nCosto total · —"
             val cost = if (trace == null) blueprint.materialUnits else trace!!.cost
@@ -1334,6 +1504,13 @@ internal class ColonyGame(
         if (tool == Tool.CLEAR)
             return ("Hacé clic o arrastrá para quitar marcas de tala, recolección y acopio. " +
                 "Las pilas quedan en su lugar.")
+        if (henId != 0L) {
+            val hen = colonyView.hens.first { it.id == henId }
+            val home = hen.homeId?.let { "Gallinero #$it" } ?: "Sin hogar"
+            return "${hen.instinct.label}\n${hen.reason.label}\n" +
+                "Hambre · ${hen.hunger} %\nCansancio · ${hen.fatigue} %\n$home" +
+                if (hen.eggReady) "\nHuevo listo para poner" else ""
+        }
         if (buildingId != 0L) {
             val b = currentBuilding()
             val blockage =
@@ -1342,6 +1519,7 @@ internal class ColonyGame(
             val door = doorText()
             val dismantled: Int? = colonyView.dismantling.get(buildingId)
             if (dismantled != null) {
+                val hens = if (b.type == BuildingType.COOP) "\n" + coopText(b) else ""
                 return ("Desmontaje · " +
                     dismantled +
                     " / " +
@@ -1354,7 +1532,8 @@ internal class ColonyGame(
                     else
                         "\nMaterial de reparación · " + b.delivered + " de " + b.material().label) +
                     door +
-                    status)
+                    status +
+                    hens)
             }
             if (!b.complete) {
                 return ("Material entregado · " +
@@ -1375,25 +1554,10 @@ internal class ColonyGame(
             if (b.type == BuildingType.DOOR) return door.trimStart() + status
             val inside = b.layout().inside
             val use: String
-            if (b.type == BuildingType.COOP) {
-                val nest = inside.first()
-                val plot = resources.plotAt(nest)
-                use =
-                    (resources.hensPerCoop.toString() +
-                        " gallinas  ·  " +
-                        plot!!.units +
-                        " huevos en el nido" +
-                        "\n" +
-                        (if (
-                            useCases.execute(
-                                ReadEconomy.HAS_PASTURE,
-                                PastureRequest(world, nest),
-                            )
-                        )
-                            plot.status
-                        else "Sin pasto accesible o refugio en mal estado") +
-                        "\nRaciones por retirar: " +
-                        resources.unitsAt(nest, Goods.FOOD))
+            if (b.type == BuildingType.TRADE_POST) {
+                use = tradeText(b.id)
+            } else if (b.type == BuildingType.COOP) {
+                use = coopText(b)
             } else if (b.type == BuildingType.CABIN) {
                 val occupants: Int = colonyView.colonists.count { it.position in inside }
                 use = "Plazas ocupadas: " + occupants + " / 2"
@@ -1483,6 +1647,19 @@ internal class ColonyGame(
         return ""
     }
 
+    private fun coopText(coop: Building): String {
+        val nest = coop.layout().inside.first()
+        val eggs = checkNotNull(resources.plotAt(nest)).units
+        val waiting = resources.unitsAt(nest, Goods.FOOD)
+        val residents = colonyView.hens.filter { it.homeId == coop.id }
+        return buildString {
+            append("${residents.size} ponedoras")
+            for (hen in residents) append("\nGallina #${hen.id} · ${hen.instinct.label}")
+            append("\nHuevos en el nido · $eggs / 6")
+            if (waiting > 0) append("\nRaciones por retirar · $waiting")
+        }
+    }
+
     private fun doorText(): String {
         val door: DoorState? = colonyView.doors.get(buildingId)
         if (door == null) return ""
@@ -1535,8 +1712,9 @@ internal class ColonyGame(
     private fun inspectPerson(id: Long) {
         tool = Tool.INSPECT
         personId = id
+        henId = 0
         buildingId = 0
-        showResidents = false
+        residentsView = ResidentsView.CLOSED
         showInterior = false
         selected = null
         feedback = ""
@@ -1549,6 +1727,7 @@ internal class ColonyGame(
         roomDraft = null
         buildingId = 0
         personId = buildingId
+        henId = 0
         showInterior = false
         selected = null
         feedback = ""
@@ -1753,13 +1932,14 @@ internal class ColonyGame(
                 val selection =
                     useCases.execute(
                         Inspection.INSPECT_CELL,
-                        CellRequest(world, to, personId, colonyView),
+                        CellRequest(world, to, personId, colonyView, henId),
                     )
                 if (selection.personId != 0L) {
                     inspectPerson(selection.personId)
                     return
                 }
                 personId = 0
+                henId = selection.henId
                 selected = selection.cell
                 if (buildingId != selection.buildingId) showInterior = false
                 buildingId = selection.buildingId
@@ -2055,7 +2235,6 @@ internal class ColonyGame(
             changed()
             if (residentConversation != null && lastConversation != colonyView.lastConversation) {
                 residentConversation!!.setText(residentConversationText())
-                residents!!.pack()
                 layoutScreen()
             }
             if (buildingId != 0L && colonyView.buildings.none { it.id == buildingId }) {
@@ -2091,7 +2270,7 @@ internal class ColonyGame(
                 resources,
                 grid,
                 showRoofs,
-                personId,
+                if (henId != 0L) henId else personId,
                 if (showInterior) buildingId else 0,
                 selected,
             )
@@ -2186,6 +2365,7 @@ internal class ColonyGame(
     companion object {
         const val MIN_UI_WIDTH: Int = 1200
         const val MIN_UI_HEIGHT: Int = 720
+        private const val DEFAULT_TRADE_RESERVE = 3
         private const val HEADER_HEIGHT = 50
         private const val TOOLBAR_HEIGHT = 48
         private const val HUD_GAP = 10

@@ -58,10 +58,24 @@ private fun runCommand(args: Array<String>) {
             val file = Path(args[1])
             print(file, TechnicalScenarios.Inspect(repository).execute(file))
         }
+        "benchmark-mvp" -> {
+            requireCount(args, 1..2)
+            val directory = args.getOrNull(1)?.let { Path(it) }
+                ?: Files.createTempDirectory("colony-benchmark-")
+            MvpBenchmark.run(directory, repository)
+        }
+        "crisis-comida" -> {
+            requireCount(args, 1..1)
+            val comparison = FoodCrisis.run(repository)
+            val report = FoodCrisisReport.write(comparison, Path("headless/build/reports/crisis-comida"))
+            println("H2: mismo estado tras cargar y hasta el tick ${comparison.lastTick}.")
+            println("Crónica: ${report.toAbsolutePath().normalize()}")
+        }
         else ->
             throw IllegalArgumentException(
                 "Comandos: demo | new <archivo.mv.db> [semilla] [ticks]" +
-                    " | resume <archivo.mv.db> <ticks> | inspect <archivo.mv.db>"
+                    " | resume <archivo.mv.db> <ticks> | inspect <archivo.mv.db>" +
+                    " | benchmark-mvp [directorio] | crisis-comida"
             )
     }
 }
