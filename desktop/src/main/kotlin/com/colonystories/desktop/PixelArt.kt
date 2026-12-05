@@ -66,6 +66,7 @@ internal class PixelArt : Disposable {
     val boulder: TextureRegion
     val stoneFloor: TextureRegion
     val tradePost: TextureRegion
+    val storageIcon: TextureRegion
 
     init {
         ground =
@@ -84,6 +85,7 @@ internal class PixelArt : Disposable {
         stoneFloor = paving()
         tradePost = marketStall()
         stones = stone(false)
+        storageIcon = localSprite("Outdoor decoration/Chest.png", 0, 0, 16, 16) ?: logs
         boulder = stone(true)
         door = entrance()
         closedDoor = closedDoor()
@@ -117,6 +119,16 @@ internal class PixelArt : Disposable {
 
     fun building(type: BuildingType, rotation: Int): TextureRegion {
         return buildings.getValue(type)[rotation]
+    }
+
+    fun blueprintSprite(type: BuildingType): TextureRegion = when (type) {
+        BuildingType.CABIN, BuildingType.DEPOT, BuildingType.COOP -> building(type, 0)
+        BuildingType.WALL -> wall
+        BuildingType.DOOR -> closedDoor
+        BuildingType.BED -> berth
+        BuildingType.WOOD_FLOOR -> floor
+        BuildingType.STONE_FLOOR -> stoneFloor
+        BuildingType.TRADE_POST -> tradePost
     }
 
     private fun loadBuilding(type: BuildingType): Array<TextureRegion> {

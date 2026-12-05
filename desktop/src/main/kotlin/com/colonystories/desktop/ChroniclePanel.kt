@@ -1,7 +1,6 @@
 package com.colonystories.desktop
 
 import com.badlogic.gdx.scenes.scene2d.ui.Label
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane
 import com.badlogic.gdx.scenes.scene2d.ui.Table
 import com.colonystories.simulation.ChronicleEntry
 import com.colonystories.simulation.Relationship.FoodGesture.Kind
@@ -10,29 +9,13 @@ import com.colonystories.simulation.WorldCalendar
 import com.colonystories.simulation.WorldSnapshot
 import java.time.format.DateTimeFormatter
 
-internal class ChroniclePanel(private val ui: Theme, back: () -> Unit) {
-    val panel = ui.hudPanel(Theme.PANEL)
+internal class ChroniclePanel(private val ui: Theme) {
     private val rows = Table().top().padRight(10f)
-    val scroll = ScrollPane(rows, ScrollPane.ScrollPaneStyle().apply {
-        vScroll = ui.fill(Theme.DARK).apply { minWidth = 4f }
-        vScrollKnob = ui.fill(Theme.SOFT).apply { minWidth = 4f }
-    })
+    val scroll = ui.verticalScroll(rows)
     private var displayed: List<ChronicleEntry>? = null
     private var displayedPolitics: TradePolitics? = null
 
     private data class Entry(val tick: Long, val text: String, val detail: String? = null)
-
-    init {
-        panel.pad(12f)
-        val heading = Table()
-        heading.add(ui.label("Crónica", ui.hudTitle, Theme.WHITE)).left().expandX()
-        heading.add(ui.compactButton("Volver", false, back)).height(30f)
-        panel.add(heading).growX().padBottom(10f).row()
-        scroll.setScrollingDisabled(true, false)
-        scroll.setScrollbarsOnTop(true)
-        scroll.setFadeScrollBars(false)
-        panel.add(scroll).grow()
-    }
 
     fun update(snapshot: WorldSnapshot) {
         val colony = checkNotNull(snapshot.colony)
@@ -42,7 +25,7 @@ internal class ChroniclePanel(private val ui: Theme, back: () -> Unit) {
         displayed = entries
         displayedPolitics = politics
         val names = colony.colonists.associate { it.id to it.name }
-        rows.clearChildren()
+        rows.clear()
         val history = entries.asReversed().map { entry ->
             val actor = names.getValue(entry.actorId)
             val other = names.getValue(entry.otherId)
@@ -106,8 +89,6 @@ internal class ChroniclePanel(private val ui: Theme, back: () -> Unit) {
     private fun signed(value: Int): String = if (value > 0) "+$value" else value.toString()
 
     companion object {
-        const val WIDTH = 390f
-        const val MAX_HEIGHT = 500f
         private val DATE = DateTimeFormatter.ofPattern("dd/MM/uuuu")
     }
 }
