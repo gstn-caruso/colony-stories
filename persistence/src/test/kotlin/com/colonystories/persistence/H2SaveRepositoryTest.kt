@@ -193,6 +193,7 @@ internal class H2SaveRepositoryTest {
                 sql.execute("DROP TABLE hunger_memories, ration_shares_received, ration_decisions")
                 sql.execute("DROP TABLE food_memories, mind_decisions, colonist_minds")
                 sql.execute("DROP TABLE profession_experience, profession_slots")
+                sql.execute("DROP TABLE trade_ballots, trade_votes, trade_reactions")
                 sql.execute(
                     "DROP TABLE paused_jobs, food_plots, colony_tiles, colonists, buildings"
                 )
@@ -256,7 +257,7 @@ internal class H2SaveRepositoryTest {
             db.createStatement().use { sql ->
                 sql.executeQuery("SELECT schema_version FROM world_metadata").use { rows ->
                     assertTrue(rows.next())
-                    assertEquals(20, rows.getInt(1))
+                    assertEquals(21, rows.getInt(1))
                 }
             }
         }

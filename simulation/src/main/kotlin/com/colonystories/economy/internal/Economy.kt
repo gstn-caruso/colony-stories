@@ -260,9 +260,9 @@ internal constructor(
         return units
     }
 
-    fun deliver(cell: Cell, resource: Resource, units: Int, owner: Long): Boolean {
+    fun deliver(cell: Cell, resource: Resource, units: Int, owner: Long, importedWood: Int = 0): Boolean {
         if (storageSpace(cell, resource, owner) < units) return false
-        addUnits(cell, resource, units)
+        addUnits(cell, resource, units, importedWood)
         return true
     }
 
@@ -686,21 +686,23 @@ internal constructor(
         return available
     }
 
-    private fun addUnits(cell: Cell, resource: Resource, units: Int) {
+    private fun addUnits(cell: Cell, resource: Resource, units: Int, importedWood: Int = 0) {
         piles.merge(
             cell,
-            ItemStack(resource, units),
+            ItemStack(resource, units, importedWood),
         ) { current: ItemStack?, added: ItemStack ->
             check(current!!.resource == resource) { "Pilas incompatibles" }
-            ItemStack(resource, current.units + added.units)
+            ItemStack(resource, current.units + added.units, current.importedWood + added.importedWood)
         }
     }
 
-    fun removeUnits(cell: Cell, units: Int) {
+    fun removeUnits(cell: Cell, units: Int): Int {
         val pile: ItemStack = piles.get(cell)!!
         val remaining = pile.units - units
+        val importedWood = min(pile.importedWood, units)
         if (remaining == 0) piles.remove(cell)
-        else piles.put(cell, ItemStack(pile.resource, remaining))
+        else piles[cell] = ItemStack(pile.resource, remaining, pile.importedWood - importedWood)
+        return importedWood
     }
 
     fun isReturnGround(cell: Cell?, resource: Resource?): Boolean {
@@ -717,10 +719,12 @@ internal constructor(
     fun planReturns(
         destinations: List<Cell>,
         products: Map<Resource, Int>,
+        importedWood: Int = 0,
     ): Map<Cell, ItemStack>? {
         val drops: MutableMap<Cell, ItemStack> = TreeMap<Cell, ItemStack>()
         val ordered: MutableList<Cell> = ArrayList<Cell>(destinations)
         ordered.sortBy(::sharedReturnSpace)
+        var importedRemaining = importedWood
         for (resource in Resource.entries) {
             var remaining: Int = products.getOrDefault(resource, 0)
             for (cell in ordered) {
@@ -728,7 +732,9 @@ internal constructor(
                 if (drops.containsKey(cell) || !isReturnGround(cell, resource)) continue
                 val units = min(remaining, storageSpace(cell, resource, 0))
                 if (units > 0) {
-                    drops.put(cell, ItemStack(resource, units))
+                    val imported = if (resource == Resource.WOOD) min(units, importedRemaining) else 0
+                    drops[cell] = ItemStack(resource, units, imported)
+                    importedRemaining -= imported
                     remaining -= units
                 }
             }
@@ -746,7 +752,7 @@ internal constructor(
 
     fun depositReturns(drops: Map<Cell, ItemStack>) {
         drops.forEach { (cell: Cell?, pile: ItemStack?) ->
-            addUnits(cell!!, pile!!.resource, pile.units)
+            addUnits(cell!!, pile!!.resource, pile.units, pile.importedWood)
         }
     }
 

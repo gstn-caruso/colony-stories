@@ -188,6 +188,10 @@ internal class ColonyGame(
     private var cargo: Label? = null
     private var details: Label? = null
     private var tradeButton: TextButton? = null
+    private var tradeReserveLabel: Label? = null
+    private var tradeReserveLess: TextButton? = null
+    private var tradeReserveMore: TextButton? = null
+    private var tradeReserve = DEFAULT_TRADE_RESERVE
     private var notice: Label? = null
     private var play: TextButton? = null
     private var windowedOption: TextButton? = null
@@ -606,6 +610,7 @@ internal class ColonyGame(
             if (fresh) "Marcá bayas y plantá una huerta. Después pulsá Reanudar."
             else "Partida recuperada en pausa."
         refreshView()
+        tradeReserve = colonyView.tradePolitics.votes.lastOrNull()?.reserve ?: DEFAULT_TRADE_RESERVE
         map.reset(snapshot.map)
         hud()
     }
@@ -639,6 +644,9 @@ internal class ColonyGame(
         side = null
         details = null
         tradeButton = null
+        tradeReserveLabel = null
+        tradeReserveLess = null
+        tradeReserveMore = null
         colonistInspector = null
         if (tool != Tool.INSPECT || selected != null || personId != 0L || henId != 0L) {
             val inspectorPanel = ui.hudPanel(Theme.PANEL)
@@ -1160,9 +1168,24 @@ internal class ColonyGame(
         }
         val dismantling = colonyView.dismantling.containsKey(buildingId)
         if (site.type == BuildingType.TRADE_POST && !dismantling) {
-            val button = ui.button("Aceptar trueque", true) { changeTrade(site.id) }
+            val proposal = Table()
+            val less = ui.compactButton("−", false) { adjustTradeReserve(-1) }
+            val more = ui.compactButton("+", false) { adjustTradeReserve(1) }
+            val reserve = ui.label("", ui.small, Theme.WHITE)
+            tradeReserveLabel = reserve
+            tradeReserveLess = less
+            tradeReserveMore = more
+            proposal.add(less).size(28f)
+            proposal.add(reserve).expandX()
+            proposal.add(more).size(28f)
+            side.add(proposal).growX().padTop(8f).row()
+            val button = ui.button("Votar el envío", true) { changeTrade(site.id) }
             tradeButton = button
             side.add<TextButton?>(button).height(36f).padTop(8f).row()
+            side.add(ui.compactButton("Ver crónica de la asamblea", false) {
+                residentsView = ResidentsView.CHRONICLE
+                hud()
+            }).height(32f).padTop(6f).row()
         }
         if (site.type == BuildingType.BED && !dismantling) {
             bedOwnerButton(side, "Sin dueño", 0)
@@ -1211,13 +1234,22 @@ internal class ColonyGame(
     }
 
     private fun changeTrade(postId: Long) {
-        val request = Trade.Request(world, postId)
         val pact = colonyView.tradePact
         val cancel = pact?.postId == postId && pact.arrivalTick == null
-        val command = if (cancel) Trade.CANCEL else Trade.ACCEPT
-        if (!useCases.execute(command, request)) return
+        if (cancel) {
+            if (!useCases.execute(Trade.CANCEL, Trade.Request(world, postId))) return
+            feedback = "Trueque cancelado."
+        } else {
+            val vote = useCases.execute(Trade.VOTE, Trade.Proposal(world, postId, tradeReserve)) ?: return
+            val result = if (vote.approved) "aprobó" else "rechazó"
+            feedback = "La asamblea $result el envío · ${vote.support} de ${vote.ballots.size} a favor."
+        }
         changed()
-        feedback = if (cancel) "Trueque cancelado." else "Trueque aceptado."
+        updateHud()
+    }
+
+    private fun adjustTradeReserve(change: Int) {
+        tradeReserve = (tradeReserve + change).coerceAtLeast(0)
         updateHud()
     }
 
@@ -1225,20 +1257,32 @@ internal class ColonyGame(
         val offer = useCases.execute(Trade.OFFER, Trade.Request(world, postId))
         val pact = offer.pact
         val canCancel = pact?.postId == postId && pact.arrivalTick == null
+        val active = pact?.received == false
+        val reserve = if (active && pact.postId == postId) pact.reserve else tradeReserve
+        val maxReserve = offer.freeRations - TradePact.RATIONS
+        tradeReserveLabel?.setText("Reserva mínima · $reserve")
+        tradeReserveLess?.isDisabled = active || tradeReserve == 0
+        tradeReserveMore?.isDisabled = active || tradeReserve >= maxReserve
         tradeButton?.apply {
-            setText(if (canCancel) "Cancelar trueque" else "Aceptar trueque")
-            isDisabled = !canCancel && !offer.canAccept
+            setText(if (canCancel) "Cancelar trueque" else "Votar el envío")
+            isDisabled = !canCancel && (!offer.canVote || tradeReserve > maxReserve)
             color.a = if (isDisabled) .6f else 1f
         }
         val header = "${TradePact.NEIGHBOR}\n${TradePact.RATIONS} raciones por ${TradePact.WOOD} de madera" +
             "\nRaciones libres en depósitos conectados · ${offer.freeRations}"
+        val needed = (TradePact.RATIONS + tradeReserve - offer.freeRations).coerceAtLeast(0)
         val detail = when {
+            !active && needed > 0 -> "Faltan $needed raciones para votar esta propuesta"
             pact == null || (pact.postId != postId && pact.received) ->
                 "Entrega un día después de la salida"
             pact.postId != postId -> "Hay un trueque en curso en otro puesto"
             pact.received -> "Último envío · madera recibida"
-            pact.arrivalTick == null ->
-                "Cargadas · ${pact.stagedRations} / ${TradePact.RATIONS}\nEntrega un día después de la salida"
+            pact.arrivalTick == null -> {
+                val loaded = "Cargadas · ${pact.stagedRations} / ${TradePact.RATIONS}"
+                if (pact.stagedRations + offer.freeRations < TradePact.RATIONS + pact.reserve)
+                    "$loaded\nEn espera de raciones para respetar la reserva"
+                else "$loaded\nEntrega un día después de la salida"
+            }
             else -> {
                 val arrival = checkNotNull(pact.arrivalTick)
                 val date = WorldCalendar.at(arrival, snapshot.generationSeed)
@@ -1345,6 +1389,8 @@ internal class ColonyGame(
             val person = currentPerson()
             val other = colonyView.colonists.first { it.id != person.id }
             colonistInspector!!.updateRelationship(other.name, colonyView.relationship(person.id, other.id))
+            val reaction = colonyView.tradePolitics.lastReaction(person.id)
+            colonistInspector!!.updateTradeReaction(reaction?.description())
             val position: Cell = person.position
             map.centerOn(position.x + .5f, position.y + .5f)
             val activity = useCases.execute(Inspection.ACTIVITY, ActivityRequest(world, person))
@@ -2318,6 +2364,7 @@ internal class ColonyGame(
     companion object {
         const val MIN_UI_WIDTH: Int = 1200
         const val MIN_UI_HEIGHT: Int = 720
+        private const val DEFAULT_TRADE_RESERVE = 3
         private const val HEADER_HEIGHT = 50
         private const val TOOLBAR_HEIGHT = 48
         private const val HUD_GAP = 10
