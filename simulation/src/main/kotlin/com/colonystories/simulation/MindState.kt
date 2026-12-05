@@ -27,7 +27,7 @@ private constructor(
         val identificationTick: Long,
     ) {
         fun isRepressed(tick: Long): Boolean {
-            return repressionTick > 0 && repressionTick < tick
+            return repressionTick in 1..<tick
         }
 
         init {
@@ -76,8 +76,7 @@ private constructor(
         init {
 
             require(
-                !(gains < 0 ||
-                    gains > 2 ||
+                !(gains !in 0..2 ||
                     guiltTick < 0 ||
                     (postponed.action != ColonySnapshot.Action.IDLE &&
                         postponed.reason != JobReason.OWN_PROFESSION))

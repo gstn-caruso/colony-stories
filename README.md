@@ -148,6 +148,14 @@ escasa, esa representación puede reaparecer indirectamente y favorecer la
 recolección para la colonia aunque el colono ya haya comido. Terminar la
 recolección da salida a ese conflicto.
 
+Cuando tienen un rato libre y están a dos pasos transitables o menos, los
+colonos conversan sobre compartir comida y cumplir con el oficio. En
+**Habitantes** se puede leer el tema y la postura de cada participante. El
+inspector muestra en **Vínculos** cuánta confianza tiene el colono en el otro
+y su último recuerdo de una cesión consumida o de un agravio presenciado.
+La confianza puede influir al repartir la última ración. Su aporte aparece en
+el cálculo de **Aparato psíquico → Ración**.
+
 ## Calendario, producción y acopio
 
 La colonia empieza el 1 de septiembre del año 1 a las 08:00. Un día de juego
@@ -190,7 +198,9 @@ El esquema 13 guarda el ideal del oficio, los recuerdos de comida, la culpa,
 los compromisos y los últimos cálculos del inspector. En partidas anteriores,
 el ideal inicial del oficio se deriva de la semilla y el ID del colono. El
 esquema 14 añade la identificación y el estado de la represión y su
-expresión sustitutiva.
+expresión sustitutiva. Desde el esquema 15 se guardan los vínculos, los gestos
+de comida y la última charla. Las partidas anteriores empiezan con confianza
+neutra y conservan los ideales y recuerdos de escasez que tenían guardados.
 La fecha y el clima se reconstruyen con el tick y la semilla.
 Las partidas del esquema 8 conservan sus recuerdos y cesiones. La entrega empieza
 en el valor que corresponde a la semilla y el ID de cada colono.

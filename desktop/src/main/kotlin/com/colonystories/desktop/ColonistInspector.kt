@@ -15,7 +15,6 @@ import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane.ScrollPaneStyle
 import com.badlogic.gdx.scenes.scene2d.ui.Table
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton
 import com.badlogic.gdx.utils.Align
-import com.colonystories.desktop.ColonistInspector.Meter
 import com.colonystories.economy.ReadEconomy
 import com.colonystories.inspection.Inspection.MindReport
 import com.colonystories.inspection.Inspection.RationReport
@@ -25,6 +24,8 @@ import com.colonystories.simulation.ColonySnapshot.Colonist
 import com.colonystories.simulation.ColonySnapshot.ProfessionInterest
 import com.colonystories.simulation.MindState
 import com.colonystories.simulation.RationDecision
+import com.colonystories.simulation.Relationship
+import com.colonystories.simulation.Relationship.FoodGesture.Kind
 import java.util.EnumMap
 
 internal class ColonistInspector(ui: Theme, width: Float, person: Colonist, seed: Long) {
@@ -48,6 +49,8 @@ internal class ColonistInspector(ui: Theme, width: Float, person: Colonist, seed
     private val hunger: Meter
     private val health: Meter
     private val fatigue: Meter
+    private val trust: Label
+    private val foodGesture: Label
     private val experience: MutableMap<ColonySnapshot.Role, Label> =
         EnumMap<ColonySnapshot.Role, Label>(ColonySnapshot.Role::class.java)
     private val mindTabs: MutableMap<MindState.Decision, TextButton> =
@@ -116,13 +119,22 @@ internal class ColonistInspector(ui: Theme, width: Float, person: Colonist, seed
         rationRow = body.add<Table?>(rationPanel)
         rationRow.row()
 
+        val relationshipPanel = ui.panel(Theme.DARK).pad(RATION_PADDING.toFloat())
+        relationshipPanel.defaults().left().width(rationWidth)
+        relationshipPanel.add<Label?>(ui.label("Vínculos", ui.small, Theme.GOLD)).padBottom(5f).row()
+        trust = wrapped(ui, ui.button, Theme.WHITE, rationWidth)
+        relationshipPanel.add<Label?>(trust).row()
+        foodGesture = wrapped(ui, ui.small, Theme.SOFT, rationWidth)
+        relationshipPanel.add<Label?>(foodGesture).padTop(4f).row()
+        body.add<Table?>(relationshipPanel).padTop(12f).row()
+
         val mindPanel = ui.panel(Theme.DARK).pad(RATION_PADDING.toFloat())
         mindPanel.defaults().left().width(rationWidth)
         mindPanel.add<Label?>(ui.label("Aparato psíquico", ui.small, Theme.GOLD)).row()
         ideals = wrapped(ui, ui.small, Theme.SOFT, rationWidth)
         mindPanel.add<Label?>(ideals).padBottom(7f).row()
         val tabs = Table()
-        tabs.defaults().width(rationWidth / MindState.Decision.values().size).height(28f)
+        tabs.defaults().width(rationWidth / MindState.Decision.entries.size).height(28f)
         addMindTab(ui, tabs, MindState.Decision.RATION, "Ración")
         addMindTab(ui, tabs, MindState.Decision.WORK, "Trabajo")
         addMindTab(ui, tabs, MindState.Decision.REST, "Descanso")
@@ -186,6 +198,19 @@ internal class ColonistInspector(ui: Theme, width: Float, person: Colonist, seed
 
     fun pane(): ScrollPane {
         return pane
+    }
+
+    fun updateRelationship(otherName: String, relationship: Relationship) {
+        val amount = if (relationship.trust > 0) "+${relationship.trust}" else relationship.trust.toString()
+        trust.setText("Confianza hacia $otherName · $amount / 4")
+        val gesture = relationship.lastFoodGesture
+        foodGesture.setText(
+            when (gesture?.kind) {
+                Kind.RECEIVED_RATION -> "Comió una ración cedida por $otherName · +2"
+                Kind.WITNESSED_RATION_KEPT -> "Vio a $otherName comer la última ración · −2"
+                null -> "Todavía no recuerda gestos de comida."
+            }
+        )
     }
 
     fun update(

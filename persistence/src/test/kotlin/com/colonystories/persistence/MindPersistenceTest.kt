@@ -138,7 +138,10 @@ internal class MindPersistenceTest {
                 statement.executeUpdate("UPDATE world_metadata SET schema_version = 13")
             }
         }
-        assertEquals(before, repository.load(file))
+        val loaded = repository.load(file)
+        assertEquals(before.colony!!.colonists, loaded.colony!!.colonists)
+        assertTrue(loaded.colony!!.relationships.isEmpty())
+        assertNull(loaded.colony!!.lastConversation)
         repository.save(file, before)
         assertEquals(before, repository.load(file))
     }

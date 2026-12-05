@@ -22,7 +22,6 @@ import com.colonystories.simulation.RoomPlan
 import com.colonystories.simulation.Terrain
 import com.colonystories.simulation.WorldCalendar.Season
 import com.colonystories.simulation.WorldSnapshot
-import java.util.ArrayList
 import java.util.HashMap
 import kotlin.math.floor
 import kotlin.math.max
@@ -291,9 +290,7 @@ internal class MapPainter(
                     val p: Colonist = colony.colonists.get(i)
                     if (!p.position.equals(c)) continue
                     if (selectedId == p.id) outline(b, c, "ffdf93", 2f)
-                    val offset =
-                        if (i == 1 && colony.colonists.first().position.equals(c)) tile * .22f
-                        else 0f
+                    val offset = settlerOffset(colony, i)
                     sprite(
                         b,
                         art.settlers[i],
@@ -334,7 +331,30 @@ internal class MapPainter(
             }
         }
         if (selectedCell != null) outline(b, selectedCell, "ffdf93", 2f)
+        val conversation = colony.lastConversation
+        if (!scenery && conversation != null && world.tick - conversation.tick < CHAT_MARKER_TICKS) {
+            val i = colony.colonists.indexOfFirst { it.id == conversation.initiatorId }
+            val position = colony.colonists[i].position
+            if (position.x in x0..x1 && position.y in y0..y1) {
+                val center = x(position) + tile * .5f + settlerOffset(colony, i)
+                drawChatMarker(b, center, y(position) + tile * 1.13f)
+            }
+        }
         b.setColor(Color.WHITE)
+    }
+
+    private fun settlerOffset(colony: ColonySnapshot, index: Int): Float =
+        if (index == 1 && colony.colonists[0].position == colony.colonists[1].position) tile * .22f
+        else 0f
+
+    private fun drawChatMarker(b: Batch, center: Float, base: Float) {
+        val unit = (tile / 32f).coerceIn(.75f, 1.5f)
+        rect(b, center - 11 * unit, base, 22 * unit, 12 * unit, Theme.DARK)
+        rect(b, center - 9 * unit, base + 2 * unit, 18 * unit, 8 * unit, Theme.WHITE)
+        rect(b, center - 4 * unit, base - 3 * unit, 4 * unit, 5 * unit, Theme.DARK)
+        for (dot in -1..1) {
+            rect(b, center + (dot * 5 - 1) * unit, base + 5 * unit, 2 * unit, 2 * unit, Theme.DARK)
+        }
     }
 
     private fun drawFoodPlot(b: Batch, c: Cell, plot: Plot, season: Season) {
@@ -568,6 +588,7 @@ internal class MapPainter(
     }
 
     companion object {
+        private const val CHAT_MARKER_TICKS = 20
         private fun variant(seed: Long, c: Cell): Int {
             var hash = seed.toInt() xor c.x * 73856093 xor c.y * 19349663
             hash = hash xor (hash ushr 13)
