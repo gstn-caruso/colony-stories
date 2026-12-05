@@ -51,6 +51,8 @@ internal class ColonistInspector(ui: Theme, width: Float, person: Colonist, seed
     private val fatigue: Meter
     private val trust: Label
     private val foodGesture: Label
+    private val tradeReaction: Label
+    private val tradeReactionRow: Cell<Label?>
     private val experience: MutableMap<ColonySnapshot.Role, Label> =
         EnumMap<ColonySnapshot.Role, Label>(ColonySnapshot.Role::class.java)
     private val mindTabs: MutableMap<MindState.Decision, TextButton> =
@@ -83,6 +85,9 @@ internal class ColonistInspector(ui: Theme, width: Float, person: Colonist, seed
         warning = wrapped(ui, ui.small, ALERT, textWidth)
         warningRow = body.add<Label?>(warning)
         warningRow.row()
+        tradeReaction = wrapped(ui, ui.small, Theme.GOLD, textWidth)
+        tradeReactionRow = body.add<Label?>(null)
+        tradeReactionRow.row()
 
         body.add<Table?>(ui.panel(Theme.LINE)).height(1f).padTop(12f).padBottom(9f).row()
         val needs = Table()
@@ -198,6 +203,17 @@ internal class ColonistInspector(ui: Theme, width: Float, person: Colonist, seed
 
     fun pane(): ScrollPane {
         return pane
+    }
+
+    fun updateTradeReaction(description: String?, motive: String?) {
+        val text = if (description == null) "" else {
+            val reaction = "Última reacción al trueque · $description"
+            if (motive == null) reaction else "$reaction\n$motive"
+        }
+        if (!tradeReaction.text.contentEquals(text)) {
+            tradeReaction.setText(text)
+            tradeReactionRow.setActor<Label?>(if (text.isEmpty()) null else tradeReaction)
+        }
     }
 
     fun updateRelationship(otherName: String, relationship: Relationship) {
@@ -401,7 +417,7 @@ internal class ColonistInspector(ui: Theme, width: Float, person: Colonist, seed
         private val elevated: ProgressBarStyle
         private val emphasis: Color?
 
-        init {
+    init {
             normal = style(ui, Theme.SOFT)
             elevated = style(ui, color)
             emphasis = Color.valueOf(color)

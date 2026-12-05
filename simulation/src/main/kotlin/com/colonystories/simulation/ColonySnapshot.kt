@@ -41,6 +41,8 @@ private constructor(
     val chronicle: List<ChronicleEntry>,
     val hens: List<HenSnapshot>,
     val forageConsumed: Map<Cell, Int>,
+    val tradePact: TradePact?,
+    val tradePolitics: TradePolitics,
 ) {
     internal fun withRocks(rocks: Map<Cell, Rock>): ColonySnapshot =
         copy(rocks = sortedSnapshot(rocks))
@@ -191,6 +193,17 @@ private constructor(
         val quarrying: MutableSet<Cell> = HashSet<Cell>()
         val reservedStands: MutableMap<Cell, Action> = HashMap<Cell, Action>()
         val peopleById: MutableMap<Long, Colonist> = HashMap<Long, Colonist>()
+        var tradeIncoming = 0
+        if (tradePact != null) {
+            val post = sites[tradePact.postId]
+            require(post?.type == BuildingType.TRADE_POST && post.complete &&
+                (tradePact.received || post.id !in dismantling)
+            ) { "Puesto comercial inválido" }
+            val arrival = tradePact.arrivalTick
+            require(arrival == null || (arrival - TradePact.TRAVEL_TICKS <= tick &&
+                (!tradePact.received || arrival <= tick))
+            ) { "Fecha de comercio inválida" }
+        }
         for (person in colonists) {
             checkId(ids, person.id, nextId)
             peopleById.put(person.id, person)
@@ -205,7 +218,21 @@ private constructor(
                     "Plaza de descanso reservada dos veces"
                 }
             }
-            if (
+            val paused = person.pausedJob
+            if (paused.action == Action.DELIVER && paused.buildingId == tradePact?.postId &&
+                paused.resource == Resource.FOOD
+            ) {
+                require(paused.destination == sites.getValue(paused.buildingId).origin &&
+                    person.cargoType == Resource.FOOD && person.cargo >= paused.units
+                ) { "Carga comercial pausada inválida" }
+                tradeIncoming += paused.units
+            }
+            if (job.transfers() && job.buildingId == tradePact?.postId && job.resource == Resource.FOOD) {
+                require(job.destination == sites.getValue(job.buildingId).origin) {
+                    "Destino comercial inválido"
+                }
+                tradeIncoming += job.units
+            } else if (
                 (job.transfers() && job.buildingId != 0L) ||
                     job.action == Action.WORK ||
                     job.action == Action.SHELTER ||
@@ -343,6 +370,10 @@ private constructor(
                 else -> {}
             }
         }
+        require(tradeIncoming + (tradePact?.stagedRations ?: 0) <= TradePact.RATIONS) {
+            "Reserva comercial duplicada"
+        }
+        tradePolitics.validate(peopleById.keys, tick, map)
         for (person in colonists) {
             validateScarcity(person, peopleById, map, tick)
             validateMind(person, peopleById, map, tick)
@@ -555,6 +586,7 @@ private constructor(
         val fatigue: Int = 0,
         val scarcity: ScarcityMemory = ScarcityMemory.EMPTY,
         val mind: MindState = MindState.EMPTY,
+        val importedWood: Int = 0,
     ) {
         constructor(
             id: Long,
@@ -673,10 +705,16 @@ private constructor(
 
         fun move(cell: Cell): Colonist = copy(position = cell)
 
-        fun carry(resource: Resource?, units: Int, next: Job): Colonist =
+        fun carry(
+            resource: Resource?,
+            units: Int,
+            next: Job,
+            importedWood: Int = if (resource == cargoType) minOf(this.importedWood, units) else 0,
+        ): Colonist =
             copy(
                 cargoType = if (units == 0) null else resource,
                 cargo = units,
+                importedWood = importedWood,
                 job = next,
                 pausedJob = Job.IDLE,
             )
@@ -728,6 +766,8 @@ private constructor(
                 !(id < 1 ||
                     cargo < 0 ||
                     cargo > Economy.CARRY_LIMIT ||
+                    importedWood !in 0..cargo ||
+                    (importedWood != 0 && cargoType != Resource.WOOD) ||
                     (cargo == 0) != (cargoType == null) ||
                     hunger < 0 ||
                     hunger > MAX_HUNGER ||
@@ -763,6 +803,7 @@ private constructor(
                 fatigue: Int = 0,
                 scarcity: ScarcityMemory = ScarcityMemory.EMPTY,
                 mind: MindState = MindState.EMPTY,
+                importedWood: Int = 0,
             ): Colonist =
                 Colonist(
                     id,
@@ -780,6 +821,7 @@ private constructor(
                     fatigue,
                     scarcity,
                     mind,
+                    importedWood,
                 )
         }
     }
@@ -795,10 +837,13 @@ private constructor(
         }
     }
 
-    data class PendingReturn(val anchor: Cell, val material: Resource, val units: Int) {
+    data class PendingReturn(val anchor: Cell, val material: Resource, val units: Int, val importedWood: Int = 0) {
         init {
 
             require(!(units <= 0 || units > Economy.STACK_LIMIT)) { "Devolución inválida" }
+            require(importedWood in 0..units && (importedWood == 0 || material == Resource.WOOD)) {
+                "Devolución de madera importada inválida"
+            }
         }
     }
 
@@ -813,6 +858,7 @@ private constructor(
         val progress: Int,
         val condition: Int,
         val ownerId: Long = 0,
+        val importedWood: Int = 0,
     ) {
         fun layout(): BuildingType.Layout {
             return type.layout(origin, rotation)
@@ -838,14 +884,15 @@ private constructor(
             return Companion.suppliedWork(type, complete, delivered)
         }
 
-        fun receive(units: Int): Building = copy(delivered = delivered + units)
+        fun receive(units: Int, imported: Int = 0): Building =
+            copy(delivered = delivered + units, importedWood = importedWood + imported)
 
         fun wear(uses: Int): Building =
             copy(complete = true, condition = maxOf(0, condition - uses))
 
         fun work(): Building =
             if (progress + 1 == workNeeded()) {
-                copy(complete = true, delivered = 0, progress = 0, condition = FULL_CONDITION)
+                copy(complete = true, delivered = 0, progress = 0, condition = FULL_CONDITION, importedWood = 0)
             } else {
                 copy(progress = progress + 1)
             }
@@ -862,6 +909,8 @@ private constructor(
                     rotation > 3 ||
                     delivered < 0 ||
                     delivered > cost ||
+                    importedWood !in 0..delivered ||
+                    (importedWood != 0 && material() != Resource.WOOD) ||
                     progress < 0 ||
                     progress >= work ||
                     progress >
@@ -930,6 +979,8 @@ private constructor(
             chronicle: List<ChronicleEntry> = emptyList(),
             hens: List<HenSnapshot> = emptyList(),
             forageConsumed: Map<Cell, Int> = emptyMap(),
+            tradePact: TradePact? = null,
+            tradePolitics: TradePolitics = TradePolitics.EMPTY,
         ): ColonySnapshot =
             ColonySnapshot(
                 sortedSnapshot(trees),
@@ -950,6 +1001,8 @@ private constructor(
                 immutableList(chronicle),
                 immutableList(hens.sortedBy { it.id }),
                 sortedSnapshot(forageConsumed),
+                tradePact,
+                tradePolitics,
             )
 
         private fun <K : Comparable<K>, V> sortedSnapshot(entries: Map<K, V>): Map<K, V> =

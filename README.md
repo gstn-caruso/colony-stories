@@ -82,6 +82,24 @@ Cada árbol da 6 unidades de madera. La cabaña cuesta 8 y tiene dos plazas. El
 depósito cuesta 12 y ofrece seis casillas interiores de acopio. Un colono carga
 hasta 4 unidades por viaje. El inspector muestra la actividad, los materiales y el avance.
 
+En **Construir → Puesto comercial**, colocá el puesto por 4 de madera. Inspeccionalo
+cuando esté terminado para intercambiar **6 raciones por 8 de madera** con Valle
+del Sauce. Elegí cuántas raciones deben quedar en los depósitos conectados y pulsá
+**Votar el envío**. Hace falta mayoría estricta. Cada persona vota según sus
+preocupaciones por la comida, su interés por las obras y sus recuerdos del trueque.
+Los transportistas cargan por lotes y esperan si falta comida para respetar la
+reserva. Podés cancelar hasta la salida y recuperar lo cargado. La madera llega
+un día de juego después y queda disponible para transportar o construir.
+
+Un colono puede enojarse si queda con hambre y sin una ración accesible en los
+tres días siguientes a la salida, o alegrarse cuando termina una obra que usó
+madera importada. Su última reacción pesa en las votaciones durante doce días.
+Durante tres días también pesa al elegir trabajo. El enojo favorece cosechar o
+recolectar y desalienta cargar otro envío. La alegría favorece construir y llevar
+madera a las obras. El efecto aparece en **Aparato psíquico → Trabajo**.
+El inspector de la persona muestra la reacción y la **Crónica** registra el
+resultado de la asamblea, el voto de cada colono y sus motivos.
+
 Cada colono elige entre los trabajos disponibles que puede alcanzar. A su
 interés por una tarea se suma la exigencia de cumplir con su oficio y la urgencia
 de recolectar comida cuando tiene hambre y no encuentra una ración. Si dos
@@ -246,6 +264,9 @@ la puntuación de las búsquedas de ruta pendientes. Las partidas anteriores
 abren con el suelo sin huellas. El esquema 19 aplica los nuevos umbrales al
 desgaste guardado. Si cambia qué casillas están marcadas, recalcula las
 búsquedas pendientes al continuar.
+El esquema 20 guarda la carga del trueque y su fecha de llegada.
+El esquema 21 conserva la reserva votada, las posturas, las reacciones y la
+procedencia de la madera importada mientras se acopia o se usa en una obra.
 La fecha y el clima se reconstruyen con el tick y la semilla.
 Las partidas del esquema 8 conservan sus recuerdos y cesiones. La entrega empieza
 en el valor que corresponde a la semilla y el ID de cada colono.

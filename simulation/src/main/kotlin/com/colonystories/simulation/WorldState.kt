@@ -26,6 +26,9 @@ class WorldState private constructor(snapshot: WorldSnapshot) {
 
     fun colony(): Colony = checkNotNull(colony) { "El escenario técnico no tiene colonos" }
 
+    fun voteOnTrade(postId: Long, reserve: Int): TradePolitics.Vote? =
+        colony().voteOnTrade(postId, reserve, tick)
+
     fun schedule(atTick: Long, command: WorldCommand): Long {
         require(atTick > tick) { "La orden debe programarse para un tick futuro" }
         when (command) {

@@ -142,6 +142,11 @@ internal object ColonyTables {
         RelationshipTables.create(sql)
         ChronicleTables.create(sql)
         HenTables.create(sql)
+        TradeTable.create(sql)
+        TradePoliticsTables.create(sql)
+        for (table in listOf("colony_tiles", "buildings", "colonists", "pending_returns")) {
+            sql.execute("ALTER TABLE $table ADD COLUMN IF NOT EXISTS imported_wood INTEGER DEFAULT 0 NOT NULL")
+        }
     }
 
     @Throws(SQLException::class)
@@ -153,8 +158,8 @@ internal object ColonyTables {
         db.prepareStatement(
                 """
                 INSERT INTO colony_tiles(world_id, cell, marked, chopping, wood, stockpile,
-                                         bush_marked, bush_units, stack_kind, stack_units, stock_filter)
-                VALUES (1, ?, ?, ?, 0, FALSE, ?, ?, ?, ?, ?)
+                                         bush_marked, bush_units, stack_kind, stack_units, stock_filter, imported_wood)
+                VALUES (1, ?, ?, ?, 0, FALSE, ?, ?, ?, ?, ?, ?)
 
                 """
                     .trimIndent()
@@ -176,6 +181,7 @@ internal object ColonyTables {
                     row.setString(6, if (stack == null) null else stack.resource.name)
                     row.setObject(7, if (stack == null) null else stack.units)
                     row.setString(8, name(colony.stockpiles.get(cell)))
+                    row.setInt(9, stack?.importedWood ?: 0)
                     row.addBatch()
                 }
                 row.executeBatch()
@@ -183,8 +189,8 @@ internal object ColonyTables {
         db.prepareStatement(
                 """
                 INSERT INTO buildings(world_id,id,kind,origin,rotation,complete,delivered,progress,
-                                      condition_points,owner_id,door_state,dismantle_progress)
-                VALUES (1,?,?,?,?,?,?,?,?,?,?,?)
+                                      condition_points,owner_id,door_state,dismantle_progress,imported_wood)
+                VALUES (1,?,?,?,?,?,?,?,?,?,?,?,?)
 
                 """
                     .trimIndent()
@@ -202,6 +208,7 @@ internal object ColonyTables {
                     row.setLong(9, site.ownerId)
                     row.setString(10, ColonyTables.name(colony.doors.get(site.id)))
                     row.setObject(11, colony.dismantling.get(site.id))
+                    row.setInt(12, site.importedWood)
                     row.addBatch()
                 }
                 row.executeBatch()
@@ -210,8 +217,9 @@ internal object ColonyTables {
                 """
                 INSERT INTO colonists(world_id,id,person_name,position,role_name,cargo,action_name,
                                       building_id,source_cell,destination_cell,units,job_kind,choice_reason,
-                                      cargo_kind,hunger,health,boldness_adjustment,fatigue,generosity_adjustment)
-                VALUES (1,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                                      cargo_kind,hunger,health,boldness_adjustment,fatigue,generosity_adjustment,
+                                      imported_wood)
+                VALUES (1,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 
                 """
                     .trimIndent()
@@ -230,6 +238,7 @@ internal object ColonyTables {
                     row.setInt(16, person.boldnessAdjustment)
                     row.setInt(17, person.fatigue)
                     row.setInt(18, person.scarcity.generosityAdjustment)
+                    row.setInt(19, person.importedWood)
                     row.addBatch()
                 }
                 row.executeBatch()
@@ -310,6 +319,8 @@ internal object ColonyTables {
         RelationshipTables.write(db, colony)
         ChronicleTables.write(db, colony.chronicle)
         HenTables.write(db, colony, width)
+        TradeTable.write(db, colony.tradePact)
+        TradePoliticsTables.write(db, colony.tradePolitics, width)
         writeConstructionResources(db, colony, width)
     }
 
@@ -328,7 +339,7 @@ internal object ColonyTables {
                 row.executeBatch()
             }
         db.prepareStatement(
-                "INSERT INTO pending_returns(world_id,queue_index,cell,kind,units) VALUES (1,?,?,?,?)"
+                "INSERT INTO pending_returns(world_id,queue_index,cell,kind,units,imported_wood) VALUES (1,?,?,?,?,?)"
             )
             .use { row ->
                 for (index in 0..<colony.pendingReturns.size) {
@@ -337,6 +348,7 @@ internal object ColonyTables {
                     row.setInt(2, index(pending.anchor, width))
                     row.setString(3, pending.material.name)
                     row.setInt(4, pending.units)
+                    row.setInt(5, pending.importedWood)
                     row.addBatch()
                 }
                 row.executeBatch()
@@ -393,7 +405,9 @@ internal object ColonyTables {
                     val stackUnits = rows.getObject<Int>("stack_units", Int::class.javaObjectType)
                     if ((kind == null) != (stackUnits == null))
                         throw SaveException("Datos de pila incompletos")
-                    if (kind != null) piles.put(cell, ItemStack(kind, stackUnits!!))
+                    val importedWood = if (schema < 21) 0 else rows.getInt("imported_wood")
+                    require(kind != null || importedWood == 0) { "Madera importada sin pila" }
+                    if (kind != null) piles[cell] = ItemStack(kind, stackUnits!!, importedWood)
                     val filter = rows.getString("stock_filter")
                     if (filter != null) zones.put(cell, Stockpile.valueOf(filter))
                 }
@@ -416,6 +430,7 @@ internal object ColonyTables {
                             rows.getInt("progress"),
                             rows.getInt("condition_points"),
                             if (schema < 10) 0 else rows.getLong("owner_id"),
+                            if (schema < 21) 0 else rows.getInt("imported_wood"),
                         )
                     )
                     if (schema >= 11) {
@@ -521,6 +536,7 @@ internal object ColonyTables {
                                 if (schema < 9) 0 else requiredInt(rows, "generosity_adjustment"),
                             ),
                             minds.getOrDefault(id, MindState.EMPTY),
+                            if (schema < 21) 0 else rows.getInt("imported_wood"),
                         )
                     )
                 }
@@ -566,6 +582,7 @@ internal object ColonyTables {
                             requiredCell(rows, "cell", width, height),
                             requireNotNull(resource(rows.getString("kind"))),
                             rows.getInt("units"),
+                            if (schema < 21) 0 else rows.getInt("imported_wood"),
                         )
                     )
                 }
@@ -575,6 +592,15 @@ internal object ColonyTables {
             NavigationTables.read(db, width, height, hasMarkedSteps = schema >= 18).apply {
                 if (restartTrailSearches) values.removeIf { it.search.isNotEmpty() }
             }
+        }
+        val pact = if (schema < 20) null else TradeTable.read(db, schema)
+        val politics = if (schema >= 21) TradePoliticsTables.read(db, width, height) else {
+            val departure = pact?.arrivalTick?.let { arrival ->
+                buildings.firstOrNull { it.id == pact.postId }?.let { post ->
+                    TradePolitics.Departure(arrival - TradePact.TRAVEL_TICKS, post.origin)
+                }
+            }
+            TradePolitics(emptyList(), emptyList(), departure)
         }
         return ColonySnapshot(
             trees,
@@ -595,6 +621,8 @@ internal object ColonyTables {
             if (schema < 16) emptyList() else ChronicleTables.read(db),
             if (schema < 17) emptyList() else HenTables.readHens(db, width, height),
             if (schema < 17) emptyMap() else HenTables.readForage(db, width, height),
+            pact,
+            politics,
         )
     }
 

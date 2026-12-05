@@ -86,7 +86,7 @@ internal class NavigationPersistenceTest {
             db.createStatement().use { sql ->
                 sql.executeQuery("SELECT schema_version FROM world_metadata").use { rows ->
                     assertTrue(rows.next())
-                    assertEquals(19, rows.getInt(1))
+                    assertEquals(21, rows.getInt(1))
                 }
             }
         }

@@ -65,6 +65,7 @@ internal class PixelArt : Disposable {
     val stones: TextureRegion
     val boulder: TextureRegion
     val stoneFloor: TextureRegion
+    val tradePost: TextureRegion
 
     init {
         ground =
@@ -81,6 +82,7 @@ internal class PixelArt : Disposable {
         wall = timber()
         floor = boards()
         stoneFloor = paving()
+        tradePost = marketStall()
         stones = stone(false)
         boulder = stone(true)
         door = entrance()
@@ -552,6 +554,20 @@ internal class PixelArt : Disposable {
             y += 6
         }
         return finish(c)
+    }
+
+    private fun marketStall(): TextureRegion {
+        val stall = Canvas(24, 24)
+        stall.oval(1, 17, 22, 7, "41514165")
+        stall.box(4, 6, 3, 16, "624b35")
+        stall.box(17, 6, 3, 16, "624b35")
+        stall.box(3, 14, 18, 4, "a77a49")
+        stall.box(3, 17, 18, 2, "7d5939")
+        stall.box(2, 4, 20, 6, "4c7778")
+        stall.box(5, 4, 4, 6, "e5c791")
+        stall.box(15, 4, 4, 6, "e5c791")
+        stall.box(2, 9, 20, 2, "325358")
+        return finish(stall)
     }
 
     private fun paving(): TextureRegion {

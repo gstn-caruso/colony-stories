@@ -11,6 +11,7 @@ import com.colonystories.desktop.ColonyGame.Companion.MIN_UI_HEIGHT
 import com.colonystories.desktop.ColonyGame.Companion.MIN_UI_WIDTH
 import com.colonystories.economy.Designations
 import com.colonystories.economy.ReadEconomy
+import com.colonystories.economy.Trade
 import com.colonystories.inspection.Inspection
 import com.colonystories.persistence.H2SaveRepository
 import com.colonystories.playback.Playback
@@ -32,6 +33,7 @@ fun main(args: Array<String>) {
     Blueprints.register(useCases)
     Designations.register(useCases)
     ReadEconomy.register(useCases)
+    Trade.register(useCases)
     Inspection.register(useCases)
     Colonists.register(useCases)
     Playback.register(useCases)

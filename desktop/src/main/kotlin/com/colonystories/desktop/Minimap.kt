@@ -107,6 +107,7 @@ internal class Minimap(private val camera: MapPainter, private val pixel: Textur
                         BuildingType.CABIN -> CABIN
                         BuildingType.DEPOT -> DEPOT
                         BuildingType.COOP -> COOP
+                        BuildingType.TRADE_POST -> TRADE_POST
                         BuildingType.WALL,
                         BuildingType.DOOR,
                         BuildingType.BED,
@@ -158,6 +159,7 @@ internal class Minimap(private val camera: MapPainter, private val pixel: Textur
         private val CABIN: Color? = Color.valueOf("c7825d")
         private val DEPOT: Color? = Color.valueOf("a3b5b1")
         private val COOP: Color? = Color.valueOf("c6a168")
+        private val TRADE_POST: Color? = Color.valueOf("6db3ae")
         private val PLAN: Color? = Color.valueOf("7faaa7")
     }
 }
