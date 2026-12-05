@@ -54,9 +54,9 @@ data class TradePolitics private constructor(
         val kind: Kind,
         val building: BuildingType? = null,
     ) {
-        enum class Kind(val label: String, val reserveChange: Int) {
-            ANGER("Enojo", 2),
-            JOY("Alegría", -2),
+        enum class Kind(val label: String, val reserveChange: Int, val workMotive: String) {
+            ANGER("Enojo", 2, "Prefiere reponer comida y evita cargar otro envío si puede."),
+            JOY("Alegría", -2, "Prefiere avanzar otras construcciones y llevarles madera."),
         }
 
         init {
@@ -68,6 +68,9 @@ data class TradePolitics private constructor(
 
     fun lastReaction(colonistId: Long): Reaction? =
         reactions.lastOrNull { it.colonistId == colonistId }
+
+    fun activeReaction(colonistId: Long, tick: Long): Reaction? =
+        lastReaction(colonistId)?.takeIf { tick - it.tick < BEHAVIOR_DURATION }
 
     internal fun withVote(vote: Vote): TradePolitics =
         copy(votes = immutableList(votes.takeLast(VOTE_LIMIT - 1) + vote))
@@ -98,6 +101,7 @@ data class TradePolitics private constructor(
     companion object {
         private const val VOTE_LIMIT = 8
         private const val REACTION_LIMIT = 128
+        internal const val BEHAVIOR_DURATION = 3L * WorldCalendar.TICKS_PER_DAY
         internal const val REACTION_MEMORY = 12L * WorldCalendar.TICKS_PER_DAY
         internal const val HUNGER_WINDOW = 3L * WorldCalendar.TICKS_PER_DAY
         val EMPTY = TradePolitics(emptyList(), emptyList(), null)

@@ -1390,7 +1390,8 @@ internal class ColonyGame(
             val other = colonyView.colonists.first { it.id != person.id }
             colonistInspector!!.updateRelationship(other.name, colonyView.relationship(person.id, other.id))
             val reaction = colonyView.tradePolitics.lastReaction(person.id)
-            colonistInspector!!.updateTradeReaction(reaction?.description())
+            val motive = colonyView.tradePolitics.activeReaction(person.id, snapshot.tick)?.kind?.workMotive
+            colonistInspector!!.updateTradeReaction(reaction?.description(), motive)
             val position: Cell = person.position
             map.centerOn(position.x + .5f, position.y + .5f)
             val activity = useCases.execute(Inspection.ACTIVITY, ActivityRequest(world, person))

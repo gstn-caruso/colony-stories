@@ -205,8 +205,11 @@ internal class ColonistInspector(ui: Theme, width: Float, person: Colonist, seed
         return pane
     }
 
-    fun updateTradeReaction(description: String?) {
-        val text = description?.let { "Última reacción al trueque · $it" }.orEmpty()
+    fun updateTradeReaction(description: String?, motive: String?) {
+        val text = if (description == null) "" else {
+            val reaction = "Última reacción al trueque · $description"
+            if (motive == null) reaction else "$reaction\n$motive"
+        }
         if (!tradeReaction.text.contentEquals(text)) {
             tradeReaction.setText(text)
             tradeReactionRow.setActor<Label?>(if (text.isEmpty()) null else tradeReaction)

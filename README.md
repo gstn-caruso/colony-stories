@@ -94,6 +94,9 @@ un día de juego después y queda disponible para transportar o construir.
 Un colono puede enojarse si queda con hambre y sin una ración accesible en los
 tres días siguientes a la salida, o alegrarse cuando termina una obra que usó
 madera importada. Su última reacción pesa en las votaciones durante doce días.
+Durante tres días también pesa al elegir trabajo. El enojo favorece cosechar o
+recolectar y desalienta cargar otro envío. La alegría favorece construir y llevar
+madera a las obras. El efecto aparece en **Aparato psíquico → Trabajo**.
 El inspector de la persona muestra la reacción y la **Crónica** registra el
 resultado de la asamblea, el voto de cada colono y sus motivos.
 
