@@ -266,21 +266,15 @@ internal constructor(
         return true
     }
 
-    fun meal(person: Colonist, access: (Cell) -> Int): Cell? {
+    fun meal(person: Colonist, access: (Cell) -> Int, includeReserved: Boolean = false): Cell? {
         var meal: Cell? = null
         var nearest = Int.MAX_VALUE
         for (entry in piles.entries) {
+            if (entry.value.resource != Resource.FOOD) continue
             val cell = entry.key
             val distance = access(cell)
-            if (
-                entry.value.resource == Resource.FOOD &&
-                    distance >= 0 &&
-                    distance < nearest &&
-                    availableUnits(
-                        cell,
-                        Resource.FOOD,
-                        person.id,
-                    ) > 0
+            if (distance in 0 until nearest &&
+                (includeReserved || availableUnits(cell, Resource.FOOD, person.id) > 0)
             ) {
                 meal = cell
                 nearest = distance
@@ -371,17 +365,21 @@ internal constructor(
         return wood
     }
 
-    fun harvestJob(person: Colonist, access: (Cell) -> Int, included: (Cell) -> Boolean): Job? {
+    fun harvestJob(
+        person: Colonist,
+        access: (Cell) -> Int,
+        included: (Cell) -> Boolean,
+        includeUnmarkedBushes: Boolean = false,
+    ): Job? {
         var target: Cell? = null
         var nearest = Int.MAX_VALUE
         for (entry in bushes.entries) {
             val cell = entry.key
             val bush = entry.value
+            if ((!bush.marked && !includeUnmarkedBushes) || !included(cell)) continue
             val distance = access(cell)
             if (
-                bush.marked &&
-                    included(cell) &&
-                    distance >= 0 &&
+                distance >= 0 &&
                     distance < nearest &&
                     !reservedStand(
                         person,

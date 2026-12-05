@@ -408,7 +408,7 @@ internal constructor(
         if (!marked)
             cancelJobs({ job: Job ->
                 job.action == Action.HARVEST &&
-                    job.reason != JobReason.EMERGENCY_HARVEST &&
+                    !job.reason.isEmergencyHarvest() &&
                     job.buildingId == 0L &&
                     cell == job.destination
             })
@@ -1242,6 +1242,7 @@ internal constructor(
         }
         for (role in Role.PROFESSIONS) claimWork(role, tick)
         claimWork(Role.FREE, tick)
+        for (person in people.values) seekForage(person)
         people.replaceAll { id: Long, person: Colonist -> updateJob(person, execute(person, tick)) }
         advanceTrade(tick)
         if (!flock.isEmpty()) {
@@ -1386,6 +1387,41 @@ internal constructor(
             val next = chooseWork(person, tick)
             if (next !== person) people.put(person.id, updateJob(person, next))
         }
+    }
+
+    private fun seekForage(person: Colonist) {
+        val job = person.job
+        val foraging = job.reason == JobReason.FOOD_SHORTAGE
+        val hungry = person.hunger >= ColonySnapshot.HUNGER_CRITICAL
+        if (person.cargo > 0 || job.action.interruptsWork() || job.action == Action.MOVE) return
+        if (!foraging && job.action == Action.HARVEST) return
+        if (!foraging && !hungry && job.action != Action.IDLE && job.action != Action.SHELTER) return
+
+        val access = routesFrom(person.position)
+        if (economy.meal(person, access::distance, includeReserved = !hungry) != null) {
+            if (foraging) people[person.id] = updateJob(person, person.assign(Job.IDLE))
+            return
+        }
+        if (foraging) return
+
+        // Count food being harvested or brought to storage within reach of this colonist.
+        if (people.values.any { other ->
+                val incoming = other.job
+                val deliversRations = incoming.action == Action.DELIVER &&
+                    incoming.buildingId == 0L && incoming.resource == Resource.FOOD
+                val harvestsRations = incoming.action == Action.HARVEST &&
+                    economy.hasHarvestableFood(incoming.destination)
+                (deliversRations || harvestsRations) && access.distance(incoming.destination) >= 0
+            }
+        ) return
+
+        val harvest = economy.harvestJob(
+            person,
+            access::distance,
+            included = { cell -> !dismantlingAt(cell) },
+            includeUnmarkedBushes = true,
+        ) ?: return
+        people[person.id] = updateJob(person, person.assign(harvest.withReason(JobReason.FOOD_SHORTAGE)))
     }
 
     private fun seekFood(person: Colonist, tick: Long) {
@@ -1559,7 +1595,7 @@ internal constructor(
         )
             return person
         val rest = restJob(person)
-        val emergency = person.job.reason == JobReason.EMERGENCY_HARVEST
+        val emergency = person.job.reason.isEmergencyHarvest()
         val current = person.job
         val dutyWork =
             current.reason == JobReason.OWN_PROFESSION &&
@@ -2197,12 +2233,10 @@ internal constructor(
     private fun execute(person: Colonist, tick: Long): Colonist {
         var person = person
         val job = person.job
-        val emergency = job.reason == JobReason.EMERGENCY_HARVEST
-        if (
-            emergency &&
-                (person.hunger >= RationDecision.KEEP_HUNGER ||
-                    !canHarvestInEmergency(person, checkNotNull(job.destination)))
-        ) {
+        val emergency = job.reason.isEmergencyHarvest()
+        val sharedRation = job.reason == JobReason.EMERGENCY_HARVEST
+        if (emergency && !canContinueEmergencyHarvest(person, job)) {
+            if (!sharedRation) return person.assign(Job.IDLE)
             return person
                 .assign(Job.IDLE)
                 .withMind(
@@ -2301,7 +2335,7 @@ internal constructor(
                 val units: Int =
                     economy.harvest(job.destinationCell, person.id, job.buildingId != 0L, emergency)
                 if (units < 0) return person
-                if (emergency) {
+                if (sharedRation) {
                     person =
                         person.withMind(
                             person.mind.note(
@@ -2472,13 +2506,8 @@ internal constructor(
                     !economy.reservedStand(person, job.destinationCell)
 
             Action.HARVEST ->
-                if (job.reason == JobReason.EMERGENCY_HARVEST)
-                    person.hunger >= ColonySnapshot.HUNGER_CRITICAL &&
-                        person.hunger < RationDecision.KEEP_HUNGER &&
-                        canHarvestInEmergency(
-                            person,
-                            job.destinationCell,
-                        )
+                if (job.reason.isEmergencyHarvest())
+                    canContinueEmergencyHarvest(person, job)
                 else economy.canHarvest(person, job.destinationCell, site != null)
 
             Action.PICK_UP ->
@@ -2529,6 +2558,13 @@ internal constructor(
             Action.EAT,
             Action.REST -> false
         }
+    }
+
+    private fun canContinueEmergencyHarvest(person: Colonist, job: Job): Boolean {
+        if (job.reason == JobReason.EMERGENCY_HARVEST &&
+            person.hunger !in ColonySnapshot.HUNGER_CRITICAL until RationDecision.KEEP_HUNGER
+        ) return false
+        return canHarvestInEmergency(person, job.destinationCell)
     }
 
     private fun hasDeliverySpace(person: Colonist, job: Job, site: Building?): Boolean {
@@ -2660,7 +2696,9 @@ internal constructor(
                         "Despejando cultivos y arbustos de la obra"
                     } else {
                         val plot = economy.plotAt(job.destination)
-                        if (plot == null) "Recolectando bayas"
+                        if (job.reason == JobReason.FOOD_SHORTAGE && person.position != job.destination)
+                            "Buscando comida"
+                        else if (plot == null) "Recolectando bayas"
                         else
                             when (plot.kind) {
                                 FoodPlot.Kind.VEGETABLE -> "Cosechando lechuga"
@@ -2690,7 +2728,7 @@ internal constructor(
         val lacksFood =
             person.hunger >= ColonySnapshot.HUNGER_CRITICAL &&
                 job.action != Action.EAT &&
-                job.reason != JobReason.EMERGENCY_HARVEST
+                !job.reason.isEmergencyHarvest()
         val lacksBed =
             person.fatigue >= ColonySnapshot.FATIGUE_REST_THRESHOLD &&
                 !job.action.interruptsWork() &&
@@ -2726,6 +2764,7 @@ internal constructor(
             JobReason.SHELTER -> "Busca refugio mientras espera trabajo"
             JobReason.SECURE_CARGO -> "Busca un lugar donde dejar su carga"
             JobReason.EMERGENCY_HARVEST -> "Cedió la última ración y busca otra fuente de comida"
+            JobReason.FOOD_SHORTAGE -> "Busca comida porque se agotaron las raciones accesibles"
         }
     }
 

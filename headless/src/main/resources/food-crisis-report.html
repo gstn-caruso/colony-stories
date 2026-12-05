@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>La helada del primer día · Colony Stories</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #1c2c26;
+      --muted: #526159;
+      --paper: #f4f2e9;
+      --card: #fffdf7;
+      --line: #d9ddd0;
+      --control: #9c4934;
+      --intervention: #1c6a56;
+      --crop: #67538c;
+      --frost: #526d80;
+      font: 100%/1.55 system-ui, sans-serif;
+      background: var(--paper);
+      color: var(--ink);
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    .container { width: min(1090px, calc(100% - 2.5rem)); margin-inline: auto; }
+    header { background: #20362c; color: #f8f5e9; }
+    .masthead { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; padding-block: 1rem; border-bottom: 1px solid #53675a; }
+    .masthead p { margin: 0; }
+    .brand { font-size: .9rem; font-weight: 700; letter-spacing: .08em; }
+    .scenario { color: #d4dfcd; font-size: .87rem; }
+    .intro { padding-block: clamp(2rem, 5vw, 4.1rem) clamp(2rem, 5vw, 3.1rem); }
+    h1, h2, h3 { font-family: Georgia, serif; font-weight: 500; line-height: 1.12; }
+    h1 { max-width: 850px; margin: 0; font-size: clamp(2.75rem, 6.7vw, 5.5rem); letter-spacing: -.055em; }
+    .intro p { max-width: 62ch; margin: 1rem 0 0; color: #e4ead9; font-size: clamp(1rem, 2.2vw, 1.23rem); }
+    nav { display: flex; gap: 1.4rem; flex-wrap: wrap; align-items: center; border-top: 1px solid #53675a; padding: .75rem 0; }
+    nav a { color: #f8f5e9; text-underline-offset: .24em; font-size: .9rem; }
+    main { padding-block: 1.9rem 3rem; }
+    section { margin-top: 2.7rem; scroll-margin-top: 1rem; }
+    h2 { margin: 0 0 .85rem; font-size: clamp(2rem, 4vw, 2.95rem); letter-spacing: -.035em; }
+    h3 { margin: 0; font-size: 1.4rem; }
+    .grid { display: grid; gap: 1rem; }
+    .figures { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .pairs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .card { padding: 1.1rem 1.3rem; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+    .figures { margin: 0; }
+    .figures div { display: flex; flex-direction: column-reverse; gap: .35rem; justify-content: flex-end; }
+    .figures dt { color: var(--muted); font-size: .91rem; }
+    .figures dd { margin: 0; font: 2.1rem/1.05 Georgia, serif; font-variant-numeric: lining-nums tabular-nums; }
+    .shared { padding: .9rem 0 .9rem 1.05rem; margin: 0 0 1rem; border-left: 3px solid var(--frost); }
+    .shared p, .timeline p { margin: .15rem 0 0; }
+    .stamp { display: block; color: var(--muted); font-size: .78rem; font-variant-numeric: tabular-nums; }
+    .control h3 { color: var(--control); }
+    .intervention h3 { color: var(--intervention); }
+    .timeline { padding: 0; margin: .8rem 0 0; list-style: none; }
+    .timeline li { padding: .65rem 0; border-top: 1px solid var(--line); }
+    .timeline li:last-child { padding-bottom: 0; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; text-align: left; font-variant-numeric: tabular-nums; }
+    td, th { padding: .65rem .7rem; border-bottom: 1px solid var(--line); }
+    thead th { color: var(--muted); vertical-align: bottom; font-size: .83rem; }
+    tbody th { font-weight: 650; }
+    .numbers :is(td, th):not(:first-child) { text-align: right; }
+    .method { margin: .85rem 0 0; color: var(--muted); max-width: 85ch; }
+    code { overflow-wrap: anywhere; }
+    figure { margin: 0; }
+    .chart { padding: 1.15rem; }
+    .charts { margin-top: 1rem; }
+    .chart-wide { grid-column: 1 / -1; }
+    canvas { display: block; width: 100%; height: 235px; margin-top: .6rem; }
+    .legend { display: flex; align-items: center; flex-wrap: wrap; gap: .2rem 1.1rem; margin: .5rem 0 0; padding: 0; list-style: none; font-size: .82rem; }
+    .legend li { display: flex; align-items: center; gap: .4rem; }
+    .legend li::before { content: ''; display: block; width: 1.25rem; border-top: 3px solid var(--series-color); }
+    .legend .dashed::before { border-top-style: dashed; }
+    .series-control { --series-color: var(--control); }
+    .series-intervention { --series-color: var(--intervention); }
+    .series-crop { --series-color: var(--crop); }
+    details { margin-top: 1rem; }
+    summary { cursor: pointer; font-weight: 650; }
+    details .table-wrap { max-height: 23rem; margin-top: .7rem; }
+    details thead th { position: sticky; top: 0; background: var(--card); }
+    @media (max-width: 600px) {
+      .pairs { grid-template-columns: 1fr; }
+      .figures { gap: .5rem; }
+      .figures .card { padding: .75rem .58rem; }
+      .figures dt { font-size: .79rem; }
+      .figures dd { font-size: 1.6rem; }
+      .masthead { flex-wrap: wrap; gap: .25rem 1rem; }
+      .card { padding-inline: .85rem; }
+      td, th { padding-inline: .45rem; }
+    }
+    @media print {
+      header { background: #fff; color: var(--ink); }
+      .intro p, .scenario { color: var(--ink); }
+      .intro { padding-block: 1rem; }
+      nav { display: none; }
+      .card { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container">
+      <div class="masthead">
+        <p class="brand">Colony Stories</p>
+        <p class="scenario">Experimento de simulación · Semilla {{SEED}}</p>
+      </div>
+      <div class="intro">
+        <h1>La helada del primer día</h1>
+        <p>Alba y Bruno consiguieron comer en las dos partidas. En la partida sin designación, Bruno salió a recolectar bayas por su cuenta cuando se agotaron las raciones disponibles.</p>
+      </div>
+      <nav aria-label="Secciones de la crónica">
+        <a href="#cronologia">Cronología</a>
+        <a href="#resultados">Resultados</a>
+        <a href="#graficos">Gráficos</a>
+      </nav>
+    </div>
+  </header>
+  <main class="container">
+    <dl class="grid figures">
+      <div class="card"><dt>Mínima del primer día</dt><dd>{{LOW}} °C</dd></div>
+      <div class="card"><dt>Unidades de lechuga perdidas</dt><dd>{{LOST_CROP}}</dd></div>
+      <div class="card"><dt>Raciones recolectadas sin designación</dt><dd>{{HARVEST}}</dd></div>
+    </dl>
+
+    <section id="cronologia" aria-labelledby="cronologia-titulo">
+      <h2 id="cronologia-titulo">Cronología</h2>
+      <div class="shared">
+        <span class="stamp">{{FROST_DATE}}</span>
+        <p>La colonia llegó a la helada con una sola ración en el suelo. Al cerrar el primer día, perdió la lechuga lista para cosechar.</p>
+      </div>
+      <div class="grid pairs">
+        <article class="card control">
+          <h3>Sin designación</h3>
+          <ol class="timeline">{{CONTROL_EVENTS}}</ol>
+        </article>
+        <article class="card intervention">
+          <h3>Con designación</h3>
+          <ol class="timeline">{{INTERVENTION_EVENTS}}</ol>
+        </article>
+      </div>
+    </section>
+
+    <section id="resultados" aria-labelledby="resultados-titulo">
+      <h2 id="resultados-titulo">Resultados al tick {{LAST_TICK}}</h2>
+      <div class="card table-wrap">
+        <table aria-labelledby="resultados-titulo">
+          <thead><tr><th scope="col">Partida</th><th scope="col">Colono</th><th scope="col">Raciones comidas</th><th scope="col">Hambre final</th><th scope="col">Salud final</th></tr></thead>
+          <tbody>{{RESULT_ROWS}}</tbody>
+        </table>
+      </div>
+      <p class="method">Las dos partidas partieron de un mapa de prueba con una parcela de lechuga madura, una ración y un arbusto fuera del radio de percepción de los colonos. Alba y Bruno estaban a un tick del hambre crítica. En una partida se marcó el arbusto justo antes de la helada.</p>
+      <p class="method"><strong>Guardado verificado.</strong> La partida se guardó en H2 durante la salida automática a recolectar en el tick {{CHECKPOINT}}. Desde la carga hasta el tick {{LAST_TICK}}, cada estado coincidió con el de la partida continua.</p>
+      <p class="method">Para repetir la prueba, ejecutá <code>./gradlew :headless:run --args="crisis-comida"</code>.</p>
+    </section>
+
+    <section id="graficos" aria-labelledby="graficos-titulo">
+      <h2 id="graficos-titulo">Comida y hambre</h2>
+      <p class="method">La línea vertical marca la helada en el tick {{FROST_TICK}}. El umbral de hambre crítica es {{CRITICAL_HUNGER}}.</p>
+      <div class="grid pairs charts">
+        <figure class="card chart chart-wide">
+          <figcaption><h3>Comida disponible y cosecha pendiente</h3></figcaption>
+          <ul class="legend">
+            <li class="series-crop" data-column="1">Lechuga pendiente · ambas partidas</li>
+            <li class="series-intervention" data-column="3">Raciones en el suelo · con designación</li>
+            <li class="series-control dashed" data-column="2">Raciones en el suelo · sin designación</li>
+          </ul>
+          <canvas role="img" aria-label="Unidades de comida y lechuga por tick. Los valores están en la tabla de datos." data-step="2"></canvas>
+        </figure>
+        <figure class="card chart">
+          <figcaption><h3>Hambre de {{FIRST_NAME}}</h3></figcaption>
+          <ul class="legend">
+            <li class="series-intervention" data-column="5">Con designación</li>
+            <li class="series-control dashed" data-column="4">Sin designación</li>
+          </ul>
+          <canvas role="img" aria-label="Hambre de {{FIRST_NAME}} por tick. Los valores están en la tabla de datos." data-max="{{MAX_HUNGER}}" data-step="120" data-threshold="{{CRITICAL_HUNGER}}"></canvas>
+        </figure>
+        <figure class="card chart">
+          <figcaption><h3>Hambre de {{SECOND_NAME}}</h3></figcaption>
+          <ul class="legend">
+            <li class="series-intervention" data-column="7">Con designación</li>
+            <li class="series-control dashed" data-column="6">Sin designación</li>
+          </ul>
+          <canvas role="img" aria-label="Hambre de {{SECOND_NAME}} por tick. Los valores están en la tabla de datos." data-max="{{MAX_HUNGER}}" data-step="120" data-threshold="{{CRITICAL_HUNGER}}"></canvas>
+        </figure>
+      </div>
+
+      <details class="card">
+        <summary id="datos-titulo">Datos de los gráficos por tick</summary>
+        <div class="table-wrap">
+          <table class="numbers" aria-labelledby="datos-titulo">
+            <thead><tr>
+              <th scope="col">Tick</th><th scope="col">Lechuga</th>
+              <th scope="col">Raciones sin designación</th><th scope="col">Raciones con designación</th>
+              <th scope="col">Hambre de {{FIRST_NAME}} sin designación</th><th scope="col">Hambre de {{FIRST_NAME}} con designación</th>
+              <th scope="col">Hambre de {{SECOND_NAME}} sin designación</th><th scope="col">Hambre de {{SECOND_NAME}} con designación</th>
+            </tr></thead>
+            <tbody id="chart-data">{{DATA_ROWS}}</tbody>
+          </table>
+        </div>
+      </details>
+    </section>
+  </main>
+  <script>
+    const readings = Array.from(document.querySelector('#chart-data').rows, row =>
+      Array.from(row.cells, cell => Number(cell.textContent)));
+    const frostTick = {{FROST_TICK}};
+    const finalTick = {{LAST_TICK}};
+    const firstTick = readings[0][0];
+    const pageStyle = getComputedStyle(document.documentElement);
+    const colors = Object.fromEntries(['line', 'frost', 'muted'].map(name =>
+      [name, pageStyle.getPropertyValue('--' + name).trim()]));
+
+    function line(context, startX, startY, endX, endY, color, dash = []) {
+      context.strokeStyle = color;
+      context.setLineDash(dash);
+      context.beginPath();
+      context.moveTo(startX, startY);
+      context.lineTo(endX, endY);
+      context.stroke();
+    }
+
+    function drawChart(canvas) {
+      const width = canvas.clientWidth;
+      const height = canvas.clientHeight;
+      const pixelRatio = window.devicePixelRatio || 1;
+      canvas.width = Math.round(width * pixelRatio);
+      canvas.height = Math.round(height * pixelRatio);
+      const context = canvas.getContext('2d');
+      if (!context || width < 80) return;
+      context.scale(pixelRatio, pixelRatio);
+      const plot = { left: 42, right: width - 19, top: 12, bottom: height - 35 };
+      const seriesList = Array.from(canvas.closest('figure').querySelectorAll('[data-column]'));
+      const step = Number(canvas.dataset.step);
+      const maxReading = Math.max(...seriesList.flatMap(series => readings.map(row => row[Number(series.dataset.column)])));
+      const max = Number(canvas.dataset.max) || Math.max(step, Math.ceil(maxReading / step) * step);
+      const threshold = Number(canvas.dataset.threshold);
+      const x = tick => plot.left + (tick - firstTick) * (plot.right - plot.left) / (finalTick - firstTick);
+      const y = value => plot.bottom - value * (plot.bottom - plot.top) / max;
+
+      context.font = '12px system-ui, sans-serif';
+      context.textAlign = 'right';
+      context.textBaseline = 'middle';
+      context.fillStyle = colors.muted;
+      for (let value = 0; value <= max; value += step) {
+        line(context, plot.left, y(value), plot.right, y(value), colors.line);
+        context.fillText(String(value), plot.left - 7, y(value));
+      }
+      if (Number.isFinite(threshold)) {
+        line(context, plot.left, y(threshold), plot.right, y(threshold), colors.frost, [3, 5]);
+      }
+      line(context, x(frostTick), plot.top, x(frostTick), plot.bottom, colors.frost, [4, 4]);
+
+      context.textAlign = 'center';
+      context.textBaseline = 'top';
+      const divisions = width < 370 ? 2 : 4;
+      for (let index = 0; index <= divisions; index++) {
+        const tick = Math.round(frostTick + index * (finalTick - frostTick) / divisions);
+        context.fillText(String(tick), x(tick), plot.bottom + 6);
+      }
+      context.fillText('Tick', (plot.left + plot.right) / 2, height - 15);
+
+      for (const series of seriesList) {
+        const column = Number(series.dataset.column);
+        context.lineWidth = 2;
+        context.lineJoin = 'round';
+        context.strokeStyle = getComputedStyle(series).getPropertyValue('--series-color').trim();
+        context.setLineDash(series.classList.contains('dashed') ? [6, 4] : []);
+        context.beginPath();
+        context.moveTo(x(firstTick), y(readings[0][column]));
+        for (let index = 1; index < readings.length; index++) {
+          const reading = readings[index];
+          context.lineTo(x(reading[0]), y(readings[index - 1][column]));
+          context.lineTo(x(reading[0]), y(reading[column]));
+        }
+        context.stroke();
+      }
+    }
+
+    const resizeObserver = new ResizeObserver(entries => {
+      for (const entry of entries) drawChart(entry.target);
+    });
+    for (const canvas of document.querySelectorAll('figure canvas')) resizeObserver.observe(canvas);
+  </script>
+</body>
+</html>

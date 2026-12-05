@@ -524,7 +524,10 @@ internal class H2SaveRepositoryTest {
             i < 2500 &&
                 !harvesting.colony!!
                     .colonists
-                    .any { person -> person.job.action == ColonySnapshot.Action.HARVEST }
+                    .any { person ->
+                        person.job.action == ColonySnapshot.Action.HARVEST &&
+                            person.job.destination == lettuce
+                    }
         ) {
             original.advanceTicks(1)
             harvesting = original.snapshot()

@@ -142,6 +142,11 @@ en una pila accesible, pausa su tarea, come y retoma el trabajo si sigue siendo
 posible. El inspector muestra su hambre, salud y si le falta comida accesible.
 El hambre al máximo reduce la salud hasta que el colono consigue comer.
 
+Cuando se agotan las raciones accesibles, un colono libre sale a recolectar de
+la fuente alcanzable más cercana, incluso de un arbusto sin marcar. Un colono
+con hambre crítica puede dejar otro trabajo para salir. Una cosecha o entrega
+de comida en curso puede cubrir la necesidad.
+
 Cuando ambos tienen hambre crítica y solo pueden alcanzar la misma ración libre,
 se turnan para decidir quién come. Su ideal de compartir se combina con las
 cesiones que recibió y la diferencia de hambre. A partir de 480 puntos de hambre
