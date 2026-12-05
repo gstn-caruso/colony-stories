@@ -18,6 +18,7 @@ import com.colonystories.simulation.MapSnapshot
 import com.colonystories.simulation.Terrain
 import com.colonystories.simulation.TradePact
 import com.colonystories.simulation.TradePolitics.Reaction
+import com.colonystories.simulation.WorldCommand.SetTerrain
 import com.colonystories.simulation.WorldSnapshot
 import com.colonystories.simulation.WorldState
 import java.nio.file.Path
@@ -133,6 +134,7 @@ internal class TradeAcceptanceTest {
     fun colonistWhoMissedAMealRemembersItInTheNextVote() {
         val bushes = listOf(Cell(17, 11), Cell(17, 10), Cell(16, 11))
         val world = fixture(existingPost = true, food = 7, hunger = 300, role = Role.BUILD, bushes = bushes)
+        for (cell in bushes) world.schedule(1, SetTerrain(cell.x, cell.y, Terrain.WATER))
         val firstVote = checkNotNull(vote(world, 4, reserve = 1))
         assertTrue(firstVote.approved)
         advanceUntil(world) {
@@ -141,7 +143,11 @@ internal class TradeAcceptanceTest {
         val reloaded = roundTrip(world, "enojo")
         val angry = checkNotNull(reloaded.snapshot().colony!!.tradePolitics.reactions
             .firstOrNull { it.kind == Reaction.Kind.ANGER })
-        for (cell in bushes) assertTrue(reloaded.colony().markBush(cell, true))
+        val reopenTick = reloaded.snapshot().tick + 1
+        for (cell in bushes) {
+            reloaded.schedule(reopenTick, SetTerrain(cell.x, cell.y, Terrain.GRASS))
+            assertTrue(reloaded.colony().markBush(cell, true))
+        }
         advanceUntil(reloaded) { useCases.execute(Trade.OFFER, Trade.Request(reloaded, 4)).canVote }
         val nextVote = checkNotNull(vote(reloaded, 4, reserve = 0))
         val ballot = nextVote.ballots.single { it.colonistId == angry.colonistId }

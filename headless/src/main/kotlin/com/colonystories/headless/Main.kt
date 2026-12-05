@@ -64,11 +64,18 @@ private fun runCommand(args: Array<String>) {
                 ?: Files.createTempDirectory("colony-benchmark-")
             MvpBenchmark.run(directory, repository)
         }
+        "crisis-comida" -> {
+            requireCount(args, 1..1)
+            val comparison = FoodCrisis.run(repository)
+            val report = FoodCrisisReport.write(comparison, Path("headless/build/reports/crisis-comida"))
+            println("H2: mismo estado tras cargar y hasta el tick ${comparison.lastTick}.")
+            println("Crónica: ${report.toAbsolutePath().normalize()}")
+        }
         else ->
             throw IllegalArgumentException(
                 "Comandos: demo | new <archivo.mv.db> [semilla] [ticks]" +
                     " | resume <archivo.mv.db> <ticks> | inspect <archivo.mv.db>" +
-                    " | benchmark-mvp [directorio]"
+                    " | benchmark-mvp [directorio] | crisis-comida"
             )
     }
 }
