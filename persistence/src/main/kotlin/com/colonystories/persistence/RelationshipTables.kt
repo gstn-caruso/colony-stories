@@ -43,7 +43,9 @@ internal object RelationshipTables {
             VALUES (?, ?, ?, ?, ?)
             """.trimIndent()
         ).use { row ->
-            colony.relationships.forEach { direction, relationship ->
+            for (entry in colony.relationships) {
+                val direction = entry.key
+                val relationship = entry.value
                 row.setLong(1, direction.fromId)
                 row.setLong(2, direction.toId)
                 row.setInt(3, relationship.trust)

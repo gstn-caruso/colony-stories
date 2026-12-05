@@ -378,11 +378,12 @@ private constructor(
             validateScarcity(person, peopleById, map, tick)
             validateMind(person, peopleById, map, tick)
         }
-        relationships.forEach { direction, relationship ->
+        for (entry in relationships) {
+            val direction = entry.key
             require(direction.fromId in peopleById && direction.toId in peopleById) {
                 "Vínculo con colono desconocido"
             }
-            val gesture = relationship.lastFoodGesture
+            val gesture = entry.value.lastFoodGesture
             require(gesture == null || gesture.tick <= tick) {
                 "Gesto de comida posterior a la partida"
             }
