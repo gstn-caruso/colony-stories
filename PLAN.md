@@ -348,16 +348,19 @@ indefinidamente. Guardar y cargar conserva la continuidad de su comportamiento.
 
 ## M6 — Cierre del MVP y medición
 
-- [ ] Integrar deseos, intenciones, oficios, comida, transporte, construcción,
+- [x] Integrar deseos, intenciones, oficios, comida, transporte, construcción,
       descanso y animales.
-- [ ] Completar el escenario del mapa: extraer, acopiar, construir un recinto,
+- [x] Completar el escenario del mapa: extraer, acopiar, construir un recinto,
       atravesar su puerta, bloquear un paso y continuar después de guardar/cargar.
-- [ ] Ajustar una colonia inicial de 10–20 ciudadanos, animales y un mapa representativo.
-- [ ] Crear escenarios de carga con poblaciones crecientes.
-- [ ] Medir tiempo por sistema, costo de rutas, asignaciones de memoria y tamaño de guardado.
-- [ ] Definir presupuestos de tiempo a partir del hardware de referencia registrado.
-- [ ] Optimizar únicamente los cuellos de botella observados y repetir las mediciones afectadas.
-- [ ] Empaquetar una distribución de escritorio y documentar cómo ejecutarla.
+- [x] Ofrecer una colonia de 12 habitantes en un mapa de 128 × 128 junto al claro inicial.
+- [x] Crear escenarios de carga con 2, 12, 20 y 32 habitantes.
+- [x] Medir tiempo por sistema, costo de rutas, asignaciones de memoria y tamaño de guardado.
+- [x] Comparar las mediciones con el presupuesto de 6,25 ms por tick para 32× en el hardware de referencia.
+- [x] Optimizar las búsquedas de ruta y repetir las mediciones.
+- [x] Empaquetar una distribución de escritorio y verificar el lanzador en Linux.
+
+Los comandos, el equipo de referencia y los resultados están en la
+[medición de M6](README.md#medición-de-m6).
 
 En una sesión de validación, el jugador abre cupos, coloca planos y designa
 zonas. Los colonos deciden qué trabajos tomar y cómo cubrir sus necesidades.

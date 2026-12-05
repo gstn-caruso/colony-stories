@@ -33,7 +33,17 @@ object Colonies {
         useCases.register(MENU_ILLUSTRATION, MenuIllustration())
     }
 
-    data class Founding(val name: String, val seed: Long, val directory: Path)
+    enum class Scenario(val label: String) {
+        CLEARING("Claro inicial · 2 habitantes"),
+        EXPANDED("Colonia ampliada · 12 habitantes"),
+    }
+
+    data class Founding(
+        val name: String,
+        val seed: Long,
+        val directory: Path,
+        val scenario: Scenario = Scenario.CLEARING,
+    )
 
     data class Founded(val world: WorldState, val file: Path)
 
@@ -47,7 +57,10 @@ object Colonies {
 
     class Create : UseCase<Founding, Founded> {
         override fun execute(input: Founding): Founded {
-            val world = WorldState.newColony(input.name, input.seed)
+            val world = when (input.scenario) {
+                Scenario.CLEARING -> WorldState.newColony(input.name, input.seed)
+                Scenario.EXPANDED -> WorldState.newExpandedColony(input.name, input.seed)
+            }
             val file = input.directory.resolve("${UUID.randomUUID()}.mv.db")
             return Founded(world, file)
         }

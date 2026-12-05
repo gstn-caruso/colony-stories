@@ -83,7 +83,7 @@ private constructor(
 
     /** Check cross-entity references once at the save/load boundary, outside the tick loop. */
     fun validate(map: MapSnapshot, nextId: Long, tick: Long) {
-        require(colonists.size == 2) { "Se esperaban dos colonos" }
+        require(colonists.size >= 2) { "Se esperaban al menos dos colonos" }
         val ids: MutableSet<Long> = HashSet<Long>()
         val occupied: MutableSet<Cell> = HashSet<Cell>()
         val floors: MutableSet<Cell> = HashSet<Cell>()
@@ -139,6 +139,7 @@ private constructor(
                     "Obras superpuestas"
                 }
                 require(!(site.complete && rocks.containsKey(cell))) { "Roca superpuesta" }
+                require(!site.complete || cell !in map.groundWear) { "Desgaste bajo una construcción" }
             }
         }
         require(!(doorIds != doors.keys || !sites.keys.containsAll(dismantling.keys))) {
@@ -146,6 +147,7 @@ private constructor(
         }
         for ((cell, plot) in foodPlots) {
             checkCell(map, cell)
+            require(cell !in map.groundWear) { "Desgaste bajo un cultivo" }
             require(
                 !(trees.containsKey(cell) ||
                     bushes.containsKey(cell) ||
@@ -982,13 +984,14 @@ private constructor(
             require(person.job.action == Action.IDLE || state.goal == person.job.nextGoal()) {
                 "Destino de navegación inválido"
             }
-            validateNavigation(person.position, state, map)
+            validateNavigation(person.position, state, map, preferTrails = true)
         }
 
         private fun validateNavigation(
             position: Cell,
             state: NavigationSnapshot,
             map: MapSnapshot,
+            preferTrails: Boolean = false,
         ) {
             require(state.goal != position) { "Destino de navegación inválido" }
             checkCell(map, state.goal)
@@ -1034,6 +1037,10 @@ private constructor(
                         visit.ticks - parent.ticks > 3)
                 ) {
                     "Origen de visita de navegación inválido"
+                }
+                val marked = preferTrails && (map.groundWear[visit.cell]?.intensity ?: 0) > 0
+                require(visit.markedSteps == parent.markedSteps + if (marked) 1 else 0) {
+                    "Puntuación de visita de navegación inválida"
                 }
             }
         }

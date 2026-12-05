@@ -1,8 +1,8 @@
 # Colony Stories
 
-Juego de gestión de colonias en Kotlin/JVM y libGDX. Dos colonos llegan a un claro
-del bosque. Elegí dónde levantar el primer refugio y los colonos buscarán la madera
-que haga falta. La madera se puede seguir desde el árbol hasta la
+Juego de gestión de colonias en Kotlin/JVM y libGDX. Elegí un claro con dos
+habitantes o fundá una colonia de doce. Marcá dónde levantar el primer refugio
+y los colonos buscarán la madera que haga falta. Podés seguir la madera desde el árbol hasta la
 pila, la carga de un colono y el edificio terminado.
 
 ## Jugar
@@ -14,8 +14,9 @@ Central en la primera ejecución. Desde la raíz del proyecto:
 ./gradlew :desktop:run
 ```
 
-1. En **Nueva partida**, elegí el nombre y la semilla. La colonia abre en pausa
-   en un mapa de 64 × 64 casillas.
+1. En **Nueva partida**, elegí el nombre y la semilla. Pulsá el botón de
+   escenario para alternar entre **Claro inicial** (2 habitantes, 64 × 64) y
+   **Colonia ampliada** (12 habitantes, 128 × 128). La partida abre en pausa.
 2. Usá **Bayas** para marcar arbustos. Desde **Plantar**, dibujá una huerta de
    lechuga o plantá manzanos injertados en suelo fértil libre. Elegí **Acopio →
    Comida** y pintá varias casillas cerca de la producción.
@@ -28,6 +29,8 @@ Central en la primera ejecución. Desde la raíz del proyecto:
    viene en camino no alcanzan, talan árboles cercanos automáticamente. Cada
    entrega permite avanzar una parte de la obra. También podés marcar árboles
    con **Tala** para elegir cuáles cortar o juntar madera por adelantado.
+   Usá **Piedra** para marcar rocas y **Acopio → Piedra** para guardar
+   la extracción. Con esa piedra podés construir un piso.
 5. Colocá un **Depósito**. Cuando esté terminado, los colonos prefieren guardar
    la madera y la comida en su interior. Pueden retirar madera para otra obra.
 6. En **Habitantes → Puestos por oficio**, usá **+** y **-** para abrir o cerrar
@@ -61,6 +64,7 @@ Cuando la cama esté terminada, elegí a su dueño desde el inspector o dejala
 | 5 | Quitar marcas de tala, recolección o acopio |
 | 6 | Marcar arbustos para recolectar bayas |
 | 7 | Plantar huertas y manzanos |
+| 8 | Marcar rocas para extraer piedra |
 | T o Techos | Mostrar u ocultar los techos en toda la colonia |
 | Espacio | Pausar o reanudar |
 | Botón de velocidad | Alternar entre 1×, 2×, 4×, 8×, 16× y 32× |
@@ -87,7 +91,16 @@ cada trabajo, como la madurez de un cultivo, determinan cuándo está disponible
 
 Los colonos siguen la ruta que tarda menos ticks. Entrar en tierra o pasto
 lleva 1 tick, y entrar en arena o piedra lleva 2. Abrir una puerta cerrada suma
-1 tick. El agua bloquea el paso.
+1 tick. El agua bloquea el paso. Entre rutas de la misma duración, prefieren
+la que pasa por más casillas marcadas.
+
+Cada vez que un colono termina de entrar en una casilla de pasto o tierra
+expuesta deja una pisada. Al cambiar el día, cada pisada suma un punto de
+desgaste, hasta 24 por casilla. Las huellas aparecen con 12 puntos, se hacen más
+visibles con 18 y quedan bien marcadas con 24. Las casillas marcadas que
+comparten un borde forman senderos. Cada día sin pisadas resta 2 puntos.
+Reemplazar el terreno, plantar un cultivo o terminar una construcción sobre la
+casilla borra sus huellas. Las gallinas y los colonos quietos no dejan pisadas.
 
 La osadía va de 0 a 4 y empieza entre 1 y 3 según la semilla y el ID del colono.
 Mientras tenga trabajo de su oficio, el puntaje de otro trabajo debe superarlo
@@ -228,6 +241,11 @@ El esquema 17 guarda el consumo de forraje y, por gallina, sus necesidades,
 instinto, ruta y avance de puesta. Al recuperar una partida anterior se creará
 una pareja de ponedoras por gallinero terminado y se conservarán los huevos,
 el avance de puesta y el estado de la puerta.
+El esquema 18 guarda el desgaste del suelo, las pisadas acumuladas del día y
+la puntuación de las búsquedas de ruta pendientes. Las partidas anteriores
+abren con el suelo sin huellas. El esquema 19 aplica los nuevos umbrales al
+desgaste guardado. Si cambia qué casillas están marcadas, recalcula las
+búsquedas pendientes al continuar.
 La fecha y el clima se reconstruyen con el tick y la semilla.
 Las partidas del esquema 8 conservan sus recuerdos y cesiones. La entrega empieza
 en el valor que corresponde a la semilla y el ID de cada colono.
@@ -248,7 +266,8 @@ Para usar otra carpeta de guardados o generar la distribución de escritorio:
 ```
 
 La distribución queda en `desktop/build/install/desktop/`. Incluye las bibliotecas
-nativas de libGDX y necesita un JDK 25.
+nativas de libGDX y necesita un JDK 25. En Linux, abrila con
+`./desktop/build/install/desktop/bin/desktop` desde la raíz del proyecto.
 
 ## Arte local y derechos de autor
 
@@ -302,6 +321,9 @@ carpeta `assets-local/cute-fantasy/` en el directorio de ejecución.
 
 La prueba `PlayableColonyTest` inicia una colonia, guarda durante el transporte
 al depósito, recupera una reparación en curso y verifica la madera restante.
+La prueba `MvpAcceptanceTest` recorre en una sola partida extracción y acopio,
+comida, dormitorio, gallinero, desvío de transporte, cancelación y desmontaje.
+Compara el estado completo tras guardar y recuperar con el de la partida continua.
 El código de los módulos está en `src/main/kotlin` y las pruebas en
 `src/test/kotlin`. La compilación usa Kotlin/JVM 2.5.0, JDK 25 y scripts
 `.gradle.kts`. El wrapper fija Gradle 9.7.1. Se usan libGDX 1.14.2,
@@ -310,3 +332,40 @@ LWJGL 3.4.3, H2 2.5.252 y JUnit 6.1.3.
 El [plan general](PLAN.md), la [arquitectura objetivo](docs/ARQUITECTURA.md) y
 el [diseño de mapa y construcción](docs/MAPA_Y_CONSTRUCCION.md) describen también
 etapas posteriores al primer circuito jugable.
+
+## Medición de M6
+
+```bash
+./gradlew :headless:run --args="benchmark-mvp"
+```
+
+La medición usa un mapa de 128 × 128 con semilla 42, dos ponedoras y
+designaciones de extracción, huerta y acopio. Cada población ejecuta tres
+repeticiones de 600 ticks precedidas por 120 ticks de calentamiento. Una pasada
+adicional con JFR estima la proporción de muestras de CPU por sistema. El
+comando indica la carpeta con los perfiles y guardados.
+
+Referencia en Linux x86-64, AMD Ryzen 5 8600G y Temurin 25.0.4.
+
+| Habitantes | Mediana (ms/tick) | p95 (ms/tick) | Bytes asignados/tick | Guardado H2 (bytes) | Muestras de rutas / total |
+|---:|---:|---:|---:|---:|---:|
+| 2 | 0,017 | 1,598 | 166 775 | 1 118 208 | 62,0 % (71 muestras totales) |
+| 12 | 0,570 | 2,475 | 1 001 355 | 1 142 784 | 66,4 % (226) |
+| 20 | 1,723 | 4,006 | 1 138 171 | 1 159 168 | 29,5 % (495) |
+| 32 | 2,875 | 5,766 | 1 087 165 | 1 191 936 | 13,0 % (910) |
+
+A 32×, la simulación tiene un presupuesto de 6,25 ms por tick para alcanzar
+160 ticks por segundo. Con 12 habitantes, el p95 pasó de 24,227 a 2,475 ms
+después de compartir el costo de paso del mapa y ampliar cada búsqueda solo
+hasta los destinos consultados. Las cuatro poblaciones produjeron las mismas
+instantáneas finales antes y después del cambio. La medición cubre la simulación
+y el guardado. En escritorio se probaron ambos escenarios en Linux.
+
+La repetición de M6 para los senderos usó el mismo equipo y escenario. El p95
+quedó por debajo de 6,25 ms con las dos poblaciones verificadas. El desempate
+puede cambiar los recorridos de la colonia durante la medición.
+
+| Habitantes | p95 antes (ms/tick) | p95 con senderos (ms/tick) |
+|---:|---:|---:|
+| 12 | 2,207 | 2,237 |
+| 32 | 5,385 | 4,653 |

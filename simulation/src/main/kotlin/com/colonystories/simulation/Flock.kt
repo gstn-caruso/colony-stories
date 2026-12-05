@@ -29,6 +29,7 @@ internal class Flock(
         state.hens.forEach { put(it.id, Hen(it)) }
     }
     private val consumed = TreeMap(state.forageConsumed)
+    private var routeCosts: Routes.Costs? = null
 
     fun snapshots(): List<HenSnapshot> =
         hens.values.map { it.state.copy(navigation = it.navigator.snapshot()) }
@@ -44,6 +45,7 @@ internal class Flock(
         hens.values.any { predicate(it.state.position) }
 
     fun accessChanged() {
+        routeCosts = null
         for (hen in hens.values) {
             hen.navigator.clear()
             hen.state = hen.state.copy(destination = null, retryTicks = 0)
@@ -289,7 +291,10 @@ internal class Flock(
         if (cell == start && ticks < 0) 1 else ticks
     }
 
-    private fun routesFrom(start: Cell): Routes = Routes(width, height, start, entryTicks(start))
+    private fun routesFrom(start: Cell): Routes {
+        val costs = routeCosts ?: Routes.Costs(width, height, movementTicks).also { routeCosts = it }
+        return Routes(costs, start, allowBlockedStart = true)
+    }
 
     private fun reachableCells(access: Routes): Sequence<Cell> =
         (0 until height).asSequence().flatMap { y ->

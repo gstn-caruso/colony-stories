@@ -1,14 +1,23 @@
 package com.colonystories.simulation
 
 import java.util.List.copyOf as immutableList
+import java.util.Map.copyOf as immutableMap
 
 @ConsistentCopyVisibility
 data class MapSnapshot
-private constructor(val width: Int, val height: Int, val terrain: List<Terrain>) {
+private constructor(
+    val width: Int,
+    val height: Int,
+    val terrain: List<Terrain>,
+    val groundWear: Map<Cell, GroundWear>,
+) {
     init {
         require(width > 0 && height > 0) { "Las dimensiones deben ser positivas" }
         require(terrain.size == Math.multiplyExact(width, height)) {
             "La cantidad de casillas no coincide con el mapa"
+        }
+        for (cell in groundWear.keys) {
+            require(terrainAt(cell.x, cell.y).canWear()) { "Desgaste sobre terreno inválido" }
         }
     }
 
@@ -20,7 +29,11 @@ private constructor(val width: Int, val height: Int, val terrain: List<Terrain>)
     }
 
     companion object {
-        operator fun invoke(width: Int, height: Int, terrain: List<Terrain>): MapSnapshot =
-            MapSnapshot(width, height, immutableList(terrain))
+        operator fun invoke(
+            width: Int,
+            height: Int,
+            terrain: List<Terrain>,
+            groundWear: Map<Cell, GroundWear> = emptyMap(),
+        ): MapSnapshot = MapSnapshot(width, height, immutableList(terrain), immutableMap(groundWear))
     }
 }

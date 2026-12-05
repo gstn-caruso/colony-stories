@@ -58,10 +58,17 @@ private fun runCommand(args: Array<String>) {
             val file = Path(args[1])
             print(file, TechnicalScenarios.Inspect(repository).execute(file))
         }
+        "benchmark-mvp" -> {
+            requireCount(args, 1..2)
+            val directory = args.getOrNull(1)?.let { Path(it) }
+                ?: Files.createTempDirectory("colony-benchmark-")
+            MvpBenchmark.run(directory, repository)
+        }
         else ->
             throw IllegalArgumentException(
                 "Comandos: demo | new <archivo.mv.db> [semilla] [ticks]" +
-                    " | resume <archivo.mv.db> <ticks> | inspect <archivo.mv.db>"
+                    " | resume <archivo.mv.db> <ticks> | inspect <archivo.mv.db>" +
+                    " | benchmark-mvp [directorio]"
             )
     }
 }

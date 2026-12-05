@@ -1,5 +1,7 @@
 package com.colonystories.persistence
 
+import com.colonystories.simulation.Cell
+import com.colonystories.simulation.GroundWear
 import com.colonystories.simulation.MapSnapshot
 import com.colonystories.simulation.ScheduledCommand
 import com.colonystories.simulation.Terrain
@@ -70,6 +72,11 @@ class H2SaveRepository : SaveRepository {
                             }
                             val schema = row.getInt("schema_version")
                             verifyVersions(schema, row.getInt("content_version"))
+                            val width = row.getInt("map_width")
+                            val height = row.getInt("map_height")
+                            val map = readMap(connection, width, height, schema)
+                            val restartTrailSearches = schema == 18 &&
+                                map.groundWear.values.any { it.wear >= 4 && it.intensity == 0 }
                             var snapshot =
                                 WorldSnapshot(
                                     row.getString("world_name"),
@@ -78,19 +85,16 @@ class H2SaveRepository : SaveRepository {
                                     row.getLong("generation_seed"),
                                     row.getLong("random_state"),
                                     row.getLong("next_command_sequence"),
-                                    readMap(
-                                        connection,
-                                        row.getInt("map_width"),
-                                        row.getInt("map_height"),
-                                    ),
+                                    map,
                                     readCommands(connection),
                                     if (schema == 1) null
                                     else
                                         ColonyTables.read(
                                             connection,
-                                            row.getInt("map_width"),
-                                            row.getInt("map_height"),
+                                            width,
+                                            height,
                                             schema,
+                                            restartTrailSearches,
                                         ),
                                 )
                             if (schema < 17) snapshot = snapshot.withLegacyHens()
@@ -164,7 +168,7 @@ class H2SaveRepository : SaveRepository {
     }
 
     companion object {
-        private const val SCHEMA_VERSION = 17
+        private const val SCHEMA_VERSION = 19
         private const val CONTENT_VERSION = 1
         private const val FILE_SUFFIX = ".mv.db"
 
@@ -263,6 +267,18 @@ class H2SaveRepository : SaveRepository {
                 )
                 statement.execute(
                     """
+                    CREATE TABLE IF NOT EXISTS ground_wear (
+                        cell_index INTEGER PRIMARY KEY REFERENCES map_cells(cell_index) ON DELETE CASCADE,
+                        wear INTEGER NOT NULL CHECK (wear BETWEEN 0 AND 24),
+                        footsteps INTEGER NOT NULL CHECK (footsteps >= 0),
+                        CHECK (wear > 0 OR footsteps > 0)
+                    )
+
+                    """
+                        .trimIndent()
+                )
+                statement.execute(
+                    """
                     CREATE TABLE IF NOT EXISTS pending_commands (
                         sequence_id BIGINT PRIMARY KEY CHECK (sequence_id > 0),
                         world_id INTEGER NOT NULL CHECK (world_id = 1)
@@ -323,6 +339,18 @@ class H2SaveRepository : SaveRepository {
                     }
                     statement.executeBatch()
                 }
+            if (map.groundWear.isEmpty()) return
+            connection.prepareStatement(
+                "INSERT INTO ground_wear (cell_index, wear, footsteps) VALUES (?, ?, ?)"
+            ).use { statement ->
+                for ((cell, wear) in map.groundWear.toSortedMap()) {
+                    statement.setInt(1, ColonyTables.index(cell, map.width))
+                    statement.setInt(2, wear.wear)
+                    statement.setInt(3, wear.footsteps)
+                    statement.addBatch()
+                }
+                statement.executeBatch()
+            }
         }
 
         @Throws(SQLException::class)
@@ -355,8 +383,9 @@ class H2SaveRepository : SaveRepository {
         }
 
         @Throws(SQLException::class)
-        private fun readMap(connection: Connection, width: Int, height: Int): MapSnapshot {
+        private fun readMap(connection: Connection, width: Int, height: Int, schema: Int): MapSnapshot {
             val cells: MutableList<Terrain> = ArrayList<Terrain>()
+            val groundWear = mutableMapOf<Cell, GroundWear>()
             connection.createStatement().use { statement ->
                 statement
                     .executeQuery(
@@ -372,8 +401,16 @@ class H2SaveRepository : SaveRepository {
                             cells.add(Terrain.valueOf(rows.getString(2)))
                         }
                     }
+                if (schema >= 18) {
+                    statement.executeQuery("SELECT cell_index, wear, footsteps FROM ground_wear").use { rows ->
+                        while (rows.next()) {
+                            val cell = ColonyTables.requiredCell(rows, "cell_index", width, height)
+                            groundWear[cell] = GroundWear(rows.getInt("wear"), rows.getInt("footsteps"))
+                        }
+                    }
+                }
             }
-            return MapSnapshot(width, height, cells)
+            return MapSnapshot(width, height, cells, groundWear)
         }
 
         @Throws(SQLException::class)

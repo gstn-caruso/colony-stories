@@ -15,7 +15,6 @@ import com.colonystories.simulation.Colony
 import com.colonystories.simulation.Colony.Placement
 import com.colonystories.simulation.ColonySnapshot
 import com.colonystories.simulation.ColonySnapshot.Building
-import com.colonystories.simulation.ColonySnapshot.Colonist
 import com.colonystories.simulation.ColonySnapshot.DoorState
 import com.colonystories.simulation.MapSnapshot
 import com.colonystories.simulation.RoomPlan
@@ -57,10 +56,11 @@ internal class MapPainter(
         return x >= 0 && x < right && y >= bottom && y < top
     }
 
-    fun reset() {
-        centerX = 32.5f
-        centerY = 32.5f
+    fun reset(bounds: MapSnapshot) {
+        worldWidth = bounds.width
+        worldHeight = bounds.height
         tile = 36f
+        centerOn(worldWidth / 2f + .5f, worldHeight / 2f + .5f)
     }
 
     fun pan(dx: Float, dy: Float) {
@@ -168,6 +168,8 @@ internal class MapPainter(
                 ) {
                     rect(b, x(c) + tile - 2, y(c), 2f, tile, "b9ccb1")
                 }
+                val wear = map.groundWear[c]?.intensity ?: 0
+                if (wear > 0) drawTrail(b, map, c, wear)
                 val floor = floors.get(c)
                 if (floor != null && floor.complete) drawPiece(b, floor.type, c, 0, Color.WHITE)
                 if (grid) {
@@ -194,6 +196,7 @@ internal class MapPainter(
             }
         }
         val hensByCell = colony.hens.groupBy { it.position }
+        val settlersByCell = colony.colonists.groupBy { it.position }
         val selectedEntityCell = colony.colonists.firstOrNull { it.id == selectedId }?.position
             ?: colony.hens.firstOrNull { it.id == selectedId }?.position
         val exteriorsByRow: MutableMap<Int, MutableList<Building>> =
@@ -292,14 +295,13 @@ internal class MapPainter(
                     if (hen.id == selectedId) outline(b, c, "ffdf93", 2f)
                     drawChicken(b, c, index, hens.size)
                 }
-                for (i in 0..<colony.colonists.size) {
-                    val p: Colonist = colony.colonists.get(i)
-                    if (!p.position.equals(c)) continue
+                val settlers = settlersByCell[c].orEmpty()
+                for ((index, p) in settlers.withIndex()) {
                     if (selectedId == p.id) outline(b, c, "ffdf93", 2f)
-                    val offset = settlerOffset(colony, i)
+                    val offset = settlerOffset(index, settlers.size)
                     sprite(
                         b,
-                        art.settlers[i],
+                        art.settlerPortrait(p.id),
                         x(c) + tile * .12f + offset,
                         y(c) + tile * .05f,
                         tile * .77f,
@@ -339,19 +341,38 @@ internal class MapPainter(
         if (selectedCell != null) outline(b, selectedCell, "ffdf93", 2f)
         val conversation = colony.lastConversation
         if (!scenery && conversation != null && world.tick - conversation.tick < CHAT_MARKER_TICKS) {
-            val i = colony.colonists.indexOfFirst { it.id == conversation.initiatorId }
-            val position = colony.colonists[i].position
+            val position = colony.colonists.first { it.id == conversation.initiatorId }.position
             if (position.x in x0..x1 && position.y in y0..y1) {
-                val center = x(position) + tile * .5f + settlerOffset(colony, i)
+                val settlers = settlersByCell.getValue(position)
+                val index = settlers.indexOfFirst { it.id == conversation.initiatorId }
+                val center = x(position) + tile * .5f + settlerOffset(index, settlers.size)
                 drawChatMarker(b, center, y(position) + tile * 1.13f)
             }
         }
         b.setColor(Color.WHITE)
     }
 
-    private fun settlerOffset(colony: ColonySnapshot, index: Int): Float =
-        if (index == 1 && colony.colonists[0].position == colony.colonists[1].position) tile * .22f
-        else 0f
+    private fun drawTrail(b: Batch, map: MapSnapshot, cell: Cell, intensity: Int) {
+        val north = cell.plus(0, 1)
+        val east = cell.plus(1, 0)
+        var edges = 0
+        if ((map.groundWear[north]?.intensity ?: 0) > 0) edges = edges or PixelArt.TRAIL_NORTH
+        if ((map.groundWear[east]?.intensity ?: 0) > 0) edges = edges or PixelArt.TRAIL_EAST
+        if ((map.groundWear[cell.plus(0, -1)]?.intensity ?: 0) > 0) edges = edges or PixelArt.TRAIL_SOUTH
+        if ((map.groundWear[cell.plus(-1, 0)]?.intensity ?: 0) > 0) edges = edges or PixelArt.TRAIL_WEST
+        val tint = when (intensity) {
+            1 -> "8b754b58"
+            2 -> "8b70448e"
+            else -> "8e7041cd"
+        }
+        b.setColor(color(tint))
+        val x = x(cell)
+        val y = y(cell)
+        b.draw(art.trails[edges], x, y, x(east) - x, y(north) - y)
+    }
+
+    private fun settlerOffset(index: Int, count: Int): Float =
+        if (count > 1) tile * .22f * index / (count - 1) else 0f
 
     private fun drawChatMarker(b: Batch, center: Float, base: Float) {
         val unit = (tile / 32f).coerceIn(.75f, 1.5f)

@@ -30,6 +30,7 @@ import com.colonystories.colonies.Colonies
 import com.colonystories.colonies.Colonies.Founding
 import com.colonystories.colonies.Colonies.SaveRequest
 import com.colonystories.colonies.Colonies.Saved
+import com.colonystories.colonies.Colonies.Scenario
 import com.colonystories.construction.Blueprints
 import com.colonystories.construction.Blueprints.BedOwnership
 import com.colonystories.construction.Blueprints.Cancellation
@@ -193,6 +194,7 @@ internal class ColonyGame(
     private var side: Table? = null
     private var bar: Table? = null
     private var residents: Table? = null
+    private var residentScroll: ScrollPane? = null
     private var residentConversation: Label? = null
     private var chronicle: ChroniclePanel? = null
     private var minimapPanel: Table? = null
@@ -210,7 +212,7 @@ internal class ColonyGame(
     override fun create() {
         stage = object : Stage(viewport) {
             override fun scrolled(amountX: Float, amountY: Float): Boolean {
-                val pane = chronicle?.scroll
+                val pane = chronicle?.scroll ?: residentScroll
                 if (screen == Screen.COLONY && pane != null) {
                     val point = pointer(Gdx.input.x, Gdx.input.y)
                     if (hit(point.x, point.y, true)?.isDescendantOf(pane) == true) {
@@ -277,14 +279,17 @@ internal class ColonyGame(
             bar!!.setBounds(0f, 0f, width, TOOLBAR_HEIGHT.toFloat())
             residents?.let { panel ->
                 val top = mapTop - HUD_GAP
+                val availableHeight = top - TOOLBAR_HEIGHT - HUD_GAP
                 if (chronicle != null) {
-                    val availableHeight = top - TOOLBAR_HEIGHT - HUD_GAP
                     panel.setSize(ChroniclePanel.WIDTH, min(ChroniclePanel.MAX_HEIGHT, availableHeight))
+                } else {
+                    panel.setHeight(min(panel.prefHeight, availableHeight))
                 }
                 panel.setPosition(HUD_GAP.toFloat(), top, Align.topLeft)
             }
             layoutRightPanels()
-            statusPanel!!.setPosition(HUD_GAP.toFloat(), (TOOLBAR_HEIGHT + HUD_GAP).toFloat())
+            val statusX = residents?.let { it.x + it.width + HUD_GAP } ?: HUD_GAP.toFloat()
+            statusPanel!!.setPosition(statusX, (TOOLBAR_HEIGHT + HUD_GAP).toFloat())
         } else {
             val menuBottom = if (displayOptions == null) 0 else DISPLAY_OPTIONS_HEIGHT
             menu!!.setBounds(0f, menuBottom.toFloat(), MENU_WIDTH.toFloat(), height - menuBottom)
@@ -474,7 +479,15 @@ internal class ColonyGame(
             .row()
         val seed = ui.field(ThreadLocalRandom.current().nextLong(1000000000).toString())
         seed.setMaxLength(20)
-        panel.add<TextField?>(seed).height(42f).padBottom(24f).row()
+        panel.add<TextField?>(seed).height(42f).row()
+        panel.add(ui.label("Escenario", ui.body, Theme.SOFT)).padTop(18f).padBottom(6f).row()
+        var scenario = Scenario.CLEARING
+        lateinit var scenarioButton: TextButton
+        scenarioButton = ui.button(scenario.label, false) {
+            scenario = if (scenario == Scenario.CLEARING) Scenario.EXPANDED else Scenario.CLEARING
+            scenarioButton.setText(scenario.label)
+        }
+        panel.add(scenarioButton).height(42f).padBottom(24f).row()
         fun startColony() {
             if (name.getText().isBlank()) {
                 say("Escribí un nombre para la colonia.")
@@ -488,6 +501,7 @@ internal class ColonyGame(
                             name.getText().trim(),
                             seed.getText().trim().toLong(),
                             directory,
+                            scenario,
                         ),
                     )
                 enter(colony.world, colony.file, true)
@@ -584,11 +598,11 @@ internal class ColonyGame(
         resetTrace()
         rotation = 0
         grid = false
-        map.reset()
         feedback =
             if (fresh) "Marcá bayas y plantá una huerta. Después pulsá Reanudar."
             else "Partida recuperada en pausa."
         refreshView()
+        map.reset(snapshot.map)
         hud()
     }
 
@@ -606,6 +620,7 @@ internal class ColonyGame(
         buildHeader()
         buildToolbar()
         residentConversation = null
+        residentScroll = null
         chronicle = null
         residents = when (residentsView) {
             ResidentsView.CLOSED -> null
@@ -708,13 +723,12 @@ internal class ColonyGame(
     }
 
     private fun residentList(): Table {
-        val list = ui.hudPanel(Theme.PANEL)
+        val list = Table().top()
         list.pad(8f)
         list.defaults().width(246f).growX()
-        for (i in 0..<colonyView.colonists.size) {
-            val person: Colonist = colonyView.colonists.get(i)
+        for (person in colonyView.colonists) {
             val row = Table()
-            row.add<Image?>(Image(art.settlers[i])).size(21f, 27f).pad(3f, 2f, 3f, 7f)
+            row.add<Image?>(Image(art.settlerPortrait(person.id))).size(21f, 27f).pad(3f, 2f, 3f, 7f)
             val pick =
                 ui.button(
                     person.name + "  ·  " + person.role.label,
@@ -765,8 +779,17 @@ internal class ColonyGame(
             row.add<TextButton?>(more).size(29f, 28f)
             list.add<Table?>(row).padBottom(3f).row()
         }
-        list.pack()
-        return list
+        val scroll = ScrollPane(list, ScrollPane.ScrollPaneStyle().apply {
+            vScroll = ui.fill(Theme.DARK).apply { minWidth = 4f }
+            vScrollKnob = ui.fill(Theme.SOFT).apply { minWidth = 4f }
+        })
+        scroll.setScrollingDisabled(true, false)
+        scroll.setFadeScrollBars(false)
+        residentScroll = scroll
+        val panel = ui.hudPanel(Theme.PANEL)
+        panel.add(scroll).grow()
+        panel.pack()
+        return panel
     }
 
     private fun residentConversationText(): String {
@@ -2110,7 +2133,6 @@ internal class ColonyGame(
             changed()
             if (residentConversation != null && lastConversation != colonyView.lastConversation) {
                 residentConversation!!.setText(residentConversationText())
-                residents!!.pack()
                 layoutScreen()
             }
             if (buildingId != 0L && colonyView.buildings.none { it.id == buildingId }) {

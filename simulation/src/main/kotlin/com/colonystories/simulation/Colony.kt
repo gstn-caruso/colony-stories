@@ -56,7 +56,8 @@ internal constructor(
     private val doorsUsedThisTick: MutableSet<Long> = HashSet<Long>()
     private val henDangers = mutableListOf<Flock.Danger>()
     private val blocked: MutableSet<Cell> = HashSet<Cell>()
-    private val routes: MutableMap<Cell, Routes> = HashMap<Cell, Routes>()
+    private val routes = LinkedHashMap<Cell, Routes>(ROUTE_CACHE_SIZE, .75f, true)
+    private var routeCosts: Routes.Costs? = null
     private val navigators: MutableMap<Long, Navigator> = TreeMap<Long, Navigator>()
     private val relationships = state.relationships.toMutableMap()
     private var lastConversation = state.lastConversation
@@ -79,9 +80,10 @@ internal constructor(
             addBuilding(site)
             if (site.complete) blocked.addAll(layouts.get(site.id)!!.blocked)
         }
+        val trailDistances = map::trailDistances
         for (person in state.colonists) {
             people.put(person.id, person)
-            navigators.put(person.id, Navigator(state.navigation.get(person.id)))
+            navigators.put(person.id, Navigator(state.navigation.get(person.id), trailDistances))
         }
         professionSlots.putAll(state.professionSlots)
         doors.putAll(state.doors)
@@ -323,6 +325,7 @@ internal constructor(
             )
         )
             return false
+        if (map.clearWear(cell)) trailMarksChanged()
         cancelJobs({ job: Job -> Economy.isStorageTransferTo(job, cell) })
         return true
     }
@@ -335,8 +338,7 @@ internal constructor(
 
     private fun fertile(cell: Cell): Boolean {
         if (!map.contains(cell.x, cell.y)) return false
-        val terrain = map.terrainAt(cell.x, cell.y)
-        return terrain == Terrain.SOIL || terrain == Terrain.GRASS
+        return map.terrainAt(cell.x, cell.y).canWear()
     }
 
     fun forageAt(cell: Cell): Int = flock.forageAt(cell)
@@ -895,8 +897,14 @@ internal constructor(
             doorPassageChanged(next, true, navigator)
             return person
         }
-        val arrived = navigator.walk(map.terrainAt(next.x, next.y).movementTicks())
-        return if (arrived == null) person else person.move(arrived)
+        val terrain = map.terrainAt(next.x, next.y)
+        val arrived = navigator.walk(terrain.movementTicks()) ?: return person
+        if (terrain.canWear() && !economy.hasPlot(arrived) && !economy.hasBush(arrived) &&
+            buildingAt(arrived)?.complete != true && floorAt(arrived)?.complete != true
+        ) {
+            map.recordFootstep(arrived)
+        }
+        return person.move(arrived)
     }
 
     fun siteNeedsClearing(id: Long): Boolean {
@@ -998,12 +1006,18 @@ internal constructor(
 
     fun navigationChanged() {
         routes.clear()
+        routeCosts = null
         navigators.values.forEach({ obj: Navigator -> obj.invalidate() })
         flock.accessChanged()
     }
 
+    internal fun trailMarksChanged() {
+        navigators.values.forEach(Navigator::invalidateSearch)
+    }
+
     private fun doorPassageChanged(door: Cell, opened: Boolean, opener: Navigator?) {
         routes.clear()
+        routeCosts = null
         flock.accessChanged()
         for (navigator in navigators.values) {
             if (navigator != opener) navigator.doorChanged(door, opened)
@@ -1011,18 +1025,11 @@ internal constructor(
     }
 
     private fun routesFrom(cell: Cell): Routes {
-        if (routes.size >= 24) routes.clear()
-        return routes.computeIfAbsent(cell) { start: Cell ->
-            val leavingBed = isBedFoot(start)
-            Routes(
-                width,
-                height,
-                start,
-                { candidate: Cell ->
-                    if (leavingBed && candidate == start) 1 else movementTicks(candidate, true)
-                },
-            )
-        }
+        routes[cell]?.let { return it }
+        val costs = routeCosts ?: Routes.Costs(width, height) { movementTicks(it, true) }
+            .also { routeCosts = it }
+        if (routes.size >= ROUTE_CACHE_SIZE) routes.pollFirstEntry()
+        return Routes(costs, cell, allowBlockedStart = isBedFoot(cell)).also { routes[cell] = it }
     }
 
     private fun anyoneCanReach(cells: List<Cell>): Boolean {
@@ -1136,11 +1143,17 @@ internal constructor(
     private fun converse(tick: Long) {
         val previous = lastConversation
         if (previous != null && tick - previous.tick < CONVERSATION_INTERVAL) return
-        val first = people.firstEntry().value
-        val second = people.lastEntry().value
-        if (!availableToTalk(first) || !availableToTalk(second)) return
-        if (!withinTwoWalkableSteps(first.position, second.position)) return
+        for (first in people.values) {
+            if (!availableToTalk(first)) continue
+            val second = people.tailMap(first.id, false).values.firstOrNull {
+                availableToTalk(it) && withinTwoWalkableSteps(first.position, it.position)
+            } ?: continue
+            recordConversation(first, second, tick, previous)
+            return
+        }
+    }
 
+    private fun recordConversation(first: Colonist, second: Colonist, tick: Long, previous: Conversation?) {
         val forward = Direction(first.id, second.id)
         val reverse = Direction(second.id, first.id)
         val firstTrust = relationships[forward] ?: Relationship.NEUTRAL
@@ -2381,6 +2394,11 @@ internal constructor(
         val next = site.work()
         buildings.put(site.id, next)
         if (!site.complete && next.complete) {
+            var removedMark = false
+            for (cell in layouts.getValue(site.id).footprint) {
+                if (map.clearWear(cell)) removedMark = true
+            }
+            if (removedMark) trailMarksChanged()
             cancelJobs({ job: Job ->
                 (job.action == Action.CHOP ||
                     job.action == Action.HARVEST ||
@@ -2544,6 +2562,7 @@ internal constructor(
 
     companion object {
         private const val CONVERSATION_INTERVAL = 120
+        private const val ROUTE_CACHE_SIZE = 64
         private const val MAX_EMERGENCY_TRAVEL = 20
 
         private fun hasChosenWork(person: Colonist): Boolean {
