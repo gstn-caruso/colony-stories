@@ -18,11 +18,7 @@ import com.colonystories.simulation.Colony.Activity
 import com.colonystories.simulation.ColonySnapshot
 import com.colonystories.simulation.ColonySnapshot.Colonist
 import com.colonystories.simulation.ColonySnapshot.ProfessionInterest
-import com.colonystories.simulation.MindState
-import com.colonystories.simulation.RationDecision
 import com.colonystories.simulation.Relationship.FoodGesture.Kind
-import com.colonystories.simulation.WorldCalendar
-import java.time.format.DateTimeFormatter
 import java.util.EnumMap
 
 internal class ColonistInspector(
@@ -55,13 +51,7 @@ internal class ColonistInspector(
     private val reasonRow: Cell<Label?>
     private val warningRow: Cell<Label?>
     private val cargoRow: Cell<Label?>
-    private val rationReasonsRow: Cell<Label?>
-    private val rationStatus: Label
-    private val rationSummary: Label
-    private val decisionIdeal: Label
-    private val rationReasons: Label
-    private val rationPanel: Table
-    private val rationRow: Cell<Table?>
+    private val decisions: DecisionInspector
     private val hunger: Meter
     private val health: Meter
     private val fatigue: Meter
@@ -70,21 +60,6 @@ internal class ColonistInspector(
     private val tradeReactionRow: Cell<Label?>
     private val experience: MutableMap<ColonySnapshot.Role, Label> =
         EnumMap<ColonySnapshot.Role, Label>(ColonySnapshot.Role::class.java)
-    private val mindTabs: MutableMap<MindState.Decision, TextButton> =
-        EnumMap<MindState.Decision, TextButton>(MindState.Decision::class.java)
-    private val ideals: Label
-    private val mindResult: Label
-    private val conscious: Label
-    private val preconscious: Label
-    private val unconscious: Label
-    private val calculation: Label
-    private val consciousRow: Cell<Label?>
-    private val preconsciousRow: Cell<Label?>
-    private val unconsciousRow: Cell<Label?>
-    private val calculationRow: Cell<Label?>
-    private var selectedDecision = MindState.Decision.WORK
-    private var mind: MindReport? = null
-    private var lastRation: RationReport? = null
 
     init {
         val textWidth: Float = width - SCROLL_GUTTER
@@ -95,6 +70,9 @@ internal class ColonistInspector(
         val professionBody = sectionBody()
         val relationshipsBody = sectionBody()
         val decisionsBody = sectionBody()
+        pane = ui.verticalScroll(body)
+        decisions = DecisionInspector(ui, textWidth, person.name, seed) { pane.scrollY = 0f }
+        decisionsBody.add(decisions.panel).row()
 
         summaryRole = ui.label("", ui.small, Theme.SOFT)
         body.add(summaryRole).padBottom(5f).row()
@@ -125,21 +103,6 @@ internal class ColonistInspector(
         cargoRow = body.add<Label?>(cargo)
         cargoRow.row()
 
-        rationPanel = ui.panel(Theme.DARK).pad(RATION_PADDING.toFloat())
-        val rationWidth: Float = textWidth - RATION_PADDING * 2
-        rationPanel.defaults().left().width(rationWidth)
-        val rationHeading = Table()
-        rationHeading.add<Label?>(ui.label("Última ración", ui.small, Theme.GOLD)).left().expandX()
-        rationStatus = ui.label("", ui.small, Theme.SOFT)
-        rationHeading.add<Label?>(rationStatus).right()
-        rationPanel.add<Table?>(rationHeading).padBottom(5f).row()
-        rationSummary = wrapped(ui, ui.button, Theme.WHITE, rationWidth)
-        rationPanel.add<Label?>(rationSummary).row()
-        decisionIdeal = wrapped(ui, ui.small, Theme.GOLD, rationWidth)
-        rationPanel.add<Label?>(decisionIdeal).padTop(5f).row()
-        rationReasons = wrapped(ui, ui.small, Theme.SOFT, rationWidth)
-        rationReasonsRow = rationPanel.add<Label?>(rationReasons)
-        rationReasonsRow.row()
         for (other in others) {
             val card = ui.panel(Theme.ROW).pad(8f, 10f, 8f, 10f)
             val heading = Table()
@@ -153,35 +116,6 @@ internal class ColonistInspector(
             relationships[other.id] = RelationshipRow(trust, gesture, gestureRow)
             relationshipsBody.add(card).padBottom(5f).row()
         }
-
-        val mindPanel = ui.panel(Theme.DARK).pad(RATION_PADDING.toFloat())
-        mindPanel.defaults().left().width(rationWidth)
-        mindPanel.add<Label?>(ui.label("Aparato psíquico", ui.small, Theme.GOLD)).row()
-        ideals = wrapped(ui, ui.small, Theme.SOFT, rationWidth)
-        mindPanel.add<Label?>(ideals).padBottom(7f).row()
-        val decisions = Table()
-        decisions.defaults().width(rationWidth / MindState.Decision.entries.size).height(31f)
-        addMindTab(ui, decisions, MindState.Decision.RATION, "Ración")
-        addMindTab(ui, decisions, MindState.Decision.WORK, "Trabajo")
-        addMindTab(ui, decisions, MindState.Decision.REST, "Descanso")
-        mindPanel.add(decisions).padBottom(7f).row()
-        mindResult = wrapped(ui, ui.button, Theme.WHITE, rationWidth)
-        mindPanel.add<Label?>(mindResult).row()
-        conscious = wrapped(ui, ui.small, Theme.SOFT, rationWidth)
-        consciousRow = mindPanel.add<Label?>(conscious)
-        consciousRow.row()
-        preconscious = wrapped(ui, ui.small, Theme.SOFT, rationWidth)
-        preconsciousRow = mindPanel.add<Label?>(preconscious)
-        preconsciousRow.row()
-        unconscious = wrapped(ui, ui.small, Theme.SOFT, rationWidth)
-        unconsciousRow = mindPanel.add<Label?>(unconscious)
-        unconsciousRow.row()
-        calculation = wrapped(ui, ui.small, Theme.WHITE, rationWidth)
-        calculationRow = mindPanel.add<Label?>(calculation)
-        calculationRow.row()
-        decisionsBody.add(mindPanel).row()
-        rationRow = decisionsBody.add<Table?>(null)
-        rationRow.row()
 
         professionRole = ui.label("", ui.hudTitle, Theme.WHITE)
         professionBody.add(professionRole).row()
@@ -197,7 +131,6 @@ internal class ColonistInspector(
             Section.RELATIONSHIPS to relationshipsBody,
             Section.DECISIONS to decisionsBody,
         )
-        pane = ui.verticalScroll(body)
         val sectionButtons = EnumMap<Section, TextButton>(Section::class.java)
         tabs.defaults().uniformX().growX().height(32f).padRight(4f)
         for (item in Section.entries) {
@@ -278,10 +211,7 @@ internal class ColonistInspector(
     }
 
     fun updateDecisions(ration: RationReport?, report: MindReport) {
-        if (lastRation == ration && mind == report) return
-        lastRation = ration
-        mind = report
-        updateMind()
+        decisions.update(ration, report)
     }
 
     fun updateProfession(person: Colonist) {
@@ -296,91 +226,6 @@ internal class ColonistInspector(
                     " XP"
             )
         }
-    }
-
-    private fun addMindTab(ui: Theme, tabs: Table, decision: MindState.Decision, label: String) {
-        val tab = ui.compactOption(label) {
-            selectedDecision = decision
-            updateMind()
-            pane.scrollY = 0f
-        }
-        mindTabs.put(decision, tab)
-        tabs.add<TextButton?>(tab)
-    }
-
-    private fun updateMind() {
-        val report = mind ?: return
-        updateRation(lastRation.takeIf { selectedDecision == MindState.Decision.RATION })
-        mindTabs.forEach { (category: MindState.Decision?, tab: TextButton?) ->
-            tab!!.setChecked(category == selectedDecision)
-        }
-        var profile =
-            ("Superyó · ideal del yo\nCompartir " +
-                report.sharingIdeal +
-                " / 4 · Cumplir el oficio " +
-                report.workIdeal +
-                " / 3")
-        if (!report.identification.isEmpty())
-            profile += "\nIdentificación con " + report.identification
-        if (report.repressed) profile += "\nRepresentación reprimida · guardar comida para sí"
-        ideals.setText(profile)
-        val trace =
-            when (selectedDecision) {
-                MindState.Decision.RATION -> report.ration
-                MindState.Decision.WORK -> report.work
-                MindState.Decision.REST -> report.rest
-            }
-        mindResult.setText(
-            if (trace == null) "Todavía no tomó una decisión de este tipo."
-            else {
-                val date = WorldCalendar.at(trace.tick, seed)
-                "${DATE.format(date.day.date)} · ${date.time}\n${trace.outcome}"
-            }
-        )
-        optionalText(
-            consciousRow,
-            conscious,
-            if (trace == null) "" else detail("Percepción consciente", trace.conscious),
-        )
-        optionalText(
-            preconsciousRow,
-            preconscious,
-            if (trace == null) "" else detail("Evocación preconsciente", trace.preconscious),
-        )
-        optionalText(
-            unconsciousRow,
-            unconscious,
-            if (trace == null) "" else detail("Inconsciente", trace.unconscious),
-        )
-        optionalText(
-            calculationRow,
-            calculation,
-            if (trace == null) "" else detail("Yo · principio de realidad", trace.calculation),
-        )
-    }
-
-    private fun updateRation(ration: RationReport?) {
-        rationRow.setActor<Table?>(if ((ration != null)) rationPanel else null)
-        rationRow.padTop((if ((ration != null)) 12 else 0).toFloat())
-        if ((ration == null)) return
-        val report = ration
-        rationStatus.setText(
-            when (report.status) {
-                RationDecision.Status.KEPT -> ""
-                RationDecision.Status.PENDING -> "Pendiente"
-                RationDecision.Status.SHARED -> "Consumida"
-                RationDecision.Status.CANCELLED -> "Cancelada"
-            }
-        )
-        rationStatus.getStyle().fontColor =
-            when (report.status) {
-                RationDecision.Status.PENDING -> GOLD_TEXT
-                RationDecision.Status.CANCELLED -> ALERT_TEXT
-                else -> MUTED_TEXT
-            }
-        rationSummary.setText(report.summary)
-        decisionIdeal.setText("Ideal de compartir al decidir · " + report.sharingIdeal + " / 4")
-        optionalText(rationReasonsRow, rationReasons, report.reasons)
     }
 
     private fun professions(
@@ -460,17 +305,8 @@ internal class ColonistInspector(
 
     companion object {
         private const val SCROLL_GUTTER = 6
-        private const val RATION_PADDING = 10
         private const val EXPERIENCE_WIDTH = 106
         private const val ALERT = Theme.ALERT
-        private val DATE = DateTimeFormatter.ofPattern("dd/MM/uuuu")
-        private val MUTED_TEXT: Color? = Color.valueOf(Theme.SOFT)
-        private val GOLD_TEXT: Color? = Color.valueOf(Theme.GOLD)
-        private val ALERT_TEXT: Color? = Color.valueOf(ALERT)
-
-        private fun detail(title: String, text: String?): String {
-            return if (text!!.isEmpty()) "" else title + "\n" + text
-        }
 
         private fun wrapped(ui: Theme, font: BitmapFont?, color: String, width: Float): Label {
             val label = ui.label("", font, color)

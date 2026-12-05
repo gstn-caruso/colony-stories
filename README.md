@@ -75,7 +75,8 @@ También podés elegir el modo de pantalla desde el menú principal o el de paus
 El panel derecho muestra la selección del mapa, la herramienta activa o los
 habitantes. **Construir** agrupa los planos en **Refugio**, **Estructura** y
 **Servicios**. El plano activo y su costo aparecen arriba del catálogo.
-El minimapa se puede plegar desde su encabezado en la esquina inferior izquierda.
+Arrastrá el encabezado del panel o del minimapa para moverlos. El minimapa
+empieza en la esquina inferior izquierda y se pliega con **−**.
 Mientras inspeccionás a un colono, la cámara lo sigue y podés ajustar el zoom.
 Cerrá su inspector o seleccioná otra cosa para volver a desplazar el mapa.
 Los edificios terminados se ven sin techo al iniciar o recuperar una partida.
@@ -100,7 +101,7 @@ tres días siguientes a la salida, o alegrarse cuando termina una obra que usó
 madera importada. Su última reacción pesa en las votaciones durante doce días.
 Durante tres días también pesa al elegir trabajo. El enojo favorece cosechar o
 recolectar y desalienta cargar otro envío. La alegría favorece construir y llevar
-madera a las obras. El efecto aparece en **Decisiones → Trabajo** del inspector.
+madera a las obras. El efecto aparece en **Decisiones → Trabajo → Ver detalle técnico**.
 El inspector de la persona muestra la reacción y la **Crónica** registra el
 resultado de la asamblea, el voto de cada colono y sus motivos.
 
@@ -169,8 +170,8 @@ Quien comparte gana 1 punto cuando el otro come. Cada episodio nuevo de hambre
 máxima le resta 1 punto al colono. El cambio persiste cuando vence el recuerdo.
 Dos cesiones consumidas de la misma persona pueden provocar una **identificación**.
 El receptor incorpora ese rasgo a su ideal del yo y gana un punto una vez.
-En **Decisiones → Ración** se ve el valor actual, el que pesó en la última
-decisión, los demás motivos y el estado de la cesión.
+En **Decisiones → Comida** se ve qué pasó con la última porción y qué influyó
+en esa decisión. **Ver detalle técnico** muestra los valores al decidir y los actuales.
 
 El cansancio sube 1 punto por tick despierto, hasta 120. El colono busca una
 plaza desde 90. El ideal de cumplir con su oficio puede llevarlo a seguir trabajando
@@ -183,10 +184,10 @@ hasta llegar a cero. Si no encuentra una plaza alcanzable, sigue con su activida
 interrumpe el descanso cuando hay una ración alcanzable. El colono conserva
 la carga y puede retomar la tarea original después de comer o dormir.
 
-En el inspector de un colono, **Decisiones** muestra el último conflicto de
-**Ración**, **Trabajo** y **Descanso**. Distingue la percepción
-consciente, la evocación desde el preconsciente y los factores inconscientes
-que influyeron en la decisión del yo.
+En el inspector de un colono, **Decisiones** cuenta qué hizo y qué pesó en su
+elección en **Comida**, **Trabajo** y **Descanso**. **Ver detalle técnico** abre
+el registro del aparato psíquico con la percepción consciente, la evocación
+preconsciente, los factores inconscientes y el cálculo de la decisión.
 
 Si el colono cede la ración en un conflicto intenso sin tener comida alternativa,
 puede reprimir la representación de guardar comida para sí. Ante una reserva
@@ -200,7 +201,7 @@ colonos conversan sobre compartir comida y cumplir con el oficio. En
 El inspector muestra en **Vínculos** la confianza hacia cada residente y el
 último recuerdo de una cesión consumida o de un agravio presenciado.
 La confianza puede influir al repartir la última ración. Su aporte aparece en
-el cálculo de **Decisiones → Ración**.
+el cálculo de **Decisiones → Comida → Ver detalle técnico**.
 
 **Habitantes → Crónica** muestra los últimos 32 hechos, con los más recientes
 primero. Cada charla, cesión consumida o agravio presenciado lleva la fecha y

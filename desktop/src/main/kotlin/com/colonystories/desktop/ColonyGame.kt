@@ -10,8 +10,11 @@ import com.badlogic.gdx.graphics.Color
 import com.badlogic.gdx.graphics.GL20
 import com.badlogic.gdx.graphics.g2d.GlyphLayout
 import com.badlogic.gdx.graphics.g2d.TextureRegion
+import com.badlogic.gdx.math.Rectangle
 import com.badlogic.gdx.math.Vector2
 import com.badlogic.gdx.scenes.scene2d.Actor
+import com.badlogic.gdx.scenes.scene2d.InputEvent
+import com.badlogic.gdx.scenes.scene2d.InputListener
 import com.badlogic.gdx.scenes.scene2d.Stage
 import com.badlogic.gdx.scenes.scene2d.Touchable
 import com.badlogic.gdx.scenes.scene2d.ui.Button
@@ -233,6 +236,10 @@ internal class ColonyGame(
     private var chronicle: ChroniclePanel? = null
     private var minimapPanel: Table? = null
     private var minimapExpanded = true
+    private var minimapInFront = false
+    private val hudBounds = Rectangle()
+    private val contextPosition = HudPanelPosition(1f, 1f)
+    private val minimapPosition = HudPanelPosition(0f, 0f)
     private var statusPanel: Table? = null
     private var windowedWidth = 0
     private var windowedHeight = 0
@@ -309,13 +316,15 @@ internal class ColonyGame(
         val width = stage.width
         val height = stage.height
         val mapTop: Float = height - HEADER_HEIGHT
+        val panelBottom = (TOOLBAR_HEIGHT + HUD_GAP).toFloat()
+        hudBounds.set(HUD_GAP.toFloat(), panelBottom, width - 2 * HUD_GAP, mapTop - HUD_GAP - panelBottom)
         map.layout(width, TOOLBAR_HEIGHT.toFloat(), mapTop)
         scenery.layout(width, 0f, height)
         if (screen == Screen.COLONY) {
             header!!.setBounds(0f, mapTop, width, HEADER_HEIGHT.toFloat())
             bar!!.setBounds(0f, 0f, width, TOOLBAR_HEIGHT.toFloat())
             layoutRightPanel()
-            minimapPanel!!.setPosition(HUD_GAP.toFloat(), (TOOLBAR_HEIGHT + HUD_GAP).toFloat())
+            minimapPosition.place(checkNotNull(minimapPanel), hudBounds)
             positionStatus()
         } else {
             val menuBottom = if (displayOptions == null) 0 else DISPLAY_OPTIONS_HEIGHT
@@ -332,10 +341,8 @@ internal class ColonyGame(
 
     private fun layoutRightPanel() {
         val panel = rightPanel ?: return
-        val top = stage.height - HEADER_HEIGHT - HUD_GAP
-        val availableHeight = top - TOOLBAR_HEIGHT - HUD_GAP
-        panel.setHeight(min(panel.prefHeight, availableHeight))
-        panel.setPosition(stage.width - HUD_GAP, top, Align.topRight)
+        panel.height = min(panel.prefHeight, hudBounds.height)
+        contextPosition.place(panel, hudBounds)
     }
 
     private fun positionStatus() {
@@ -857,18 +864,24 @@ internal class ColonyGame(
         val panel = ui.hudPanel(Theme.DARK).pad(6f)
         val title = if (personId == 0L) "Minimapa" else "Sigue a ${currentPerson().name}"
         val direction = if (minimapExpanded) "-" else "+"
-        panel.add(ui.compactButton("$title   $direction", false) {
+        val heading = Table()
+        val handle = dragHandle(panel, minimapPosition)
+        handle.add(ui.label(title, ui.small, Theme.WHITE)).left().expandX()
+        heading.add(handle).grow()
+        heading.add(ui.compactButton(direction, false) {
             minimapExpanded = !minimapExpanded
             buildMinimap()
-        }).minWidth(MINIMAP_SIZE.toFloat()).growX().height(27f).row()
+        }).size(26f).padLeft(4f)
+        panel.add(heading).minWidth(MINIMAP_SIZE.toFloat()).growX().height(27f).row()
         if (minimapExpanded) {
             minimap.touchable = if (personId == 0L) Touchable.enabled else Touchable.disabled
             panel.add(minimap).size(MINIMAP_SIZE.toFloat()).padTop(6f)
         }
         panel.pack()
         minimapPanel = panel
-        panel.setPosition(HUD_GAP.toFloat(), (TOOLBAR_HEIGHT + HUD_GAP).toFloat())
+        minimapPosition.place(panel, hudBounds)
         stage.addActor(panel)
+        if (!minimapInFront) rightPanel?.toFront()
     }
 
     private fun openRightPanel(title: String, close: () -> Unit): Table {
@@ -876,6 +889,7 @@ internal class ColonyGame(
         panel.width = RIGHT_PANEL_WIDTH.toFloat()
         panel.defaults().growX()
         val heading = Table()
+        val handle = dragHandle(panel, contextPosition)
         val titleLabel = ui.label(title, ui.hudTitle, Theme.WHITE).apply { setEllipsis(true) }
         val sprite = when {
             personId != 0L -> art.settlerPortrait(personId)
@@ -883,14 +897,53 @@ internal class ColonyGame(
             else -> null
         }
         if (sprite != null) {
-            heading.add(Image(sprite).apply { setScaling(Scaling.fit) }).size(26f, 31f).padRight(8f)
+            handle.add(Image(sprite).apply { setScaling(Scaling.fit) }).size(26f, 31f).padRight(8f)
         }
-        heading.add(titleLabel).minWidth(0f).growX()
+        handle.add(titleLabel).minWidth(0f).growX()
+        heading.add(handle).grow()
         heading.add(ui.compactButton("×", false, close)).size(30f).padLeft(8f)
         panel.add(heading).height(34f).padBottom(9f).row()
         rightPanel = panel
         stage.addActor(panel)
         return panel
+    }
+
+    private fun dragHandle(panel: Table, position: HudPanelPosition): Table {
+        val grip = Table()
+        val dot = ui.fill(Theme.SOFT)
+        repeat(3) {
+            repeat(2) { grip.add(Image(dot)).size(2f).pad(1f) }
+            grip.row()
+        }
+        val handle = Table().apply { touchable = Touchable.enabled }
+        handle.add(grip).padRight(7f)
+        handle.addListener(object : InputListener() {
+            private var grabbedPointer = -1
+            private var grabX = 0f
+            private var grabY = 0f
+
+            override fun touchDown(event: InputEvent, x: Float, y: Float, pointer: Int, button: Int): Boolean {
+                if (button != Input.Buttons.LEFT || grabbedPointer != -1) return false
+                grabbedPointer = pointer
+                grabX = event.stageX - panel.x
+                grabY = event.stageY - panel.top
+                minimapInFront = position === minimapPosition
+                panel.toFront()
+                statusPanel?.toFront()
+                return true
+            }
+
+            override fun touchDragged(event: InputEvent, x: Float, y: Float, pointer: Int) {
+                if (pointer == grabbedPointer) {
+                    position.move(panel, hudBounds, event.stageX - grabX, event.stageY - grabY)
+                }
+            }
+
+            override fun touchUp(event: InputEvent, x: Float, y: Float, pointer: Int, button: Int) {
+                if (pointer == grabbedPointer) grabbedPointer = -1
+            }
+        })
+        return handle
     }
 
     private fun addRightScroll(panel: Table, scroll: ScrollPane) {
