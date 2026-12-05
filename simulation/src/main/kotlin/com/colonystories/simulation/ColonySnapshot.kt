@@ -276,7 +276,7 @@ private constructor(
                     val ready =
                         if (job.buildingId == 0L)
                             (bush != null &&
-                                (bush.marked || job.reason == JobReason.EMERGENCY_HARVEST)) ||
+                                (bush.marked || job.reason.isEmergencyHarvest())) ||
                                 (plot != null && plot.units > 0)
                         else
                             (construction != null &&
@@ -476,7 +476,12 @@ private constructor(
         CLEAR_PATH,
         SHELTER,
         SECURE_CARGO,
-        EMERGENCY_HARVEST;
+        EMERGENCY_HARVEST,
+        FOOD_SHORTAGE;
+
+        internal fun isEmergencyHarvest(): Boolean {
+            return this == EMERGENCY_HARVEST || this == FOOD_SHORTAGE
+        }
 
         fun outsideProfession(): Boolean {
             return this == PREFERRED_WORK || this == HELPING
@@ -545,7 +550,7 @@ private constructor(
             require(
                 !((action == Action.IDLE) != (destination == null) ||
                     (action == Action.IDLE) != (reason == JobReason.NONE) ||
-                    (reason == JobReason.EMERGENCY_HARVEST &&
+                    (reason.isEmergencyHarvest() &&
                         (action != Action.HARVEST || buildingId != 0L)) ||
                     ((action == Action.PICK_UP ||
                         action == Action.CHOP ||

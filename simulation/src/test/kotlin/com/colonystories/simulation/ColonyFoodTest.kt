@@ -99,10 +99,36 @@ internal class ColonyFoodTest {
     }
 
     @Test
+    fun aColonyWithoutRationsSendsOneForagerToTheNearestReachableUnmarkedBush() {
+        val blocked = Cell(3, 2)
+        val distant = Cell(10, 2)
+        val farther = Cell(10, 7)
+        val world = flat(
+            mapOf(blocked to Bush(false, 4), distant to Bush(false, 4), farther to Bush(false, 4)),
+            emptyMap(),
+            worker(1, Role.FREE, 0),
+            worker(2, Role.FREE, 0),
+        )
+        world.schedule(1, SetTerrain(blocked.x, blocked.y, Terrain.WATER))
+        world.advanceTicks(1)
+
+        val people = world.snapshot().colony!!.colonists
+        val forager = people.single { it.job.reason == JobReason.FOOD_SHORTAGE }
+        assertEquals(distant, forager.job.destination)
+        assertTrue(world.colony().activity(forager).contains("Buscando comida"))
+
+        world.advanceTicks(20)
+
+        val colony = world.snapshot().colony!!
+        assertEquals(4, colony.unitsAt(distant, Resource.FOOD))
+        assertEquals(setOf(blocked, farther), colony.bushes.keys)
+    }
+
+    @Test
     fun aStarvingCollectorKeepsWorkingAndCanEatTheFoodTheyHarvest() {
         val world: WorldState =
             Companion.flat(
-                mapOf(BUSH to Bush(true, 2)),
+                mapOf(BUSH to Bush(false, 2)),
                 emptyMap(),
                 worker(1, ColonySnapshot.Role.GATHER, ColonySnapshot.MAX_HUNGER - 1),
                 worker(2, ColonySnapshot.Role.HAUL, 0),
@@ -110,6 +136,7 @@ internal class ColonyFoodTest {
         world.advanceTicks(1)
         val collector = world.snapshot().colony!!.colonists.first()
         assertEquals(ColonySnapshot.Action.HARVEST, collector.job.action)
+        assertEquals(JobReason.FOOD_SHORTAGE, collector.job.reason)
         assertTrue(collector.health < ColonySnapshot.MAX_HEALTH)
 
         world.advanceTicks(30)
