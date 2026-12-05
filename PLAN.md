@@ -8,7 +8,7 @@ los controles y las pruebas se describen en el [README](README.md).
 ## Punto de cierre de M0
 
 - Implementados `simulation`, `persistence` y `headless` con Gradle Wrapper.
-- Versiones: JDK 25, Gradle 9.7.1, H2 2.5.252 y JUnit 6.1.3 para pruebas.
+- La demo de M0 se sigue ejecutando con las versiones indicadas en el README.
 - Se guarda terreno, dimensiones, nombre, reloj, IDs, semilla, estado del azar
   y órdenes técnicas pendientes, conservando su secuencia de aplicación.
 - El esquema inicial H2 versión 1 usa `world_metadata`, `map_cells` y `pending_commands`.
@@ -102,7 +102,8 @@ está en [Mapa 2D, objetos y construcción](docs/MAPA_Y_CONSTRUCCION.md).
 
 ## Decisiones de base
 
-1. Java 25 y Gradle 9.7.1 fijados. libGDX se incorporará y versionará en M3.
+1. Kotlin/JVM 2.5.0, JDK 25 y Gradle 9.7.1 fijados. El cliente de escritorio usa
+   libGDX desde M3.
 2. Simulación independiente de gráficos, audio, reloj real y sistema de archivos.
 3. POO con composición. Introducir estructuras orientadas a datos donde el perfil
    de ejecución muestre un costo relevante.
@@ -120,7 +121,7 @@ está en [Mapa 2D, objetos y construcción](docs/MAPA_Y_CONSTRUCCION.md).
 H2 2.5.252 queda elegido para las partidas del MVP, mediante su controlador JDBC
 embebido. Cada partida o ranura usa un archivo, por ejemplo
 `saves/partida-001.mv.db`. Las actualizaciones por tick
-operan sobre las estructuras Java en memoria; la base almacena instantáneas.
+operan sobre las estructuras de Kotlin en memoria; la base almacena instantáneas.
 
 Flujo objetivo de guardado; el paso a un escritor de fondo sigue pendiente en M4:
 
@@ -161,7 +162,7 @@ claves foráneas y restricciones `CHECK` de H2; esas reglas complementan la
 validación del dominio al guardar y cargar.
 Las migraciones de esquema se versionan y ejecutan de forma controlada.
 
-**Acceso desde Java:** `com.h2database:h2:2.5.252` es la dependencia de producción
+**Acceso mediante JDBC:** `com.h2database:h2:2.5.252` es la dependencia de producción
 del adaptador y contiene el motor embebido y su controlador JDBC. El acceso queda
 encapsulado tras `SaveRepository` y `H2SaveRepository` en `persistence`;
 `simulation` solo produce o restaura instantáneas y no importa JDBC ni H2.
