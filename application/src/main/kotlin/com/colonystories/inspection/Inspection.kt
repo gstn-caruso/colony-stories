@@ -15,6 +15,7 @@ object Inspection {
         val cell: Cell,
         val previousPersonId: Long,
         val view: ColonySnapshot,
+        val previousHenId: Long = 0,
     )
 
     data class ActivityRequest(val world: WorldState, val person: Colonist)
@@ -40,7 +41,7 @@ object Inspection {
         val rest: Trace?,
     )
 
-    data class Selection(val personId: Long, val buildingId: Long, val cell: Cell?)
+    data class Selection(val personId: Long, val buildingId: Long, val cell: Cell?, val henId: Long = 0)
 
     val INSPECT_CELL = UseCases.Key<CellRequest, Selection>("inspection.cell")
     val ACTIVITY = UseCases.Key<ActivityRequest, Activity>("inspection.activity")
@@ -121,6 +122,18 @@ object Inspection {
         val colony = input.world.colony()
         val building = colony.buildingAt(cell) ?: colony.floorAt(cell)
         val people = input.view.colonists
+        val hens = input.view.hens.filter { it.position == cell }
+        if (hens.isNotEmpty()) {
+            val previous = hens.indexOfFirst { it.id == input.previousHenId }
+            val personIsSelected = people.any { it.id == input.previousPersonId && it.position == cell }
+            val hen = hens.getOrNull(previous + 1)
+            if (hen != null && !personIsSelected) return Selection(0, 0, null, henId = hen.id)
+            if (!personIsSelected) {
+                val person = people.firstOrNull { it.position == cell }
+                if (person != null) return Selection(person.id, 0, null)
+            }
+            return Selection(0, building?.id ?: 0, cell)
+        }
         if (
             building != null &&
                 people.any { it.id == input.previousPersonId && it.position == cell }

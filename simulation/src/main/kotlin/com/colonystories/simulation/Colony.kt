@@ -42,6 +42,7 @@ internal constructor(
     private val reserveIds: (Int) -> Long,
 ) {
     private val economy: Economy
+    private val flock: Flock
     private val buildings = TreeMap<Long, Building>()
     private val people = TreeMap<Long, Colonist>()
     private val professionSlots: MutableMap<Role, Int> = EnumMap<Role, Int>(Role::class.java)
@@ -53,6 +54,7 @@ internal constructor(
     private val dismantling: MutableMap<Long, Int> = TreeMap<Long, Int>()
     private val pendingReturns: MutableList<PendingReturn> = ArrayList<PendingReturn>()
     private val doorsUsedThisTick: MutableSet<Long> = HashSet<Long>()
+    private val henDangers = mutableListOf<Flock.Danger>()
     private val blocked: MutableSet<Cell> = HashSet<Cell>()
     private val routes: MutableMap<Cell, Routes> = HashMap<Cell, Routes>()
     private val navigators: MutableMap<Long, Navigator> = TreeMap<Long, Navigator>()
@@ -85,6 +87,14 @@ internal constructor(
         doors.putAll(state.doors)
         dismantling.putAll(state.dismantling)
         pendingReturns.addAll(state.pendingReturns)
+        flock = Flock(
+            width, height, state,
+            { cell -> movementTicks(cell, canOpenDoors = false) },
+            ::forageCapacity,
+            { id -> buildings[id]?.takeUnless(::isDismantling)?.let { layouts.getValue(id) } },
+            economy::nestHasSpace,
+            economy::depositEgg,
+        )
     }
 
     fun snapshot(): ColonySnapshot {
@@ -111,6 +121,8 @@ internal constructor(
             relationships,
             lastConversation,
             chronicle,
+            flock.snapshots(),
+            flock.consumedForage(),
         )
     }
 
@@ -325,6 +337,20 @@ internal constructor(
         if (!map.contains(cell.x, cell.y)) return false
         val terrain = map.terrainAt(cell.x, cell.y)
         return terrain == Terrain.SOIL || terrain == Terrain.GRASS
+    }
+
+    fun forageAt(cell: Cell): Int = flock.forageAt(cell)
+
+    private fun forageCapacity(cell: Cell): Int {
+        if (!contains(cell) || buildingAt(cell) != null || floorAt(cell) != null ||
+            economy.hasTree(cell) || economy.hasRock(cell) || economy.hasBush(cell) ||
+            economy.hasPlot(cell) || economy.hasStockpile(cell) || economy.hasPile(cell)
+        ) return 0
+        return when (map.terrainAt(cell.x, cell.y)) {
+            Terrain.GRASS -> 3
+            Terrain.SOIL -> 1
+            else -> 0
+        }
     }
 
     fun addStockpile(cell: Cell, filter: Stockpile = Stockpile.WOOD): Boolean {
@@ -715,7 +741,10 @@ internal constructor(
         dismantling.remove(id)
         if (site.complete) {
             blocked.removeAll(layout.blocked)
-            if (site.type == BuildingType.COOP) economy.removeCoop(layout.inside.first())
+            if (site.type == BuildingType.COOP) {
+                economy.removeCoop(layout.inside.first())
+                flock.loseHome(id)
+            }
             if (!layout.walls.isEmpty() || layout.door != null) rooms = null
             if (!site.type.isFloor) navigationChanged()
         }
@@ -833,7 +862,7 @@ internal constructor(
         val door = checkNotNull(layouts.getValue(id).door)
         val next =
             if (open) DoorState.HELD_OPEN
-            else if (occupied(door)) DoorState.CLOSING else DoorState.CLOSED
+            else if (doorOccupied(door)) DoorState.CLOSING else DoorState.CLOSED
         if (next == current) return false
         doors.put(id, next)
         if (next.open() != current.open()) doorPassageChanged(door, next.open(), null)
@@ -843,6 +872,9 @@ internal constructor(
     private fun occupied(cell: Cell?): Boolean {
         return people.values.any { person: Colonist -> person.position == cell }
     }
+
+    private fun doorOccupied(cell: Cell?): Boolean =
+        occupied(cell) || flock.anyAt { it == cell }
 
     private fun doorwayAt(cell: Cell): Building? {
         val site = buildingAt(cell)
@@ -923,7 +955,8 @@ internal constructor(
         if (
             !site.complete &&
                 site.progress + 1 == site.workNeeded() &&
-                people.values.any { person: Colonist -> mustVacate(layout, person.position) }
+                (people.values.any { person: Colonist -> mustVacate(layout, person.position) } ||
+                    flock.anyAt(henClosingCells(site)::contains))
         )
             return "Espera que los ocupantes salgan"
         if (hasOtherLayerWork(site)) return "Hay otra obra activa en la misma casilla"
@@ -966,10 +999,12 @@ internal constructor(
     fun navigationChanged() {
         routes.clear()
         navigators.values.forEach({ obj: Navigator -> obj.invalidate() })
+        flock.accessChanged()
     }
 
     private fun doorPassageChanged(door: Cell, opened: Boolean, opener: Navigator?) {
         routes.clear()
+        flock.accessChanged()
         for (navigator in navigators.values) {
             if (navigator != opener) navigator.doorChanged(door, opened)
         }
@@ -1046,57 +1081,19 @@ internal constructor(
     }
 
     fun finishDay(day: Day) {
+        flock.finishDay(day)
         economy.finishDay(
             day,
             { cell: Cell -> this.fertile(cell) },
-            { nest: Cell -> this.coopHasPasture(nest) },
             { cell: Cell ->
                 cancelJobs({ job: Job -> job.action == Action.HARVEST && cell == job.destination })
             },
         )
     }
 
-    fun coopHasPasture(nest: Cell?): Boolean {
-        val coop = buildingAt(nest)
-        if (
-            coop == null ||
-                coop.type != BuildingType.COOP ||
-                !coop.complete ||
-                isDismantling(coop) ||
-                coop.condition == 0
-        ) {
-            return false
-        }
-        val entry = layouts.getValue(coop.id).approach ?: return false
-        if (!routePassable(entry)) return false
-        val nearby: MutableSet<Cell> = HashSet<Cell>()
-        nearby.add(entry)
-        for (neighbor in entry.neighbors()) {
-            if (!routePassable(neighbor)) continue
-            nearby.add(neighbor)
-            for (cell in neighbor.neighbors()) {
-                if (routePassable(cell)) nearby.add(cell)
-            }
-        }
-        var grass = 0
-        for (cell in nearby) {
-            if (
-                map.terrainAt(
-                    cell.x,
-                    cell.y,
-                ) == Terrain.GRASS &&
-                    buildingAt(cell) == null &&
-                    !economy.hasPlot(cell) &&
-                    !economy.hasStockpile(cell) &&
-                    ++grass == 2
-            )
-                return true
-        }
-        return false
-    }
-
     fun tick(tick: Long) {
         doorsUsedThisTick.clear()
+        henDangers.clear()
         pendingReturns.removeIf { pending: PendingReturn -> this.tryReturn(pending) }
         wearOccupiedBuildings()
         people.replaceAll { id: Long, person: Colonist ->
@@ -1109,17 +1106,31 @@ internal constructor(
         for (role in Role.PROFESSIONS) claimWork(role, tick)
         claimWork(Role.FREE, tick)
         people.replaceAll { id: Long, person: Colonist -> updateJob(person, execute(person, tick)) }
+        if (!flock.isEmpty()) {
+            val closingFootprints = buildings.values
+                .filter { !it.complete && it.progress + 1 == it.workNeeded() && it.suppliedWork() == it.workNeeded() }
+                .map(::henClosingCells)
+                .filter { it.isNotEmpty() }
+            flock.tick(tick, WorldCalendar.at(tick, seed).isDaylight, henDangers, closingFootprints) { cell ->
+                doorwayAt(cell)?.let { doorsUsedThisTick.add(it.id) }
+            }
+        }
         doors.replaceAll { id: Long, state: DoorState ->
             if (
                 (state != DoorState.AUTO_OPEN && state != DoorState.CLOSING) ||
                     doorsUsedThisTick.contains(id) ||
-                    occupied(layouts.get(id)!!.door)
+                    doorOccupied(layouts.get(id)!!.door)
             )
                 return@replaceAll state
             doorPassageChanged(checkNotNull(layouts.getValue(id).door), false, null)
             DoorState.CLOSED
         }
         converse(tick)
+    }
+
+    private fun henClosingCells(site: Building): List<Cell> {
+        val layout = layouts.getValue(site.id)
+        return if (site.type.hasRoof()) layout.footprint else layout.blocked + listOfNotNull(layout.door)
     }
 
     private fun converse(tick: Long) {
@@ -2076,6 +2087,9 @@ internal constructor(
                 else person
 
             Action.CHOP -> {
+                if (!flock.isEmpty()) henDangers.add(
+                    Flock.Danger(HenSnapshot.Reason.FELLING, listOf(checkNotNull(job.source)))
+                )
                 if (!economy.chop(checkNotNull(job.source), person.id)) return person
                 navigationChanged()
                 person
@@ -2357,6 +2371,7 @@ internal constructor(
             val layout: BuildingType.Layout = layouts.get(site.id)!!
             if (siteNeedsClearing(site.id)) return person.assign(Job.IDLE)
             if (people.values.any { p: Colonist -> mustVacate(layout, p.position) }) return person
+            if (flock.anyAt(henClosingCells(site)::contains)) return person
             if (!site.type.isFloor)
                 layout.footprint.forEach({ cell: Cell -> economy.removeStockpile(cell) })
             blocked.addAll(layout.blocked)
@@ -2372,8 +2387,11 @@ internal constructor(
                     job.action == Action.QUARRY) && job.buildingId == site.id
             })
             if (site.layout().door != null) doors.put(site.id, DoorState.CLOSED)
-            if (site.type == BuildingType.COOP)
-                economy.addCoop(layouts.get(site.id)!!.inside.first())
+            if (site.type == BuildingType.COOP) {
+                val layout = layouts.getValue(site.id)
+                economy.addCoop(layout.inside.first())
+                flock.house(site.id, layout, reserveIds)
+            }
         }
         val experienced = person.gainExperience(Role.BUILD, 1)
         return if (next.progress >= next.suppliedWork())
@@ -2387,6 +2405,9 @@ internal constructor(
         val site: Building = buildings.get(work.buildingId)!!
         var progress: Int = dismantling.get(site.id)!!
         if (progress < site.type.dismantleWork()) {
+            if (!flock.isEmpty()) henDangers.add(
+                Flock.Danger(HenSnapshot.Reason.DISMANTLING, layouts.getValue(site.id).footprint)
+            )
             dismantling.put(site.id, ++progress)
             person = person.gainExperience(Role.BUILD, 1)
             if (progress < site.type.dismantleWork()) return person

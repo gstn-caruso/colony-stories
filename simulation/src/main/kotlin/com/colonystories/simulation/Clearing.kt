@@ -18,6 +18,14 @@ import kotlin.math.sin
 
 internal object Clearing {
     private const val BUSH_RATIONS = 4
+    private val STARTING_FORAGE = mapOf(
+        Cell(29, 31) to Terrain.GRASS,
+        Cell(30, 31) to Terrain.GRASS,
+        Cell(33, 31) to Terrain.GRASS,
+        Cell(34, 31) to Terrain.GRASS,
+        Cell(30, 32) to Terrain.SOIL,
+        Cell(34, 32) to Terrain.SOIL,
+    )
     private val STARTING_BUSHES: List<Cell> =
         listOf(
             Cell(29, 27),
@@ -63,6 +71,7 @@ internal object Clearing {
             )) {
             trees.put(tree, Tree(false, 0))
         }
+        STARTING_FORAGE.forEach { (cell, terrain) -> map.setTerrain(cell.x, cell.y, terrain) }
         val people: List<Colonist> =
             listOf(
                 Colonist(1, "Alba", Cell(31, 32), ColonySnapshot.Role.FREE, 0, Job.IDLE),
@@ -89,15 +98,20 @@ internal object Clearing {
                     people,
                 ),
             )
-            .withStartingRocks()
+            .let { world -> world.withStartingRocks(STARTING_FORAGE.keys) }
     }
 
-    fun addStartingRocks(map: MapSnapshot, colony: ColonySnapshot): ColonySnapshot {
+    fun addStartingRocks(
+        map: MapSnapshot,
+        colony: ColonySnapshot,
+        reservedGround: Set<Cell>,
+    ): ColonySnapshot {
         val rocks: MutableMap<Cell, Rock> = TreeMap<Cell, Rock>(colony.rocks)
         val occupied: MutableSet<Cell> = HashSet<Cell>(colony.piles.keys)
         occupied.addAll(colony.stockpiles.keys)
         occupied.addAll(colony.bushes.keys)
         occupied.addAll(colony.foodPlots.keys)
+        occupied.addAll(reservedGround)
         val blocked: MutableSet<Cell> = HashSet<Cell>()
         val bedFeet: MutableSet<Cell> = HashSet<Cell>()
         for (building in colony.buildings) {
@@ -152,22 +166,7 @@ internal object Clearing {
                     .firstOrNull { preservesAccess(map, it, open) }
             if (rock != null) rocks.put(rock, Rock(false, 0))
         }
-        return ColonySnapshot(
-            colony.trees,
-            colony.bushes,
-            colony.piles,
-            colony.stockpiles,
-            colony.buildings,
-            colony.colonists,
-            colony.foodPlots,
-            colony.professionSlots,
-            rocks,
-            colony.doors,
-            colony.dismantling,
-            colony.pendingReturns,
-            relationships = colony.relationships,
-            lastConversation = colony.lastConversation,
-        )
+        return colony.withRocks(rocks)
     }
 
     private fun preservesAccess(map: MapSnapshot, rock: Cell, open: (Cell) -> Boolean): Boolean {

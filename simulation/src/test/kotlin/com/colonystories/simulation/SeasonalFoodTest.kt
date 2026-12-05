@@ -40,37 +40,39 @@ internal class SeasonalFoodTest {
     @Test
     fun vegetablesPauseInDryWeatherLoseGrowthInHardFrostAndRegrowAfterHarvest() {
         val dry = FoodPlot(FoodPlot.Kind.VEGETABLE, 8, 0, 0)
-        assertEquals(8, dry.nextDay(day(Season.SPRING, 9, 20, 0, 750), false).growth)
-        var recovering = dry.nextDay(day(Season.SPRING, 9, 20, 15, 750), false)
+        assertEquals(8, dry.nextDay(day(Season.SPRING, 9, 20, 0, 750)).growth)
+        var recovering = dry.nextDay(day(Season.SPRING, 9, 20, 15, 750))
         assertTrue(recovering.growth > dry.growth)
         assertTrue(
-            recovering.nextDay(day(Season.WINTER, -7, 10, 0, 570), false).growth < recovering.growth
+            recovering.nextDay(day(Season.WINTER, -7, 10, 0, 570)).growth < recovering.growth
         )
         val mild: Day = day(Season.SPRING, 9, 20, 7, 750)
-        for (i in 0..4) recovering = recovering.nextDay(mild, false)
+        for (i in 0..4) recovering = recovering.nextDay(mild)
         assertEquals(6, recovering.units)
         assertEquals(0, recovering.afterHarvest().growth)
         assertEquals(0, recovering.afterHarvest().units)
     }
 
     @Test
-    fun applesRipenOnceInAutumnAndHensNeedLightAndAccessiblePasture() {
+    fun applesRipenOnceInAutumnAndIndividualLayingDependsOnFoodLightAndTemperature() {
         var apples = start(FoodPlot.Kind.ORCHARD)
         val summer: Day = day(Season.SUMMER, 14, 25, 8, 870)
-        for (i in 0..34) apples = apples.nextDay(summer, false)
+        for (i in 0..34) apples = apples.nextDay(summer)
         assertEquals(0, apples.units)
         val autumn: Day = day(Season.AUTUMN, 8, 18, 4, 690)
-        apples = apples.nextDay(autumn, false)
+        apples = apples.nextDay(autumn)
         assertEquals(8, apples.units)
-        assertEquals(0, apples.afterHarvest().nextDay(autumn, false).units)
+        assertEquals(0, apples.afterHarvest().nextDay(autumn).units)
         val winter: Day = day(Season.WINTER, 0, 10, 4, 570)
-        assertEquals(0, apples.nextDay(winter, false).growth)
-        assertEquals(0, apples.nextDay(winter, false).units)
+        assertEquals(0, apples.nextDay(winter).growth)
+        assertEquals(0, apples.nextDay(winter).units)
 
-        val hens = start(FoodPlot.Kind.COOP)
-        assertEquals(0, hens.nextDay(summer, false).units)
-        assertEquals(0, hens.nextDay(winter, true).units)
-        assertEquals(2, hens.nextDay(summer, true).units)
+        assertEquals(0, Flock.layingGain(summer, 0))
+        assertEquals(1, Flock.layingGain(summer, 1))
+        assertEquals(4, Flock.layingGain(summer, 4))
+        assertEquals(0, Flock.layingGain(winter, 4))
+        assertEquals(0, Flock.layingGain(summer.copy(high = 35), 4))
+        assertEquals(1, Flock.layingGain(summer.copy(low = -2, high = 15), 4))
     }
 
     @Test
@@ -171,12 +173,13 @@ internal class SeasonalFoodTest {
         assertFalse(colony.addStockpile(vegetables, Stockpile.FOOD))
         assertTrue(colony.addStockpile(food, Stockpile.FOOD))
         assertTrue(colony.addStockpile(wood, Stockpile.WOOD))
-        colony.place(BuildingType.COOP, coopOrigin, 0)
+        val coopId = colony.place(BuildingType.COOP, coopOrigin, 0)
 
         world.advanceTicks(75)
         val nest = BuildingType.COOP.layout(coopOrigin, 0).inside.first()
         assertEquals(FoodPlot.Kind.COOP, colony.snapshot().foodPlots.getValue(nest).kind)
-        assertTrue(colony.coopHasPasture(nest))
+        assertEquals(2, colony.snapshot().hens.count { it.homeId == coopId })
+        assertTrue(colony.setDoorOpen(coopId, true))
         colony.assign(1, ColonySnapshot.Role.FARM)
         colony.assign(2, ColonySnapshot.Role.HAUL)
 

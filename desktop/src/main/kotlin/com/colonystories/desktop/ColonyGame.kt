@@ -49,8 +49,8 @@ import com.colonystories.economy.Designations.Removal
 import com.colonystories.economy.Designations.StockFilter
 import com.colonystories.economy.Designations.StockRequest
 import com.colonystories.economy.ReadEconomy
+import com.colonystories.economy.ReadEconomy.ForageRequest
 import com.colonystories.economy.ReadEconomy.Goods
-import com.colonystories.economy.ReadEconomy.PastureRequest
 import com.colonystories.economy.ReadEconomy.RockRequest
 import com.colonystories.inspection.Inspection
 import com.colonystories.inspection.Inspection.ActivityRequest
@@ -169,6 +169,7 @@ internal class ColonyGame(
     private var drawingRoom = false
     private var roomDraft: RoomPlan? = null
     private var personId: Long = 0
+    private var henId: Long = 0
     private var buildingId: Long = 0
     private var selected: Cell? = null
     private var hover: Cell? = null
@@ -571,6 +572,7 @@ internal class ColonyGame(
         planting = Crop.VEGETABLE
         buildingId = 0
         personId = buildingId
+        henId = 0
         residentsView = ResidentsView.CLOSED
         showInterior = false
         showRoofs = false
@@ -618,7 +620,7 @@ internal class ColonyGame(
         side = null
         details = null
         colonistInspector = null
-        if (tool != Tool.INSPECT || selected != null || personId != 0L) {
+        if (tool != Tool.INSPECT || selected != null || personId != 0L || henId != 0L) {
             val inspectorPanel = ui.hudPanel(Theme.PANEL)
             inspectorPanel.pad(PANEL_PADDING.toFloat())
             inspectorPanel.defaults().left().growX()
@@ -869,7 +871,11 @@ internal class ColonyGame(
         else if (tool == Tool.STOCK) title = "Acopio exterior"
         else if (tool == Tool.CLEAR) title = tool.label
         else if (personId != 0L) title = currentPerson().name
-        else if (buildingId != 0L) title = currentBuilding().type.label else title = "Inspector"
+        else if (henId != 0L) title = "Gallina #$henId"
+        else if (buildingId != 0L) {
+            val site = currentBuilding()
+            title = if (site.type == BuildingType.COOP) "Gallinero #$buildingId" else site.type.label
+        } else title = "Inspector"
         val heading = Table()
         val titleLabel =
             ui.label(title, if (personId != 0L) ui.heading else ui.hudTitle, Theme.WHITE)
@@ -1249,6 +1255,11 @@ internal class ColonyGame(
         cargo!!.setText(resources.carried)
         if (details != null) {
             var text = inspectorText()
+            val cell = selected
+            if (tool == Tool.INSPECT && cell != null) {
+                val forage = useCases.execute(ReadEconomy.FORAGE, ForageRequest(world, cell))
+                text += "\nForraje disponible · $forage"
+            }
             if (tool == Tool.INSPECT && !colonyView.pendingReturns.isEmpty()) {
                 val units: Int = colonyView.pendingReturns.sumOf(PendingReturn::units)
                 text += "\nDevolución pendiente · " + units + " unidades"
@@ -1370,6 +1381,13 @@ internal class ColonyGame(
         if (tool == Tool.CLEAR)
             return ("Hacé clic o arrastrá para quitar marcas de tala, recolección y acopio. " +
                 "Las pilas quedan en su lugar.")
+        if (henId != 0L) {
+            val hen = colonyView.hens.first { it.id == henId }
+            val home = hen.homeId?.let { "Gallinero #$it" } ?: "Sin hogar"
+            return "${hen.instinct.label}\n${hen.reason.label}\n" +
+                "Hambre · ${hen.hunger} %\nCansancio · ${hen.fatigue} %\n$home" +
+                if (hen.eggReady) "\nHuevo listo para poner" else ""
+        }
         if (buildingId != 0L) {
             val b = currentBuilding()
             val blockage =
@@ -1378,6 +1396,7 @@ internal class ColonyGame(
             val door = doorText()
             val dismantled: Int? = colonyView.dismantling.get(buildingId)
             if (dismantled != null) {
+                val hens = if (b.type == BuildingType.COOP) "\n" + coopText(b) else ""
                 return ("Desmontaje · " +
                     dismantled +
                     " / " +
@@ -1390,7 +1409,8 @@ internal class ColonyGame(
                     else
                         "\nMaterial de reparación · " + b.delivered + " de " + b.material().label) +
                     door +
-                    status)
+                    status +
+                    hens)
             }
             if (!b.complete) {
                 return ("Material entregado · " +
@@ -1412,24 +1432,7 @@ internal class ColonyGame(
             val inside = b.layout().inside
             val use: String
             if (b.type == BuildingType.COOP) {
-                val nest = inside.first()
-                val plot = resources.plotAt(nest)
-                use =
-                    (resources.hensPerCoop.toString() +
-                        " gallinas  ·  " +
-                        plot!!.units +
-                        " huevos en el nido" +
-                        "\n" +
-                        (if (
-                            useCases.execute(
-                                ReadEconomy.HAS_PASTURE,
-                                PastureRequest(world, nest),
-                            )
-                        )
-                            plot.status
-                        else "Sin pasto accesible o refugio en mal estado") +
-                        "\nRaciones por retirar: " +
-                        resources.unitsAt(nest, Goods.FOOD))
+                use = coopText(b)
             } else if (b.type == BuildingType.CABIN) {
                 val occupants: Int = colonyView.colonists.count { it.position in inside }
                 use = "Plazas ocupadas: " + occupants + " / 2"
@@ -1519,6 +1522,19 @@ internal class ColonyGame(
         return ""
     }
 
+    private fun coopText(coop: Building): String {
+        val nest = coop.layout().inside.first()
+        val eggs = checkNotNull(resources.plotAt(nest)).units
+        val waiting = resources.unitsAt(nest, Goods.FOOD)
+        val residents = colonyView.hens.filter { it.homeId == coop.id }
+        return buildString {
+            append("${residents.size} ponedoras")
+            for (hen in residents) append("\nGallina #${hen.id} · ${hen.instinct.label}")
+            append("\nHuevos en el nido · $eggs / 6")
+            if (waiting > 0) append("\nRaciones por retirar · $waiting")
+        }
+    }
+
     private fun doorText(): String {
         val door: DoorState? = colonyView.doors.get(buildingId)
         if (door == null) return ""
@@ -1571,6 +1587,7 @@ internal class ColonyGame(
     private fun inspectPerson(id: Long) {
         tool = Tool.INSPECT
         personId = id
+        henId = 0
         buildingId = 0
         residentsView = ResidentsView.CLOSED
         showInterior = false
@@ -1585,6 +1602,7 @@ internal class ColonyGame(
         roomDraft = null
         buildingId = 0
         personId = buildingId
+        henId = 0
         showInterior = false
         selected = null
         feedback = ""
@@ -1789,13 +1807,14 @@ internal class ColonyGame(
                 val selection =
                     useCases.execute(
                         Inspection.INSPECT_CELL,
-                        CellRequest(world, to, personId, colonyView),
+                        CellRequest(world, to, personId, colonyView, henId),
                     )
                 if (selection.personId != 0L) {
                     inspectPerson(selection.personId)
                     return
                 }
                 personId = 0
+                henId = selection.henId
                 selected = selection.cell
                 if (buildingId != selection.buildingId) showInterior = false
                 buildingId = selection.buildingId
@@ -2127,7 +2146,7 @@ internal class ColonyGame(
                 resources,
                 grid,
                 showRoofs,
-                personId,
+                if (henId != 0L) henId else personId,
                 if (showInterior) buildingId else 0,
                 selected,
             )

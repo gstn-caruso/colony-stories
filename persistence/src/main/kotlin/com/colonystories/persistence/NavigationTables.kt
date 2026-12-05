@@ -10,12 +10,17 @@ import java.sql.Types
 import java.util.TreeMap
 
 internal object NavigationTables {
+    enum class Owner(val id: String, val entity: String, val navigation: String, val cells: String) {
+        COLONIST("colonist_id", "colonists", "colonist_navigation", "navigation_cells"),
+        HEN("hen_id", "hens", "hen_navigation", "hen_navigation_cells"),
+    }
+
     @Throws(SQLException::class)
-    fun create(sql: Statement) {
+    fun create(sql: Statement, owner: Owner = Owner.COLONIST) {
         sql.execute(
             """
-            CREATE TABLE IF NOT EXISTS colonist_navigation (
-              colonist_id BIGINT PRIMARY KEY REFERENCES colonists(id) ON DELETE CASCADE,
+            CREATE TABLE IF NOT EXISTS ${owner.navigation} (
+              ${owner.id} BIGINT PRIMARY KEY REFERENCES ${owner.entity}(id) ON DELETE CASCADE,
               goal INTEGER NOT NULL, step_ticks INTEGER NOT NULL CHECK (step_ticks BETWEEN 0 AND 1))
 
             """
@@ -23,11 +28,11 @@ internal object NavigationTables {
         )
         sql.execute(
             """
-            CREATE TABLE IF NOT EXISTS navigation_cells (
-              colonist_id BIGINT NOT NULL REFERENCES colonist_navigation(colonist_id) ON DELETE CASCADE,
+            CREATE TABLE IF NOT EXISTS ${owner.cells} (
+              ${owner.id} BIGINT NOT NULL REFERENCES ${owner.navigation}(${owner.id}) ON DELETE CASCADE,
               cell_order INTEGER NOT NULL, cell INTEGER NOT NULL, previous_cell INTEGER,
               travel_ticks INTEGER, explored BOOLEAN,
-              PRIMARY KEY (colonist_id, cell_order), UNIQUE (colonist_id, cell),
+              PRIMARY KEY (${owner.id}, cell_order), UNIQUE (${owner.id}, cell),
               CHECK ((travel_ticks IS NULL AND explored IS NULL AND previous_cell IS NULL)
                   OR (travel_ticks >= 0 AND travel_ticks IS NOT NULL AND explored IS NOT NULL)))
 
@@ -37,14 +42,14 @@ internal object NavigationTables {
     }
 
     @Throws(SQLException::class)
-    fun write(db: Connection, states: Map<Long, NavigationSnapshot>, width: Int) {
+    fun write(db: Connection, states: Map<Long, NavigationSnapshot>, width: Int, owner: Owner = Owner.COLONIST) {
         db.prepareStatement(
-                "INSERT INTO colonist_navigation (colonist_id, goal, step_ticks) VALUES (?, ?, ?)"
+                "INSERT INTO ${owner.navigation} (${owner.id}, goal, step_ticks) VALUES (?, ?, ?)"
             )
             .use { navigation ->
                 db.prepareStatement(
                         """
-                        INSERT INTO navigation_cells (colonist_id, cell_order, cell, previous_cell, travel_ticks, explored)
+                        INSERT INTO ${owner.cells} (${owner.id}, cell_order, cell, previous_cell, travel_ticks, explored)
                         VALUES (?, ?, ?, ?, ?, ?)
 
                         """
@@ -86,22 +91,24 @@ internal object NavigationTables {
     }
 
     @Throws(SQLException::class)
-    fun read(db: Connection, width: Int, height: Int): MutableMap<Long, NavigationSnapshot> {
+    fun read(
+        db: Connection, width: Int, height: Int, owner: Owner = Owner.COLONIST,
+    ): MutableMap<Long, NavigationSnapshot> {
         val states: MutableMap<Long, NavigationSnapshot> = TreeMap<Long, NavigationSnapshot>()
         db.createStatement().use { sql ->
-            sql.executeQuery("SELECT colonist_id, goal, step_ticks FROM colonist_navigation").use {
+            sql.executeQuery("SELECT ${owner.id}, goal, step_ticks FROM ${owner.navigation}").use {
                 navigation ->
                 db.prepareStatement(
                         """
                         SELECT cell_order, cell, previous_cell, travel_ticks, explored
-                        FROM navigation_cells WHERE colonist_id = ? ORDER BY cell_order
+                        FROM ${owner.cells} WHERE ${owner.id} = ? ORDER BY cell_order
 
                         """
                             .trimIndent()
                     )
                     .use { selectCells ->
                         while (navigation.next()) {
-                            val id = navigation.getLong("colonist_id")
+                            val id = navigation.getLong(owner.id)
                             val route: MutableList<Cell> = ArrayList<Cell>()
                             val search: MutableList<Visit> = ArrayList<Visit>()
                             selectCells.setLong(1, id)

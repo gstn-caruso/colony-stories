@@ -39,7 +39,31 @@ private constructor(
     val lastConversation: Conversation?,
     /** Oldest first, including the execution order within a tick. */
     val chronicle: List<ChronicleEntry>,
+    val hens: List<HenSnapshot>,
+    val forageConsumed: Map<Cell, Int>,
 ) {
+    internal fun withRocks(rocks: Map<Cell, Rock>): ColonySnapshot =
+        copy(rocks = sortedSnapshot(rocks))
+
+    internal fun withLegacyHens(firstId: Long): ColonySnapshot {
+        var id = firstId
+        val plots = foodPlots.toMutableMap()
+        val hens = buildings.asSequence()
+            .filter { it.complete && it.type == BuildingType.COOP }
+            .sortedBy { it.id }
+            .flatMap { coop ->
+                val inside = coop.layout().inside
+                val oldNest = requireNotNull(plots[inside.first()]) { "Falta el nido del gallinero" }
+                plots[inside.first()] = oldNest.copy(growth = 0)
+                inside.map { cell ->
+                    val hen = HenSnapshot(id, cell, homeId = coop.id, layingProgress = oldNest.growth)
+                    id = Math.incrementExact(id)
+                    hen
+                }
+            }.toList()
+        return copy(foodPlots = sortedSnapshot(plots), hens = immutableList(hens))
+    }
+
     fun relationship(fromId: Long, toId: Long): Relationship =
         relationships[Relationship.Direction(fromId, toId)] ?: Relationship.NEUTRAL
 
@@ -133,6 +157,30 @@ private constructor(
             }
         }
         require(coops.isEmpty()) { "Faltan los nidos del gallinero" }
+        for ((cell, amount) in forageConsumed) {
+            checkCell(map, cell)
+            require(amount in 1..3) { "Consumo de forraje inválido" }
+        }
+        val residents = mutableMapOf<Long, Int>()
+        for (hen in hens) {
+            checkId(ids, hen.id, nextId)
+            checkCell(map, hen.position)
+            hen.destination?.let { checkCell(map, it) }
+            hen.homeId?.let { id ->
+                val home = sites[id]
+                require(home != null && home.complete && home.type == BuildingType.COOP) {
+                    "Gallina con hogar inválido"
+                }
+                residents.merge(id, 1, Int::plus)
+            }
+            hen.navigation?.let { validateNavigation(hen.position, it, map) }
+        }
+        for (coop in buildings.filter { it.complete && it.type == BuildingType.COOP }) {
+            require(residents[coop.id] == HenSnapshot.HENS_PER_COOP) { "Faltan ponedoras en el gallinero" }
+            require(foodPlots.getValue(coop.layout().inside.first()).growth == 0) {
+                "El avance de puesta debe pertenecer a la ponedora"
+            }
+        }
 
         val pickups: MutableMap<Cell, Int> = HashMap<Cell, Int>()
         val deliveries: MutableMap<Long, Int> = HashMap<Long, Int>()
@@ -878,6 +926,8 @@ private constructor(
             relationships: Map<Relationship.Direction, Relationship> = emptyMap(),
             lastConversation: Conversation? = null,
             chronicle: List<ChronicleEntry> = emptyList(),
+            hens: List<HenSnapshot> = emptyList(),
+            forageConsumed: Map<Cell, Int> = emptyMap(),
         ): ColonySnapshot =
             ColonySnapshot(
                 sortedSnapshot(trees),
@@ -896,6 +946,8 @@ private constructor(
                 immutableMap(relationships),
                 lastConversation,
                 immutableList(chronicle),
+                immutableList(hens.sortedBy { it.id }),
+                sortedSnapshot(forageConsumed),
             )
 
         private fun <K : Comparable<K>, V> sortedSnapshot(entries: Map<K, V>): Map<K, V> =
@@ -927,14 +979,20 @@ private constructor(
             state: NavigationSnapshot,
             map: MapSnapshot,
         ) {
-            require(
-                (person.job.action == Action.IDLE || state.goal == person.job.nextGoal()) &&
-                    state.goal != person.position
-            ) {
+            require(person.job.action == Action.IDLE || state.goal == person.job.nextGoal()) {
                 "Destino de navegación inválido"
             }
+            validateNavigation(person.position, state, map)
+        }
+
+        private fun validateNavigation(
+            position: Cell,
+            state: NavigationSnapshot,
+            map: MapSnapshot,
+        ) {
+            require(state.goal != position) { "Destino de navegación inválido" }
             checkCell(map, state.goal)
-            var previous = person.position
+            var previous = position
             val steps: MutableSet<Cell> = HashSet<Cell>()
             steps.add(previous)
             for (step in state.route) {
@@ -947,7 +1005,7 @@ private constructor(
             if (state.search.isEmpty()) return
             val origin: Visit = state.search.first()
             require(
-                !((origin.cell != person.position) ||
+                !((origin.cell != position) ||
                     origin.previous != null ||
                     !origin.explored ||
                     state.search.all(Visit::explored))

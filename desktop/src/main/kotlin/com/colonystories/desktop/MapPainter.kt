@@ -193,8 +193,9 @@ internal class MapPainter(
                 }
             }
         }
-        val selectedPersonCell: Cell? =
-            colony.colonists.firstOrNull { it.id == selectedId }?.position
+        val hensByCell = colony.hens.groupBy { it.position }
+        val selectedEntityCell = colony.colonists.firstOrNull { it.id == selectedId }?.position
+            ?: colony.hens.firstOrNull { it.id == selectedId }?.position
         val exteriorsByRow: MutableMap<Int, MutableList<Building>> =
             HashMap<Int, MutableList<Building>>()
         for (site in colony.buildings) {
@@ -220,8 +221,8 @@ internal class MapPainter(
             } else if (
                 !showRoofs ||
                     site.id == interiorId ||
-                    selectedPersonCell != null &&
-                        site.layout().footprint.contains(selectedPersonCell)
+                (selectedEntityCell != null && selectedEntityCell in site.layout().footprint) ||
+                site.layout().footprint.any(hensByCell::containsKey)
             ) {
                 drawInterior(b, site, floors, colony.doors.getValue(site.id))
             } else {
@@ -285,6 +286,11 @@ internal class MapPainter(
                         rect(b, x(c) + tile - 17, y(c), 18f, 16f, "2f4034df")
                         small.draw(b, pile.units.toString(), x(c) + tile - 16, y(c) + 14)
                     }
+                }
+                val hens = hensByCell[c].orEmpty()
+                for ((index, hen) in hens.withIndex()) {
+                    if (hen.id == selectedId) outline(b, c, "ffdf93", 2f)
+                    drawChicken(b, c, index, hens.size)
                 }
                 for (i in 0..<colony.colonists.size) {
                     val p: Colonist = colony.colonists.get(i)
@@ -404,11 +410,7 @@ internal class MapPainter(
     private fun drawExterior(b: Batch, site: Building, door: DoorState) {
         buildingSprite(b, site.type, site.origin, site.rotation, Color.WHITE)
         if (!scenery) outline(b, site.layout().door, if (door.open()) "a8ca99" else "b58f6e", 2f)
-        if (site.type == BuildingType.COOP || site.needsRepair()) {
-            val layout = site.layout()
-            if (site.type == BuildingType.COOP) drawChicken(b, layout.inside.first())
-            if (site.needsRepair()) outline(b, layout.door, "f9a263", 3f)
-        }
+        if (site.needsRepair()) outline(b, site.layout().door, "f9a263", 3f)
     }
 
     private fun buildingSprite(
@@ -506,14 +508,13 @@ internal class MapPainter(
                 tile * .7f,
                 tile * .85f,
             )
-        } else if (site.type == BuildingType.COOP) {
-            for (c in layout.inside) drawChicken(b, c)
         }
         if (site.needsRepair()) outline(b, door, "f9a263", 3f)
     }
 
-    private fun drawChicken(b: Batch, c: Cell?) {
-        sprite(b, art.hen, x(c) + tile * .38f, y(c!!) + tile * .42f, tile * .55f, tile * .48f)
+    private fun drawChicken(b: Batch, cell: Cell, index: Int, count: Int) {
+        val offset = if (count == 1) .25f else .05f + .4f * index / (count - 1)
+        sprite(b, art.hen, x(cell) + tile * offset, y(cell) + tile * .27f, tile * .50f, tile * .44f)
     }
 
     fun preview(b: Batch, type: BuildingType, origin: Cell, rotation: Int, placement: Placement) {
