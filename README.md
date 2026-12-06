@@ -11,7 +11,7 @@ Se necesita un JDK 25. El wrapper de Gradle descarga las dependencias de Maven
 Central en la primera ejecución. Desde la raíz del proyecto:
 
 ```bash
-./gradlew :desktop:run
+./gradlew :application:run
 ```
 
 1. En **Nueva partida**, elegí el nombre y la semilla. Pulsá el botón de
@@ -242,73 +242,63 @@ llena el acopio, las raciones esperan en el
 suelo. El inspector permite distinguir la producción pendiente de las raciones
 que ya están listas para retirar.
 
+En **Acopio**, elegí un filtro y la prioridad **Baja**, **Normal** o **Alta**
+antes de pintar. Podés repintar un área o seleccionar una casilla con
+**Inspección** para editarla. El depósito tiene precedencia y los cambios de
+prioridad se aplican a las próximas asignaciones. Cambiar un filtro o quitar
+el acopio libera las reservas incompatibles y conserva los materiales. Cada
+pila conserva su ID al trasladarse entera a un lugar vacío, incluida la carga
+de un colono y el material entregado a una obra. Al dividirse, la porción
+separada recibe un ID nuevo. Una fusión conserva el ID de la pila receptora.
+
 ## Guardar y recuperar
 
-**Menú → Guardar partida** guarda la colonia en su archivo H2 (`.mv.db`) dentro
-de `saves/`. Cerrar la ventana o elegir **Salir del juego** pausa la colonia y
-guarda el último tick completado en ese mismo archivo. La ventana muestra
-**Guardando partida…** y se cierra cuando se confirma la escritura. Si el
-guardado falla, la colonia queda abierta en pausa, se puede reintentar el cierre
-y el último guardado confirmado sigue disponible. Con **Volver al inicio** se
-puede guardar, descartar o seguir jugando si hay cambios pendientes.
+Al fundar una colonia, el juego crea su archivo H2 (`.mv.db`) en `saves/`.
+Mientras avanza la partida, solicita un guardado en segundo plano cada
+**10 ticks**. Las órdenes aplicadas en pausa solicitan un guardado al momento.
+**Menú → Guardar partida** espera la confirmación del estado actual.
+**Volver al inicio**, **Salir del juego** y cerrar la ventana también esperan
+que quede confirmado el último cambio pendiente. Si una escritura falla, la
+colonia queda abierta en pausa para reintentar y se conserva el último estado
+confirmado.
 
 **Recuperar partida** muestra una entrada por partida, con la fecha y hora local
 del último guardado, incluidos los segundos. Las entradas aparecen de más
-reciente a más antigua. Dos colonias fundadas por separado tienen archivos
-propios aunque tengan el mismo nombre y semilla. **Continuar** abre la primera
+reciente a más antigua. El juego abre partidas del esquema 24 y muestra solo
+esa versión en **Recuperar partida**. Dos colonias fundadas por separado tienen
+archivos propios aunque tengan el mismo nombre y semilla. **Continuar** abre la primera
 entrada. Ambas opciones restauran el juego en pausa, incluso durante una
-entrega, una reparación, un viaje para comer o el descanso. Se guardan los
-cupos, la experiencia, la osadía, la entrega,
-el cansancio, los dueños de las camas, las plazas reservadas, las tareas activas y pausadas con sus motivos,
-la humedad, el crecimiento, la cosecha pendiente y los recuerdos y decisiones
-sobre la última ración. El esquema 12 también guarda las búsquedas de ruta
-pendientes, el trayecto restante y el avance del paso en curso. Las partidas
-del esquema 11 conservan los trabajos y reservas y calculan la ruta al continuar.
-El esquema 13 guarda el ideal del oficio, los recuerdos de comida, la culpa,
-los compromisos y los últimos cálculos del inspector. En partidas anteriores,
-el ideal inicial del oficio se deriva de la semilla y el ID del colono. El
-esquema 14 añade la identificación y el estado de la represión y su
-expresión sustitutiva. Desde el esquema 15 se guardan los vínculos, los gestos
-de comida y la última charla. Las partidas anteriores empiezan con confianza
-neutra y conservan los ideales y recuerdos de escasez que tenían guardados.
-Desde el esquema 16 se guarda también la crónica como parte de la partida.
-Las partidas del esquema 15 abren con la crónica vacía y conservan sus vínculos
-y su última charla. Las partidas de esquemas anteriores también empiezan con
-la crónica vacía.
-El esquema 17 guarda el consumo de forraje y, por gallina, sus necesidades,
-instinto, ruta y avance de puesta. Al recuperar una partida anterior se creará
-una pareja de ponedoras por gallinero terminado y se conservarán los huevos,
-el avance de puesta y el estado de la puerta.
-El esquema 18 guarda el desgaste del suelo, las pisadas acumuladas del día y
-la puntuación de las búsquedas de ruta pendientes. Las partidas anteriores
-abren con el suelo sin huellas. El esquema 19 aplica los nuevos umbrales al
-desgaste guardado. Si cambia qué casillas están marcadas, recalcula las
-búsquedas pendientes al continuar.
-El esquema 20 guarda la carga del trueque y su fecha de llegada.
-El esquema 21 conserva la reserva votada, las posturas, las reacciones y la
-procedencia de la madera importada mientras se acopia o se usa en una obra.
-La fecha y el clima se reconstruyen con el tick y la semilla.
-Las partidas del esquema 8 conservan sus recuerdos y cesiones. La entrega empieza
-en el valor que corresponde a la semilla y el ID de cada colono.
-Las partidas anteriores al esquema 8 empiezan con un historial de escasez vacío.
-Las partidas anteriores al esquema 7 empiezan con cansancio cero.
-Las partidas anteriores al esquema 6 conservan los trabajos en curso y usan la
-osadía inicial de cada colono. Las colonias anteriores a la comida también
-reciben una provisión inicial y arbustos en casillas accesibles.
+entrega, una reparación, un viaje para comer o el descanso.
 
-Podés abrir las colonias `.mv.db` guardadas antes de la migración a Kotlin desde
-**Recuperar partida**.
+La partida conserva el mapa y sus huellas, las obras, las identidades y
+ubicaciones de las pilas, los acopios, las tareas activas y pausadas con sus
+reservas, los recuerdos, las relaciones, la crónica, la producción y el trueque.
+También conserva las búsquedas pendientes, el trayecto restante y el avance de
+cada paso en curso de colonos y gallinas. La fecha y el clima se reconstruyen con
+el tick y la semilla.
 
-Para usar otra carpeta de guardados o generar la distribución de escritorio:
+Al fundar, el escritorio y los escenarios sin ventana
+leen los `INSERT` de [content-v1.sql](persistence/src/main/resources/content-v1.sql)
+en H2 en memoria. Las plantillas fijan las dimensiones, la población y las
+provisiones. La semilla determina el mapa. El primer guardado confirma el
+catálogo y la instantánea juntos. Los siguientes conservan el catálogo del
+archivo.
+
+Podés elegir la carpeta y el intervalo de autoguardado al ejecutar el escritorio.
 
 ```bash
-./gradlew :desktop:run --args="/ruta/a/partidas"
-./gradlew :desktop:installDist
+./gradlew :application:run --args="/ruta/a/partidas --autosave-ticks=20"
+./gradlew :application:installDist
 ```
 
-La distribución queda en `desktop/build/install/desktop/`. Incluye las bibliotecas
-nativas de libGDX y necesita un JDK 25. En Linux, abrila con
-`./desktop/build/install/desktop/bin/desktop` desde la raíz del proyecto.
+La distribución queda en `application/build/install/desktop/`, incluye las
+bibliotecas nativas de libGDX y necesita un JDK 25. En Linux ejecutá
+`bin/desktop`. En Windows x64 ejecutá `bin\desktop.bat`.
+
+Se verificó el paquete instalado en Linux x86-64 y el lanzador de Windows x64
+con Temurin x64 para Windows bajo Wine 10.0. En ambos se fundó una colonia, se
+cerró la ventana para autoguardar y se recuperó la partida en pausa. Queda
+pendiente repetir la prueba en Windows x64 nativo.
 
 ## Arte local y derechos de autor
 
@@ -322,7 +312,7 @@ estos comandos desde la raíz del proyecto.
 ```bash
 mkdir -p assets-local/cute-fantasy
 cp -a /ruta/Cute_Fantasy_Free/. assets-local/cute-fantasy/
-./gradlew :desktop:run
+./gradlew :application:run
 ```
 
 Se usan pasto, camino, agua, dos robles, el sprite de gallina y el cofre del
@@ -345,39 +335,51 @@ carpeta `assets-local/cute-fantasy/` en el directorio de ejecución.
 
 ```bash
 ./gradlew check
-./gradlew :headless:run
+./gradlew :application:runHeadless
 ```
 
-- **simulation** contiene el terreno, las rutas, los oficios, las reservas, los
+- **application** conecta H2, los casos de uso y los puntos de entrada para
+  escritorio y consola.
+- **simulation** es el dominio. Contiene el terreno, las rutas, los oficios, las reservas, los
   edificios y las instantáneas. El mismo reloj por ticks avanza la colonia con
   ventana o sin ella.
-- **persistence** guarda cada instantánea en una transacción H2. Lee los escenarios
-  técnicos del esquema inicial y conserva su continuación.
-- **application** concentra las interacciones en objetos que implementan la interfaz
-  funcional `UseCase<Input, Output>` y coordinan simulación y persistencia.
+- **usecases** organiza las operaciones por funcionalidad y define los
+  contratos que implementa la persistencia.
+- **persistence** carga el catálogo y guarda cada instantánea en una transacción H2.
 - **desktop** presenta el mapa y los inspectores mediante libGDX y LWJGL3.
 - **headless** conserva la demo técnica de 16 × 16 y los comandos `new`, `inspect`
   y `resume`. Al ejecutarse sin argumentos comprueba guardado y continuación
   hasta el tick 110 en una carpeta temporal.
+
+`./gradlew :application:installHeadlessDist` instala la consola sin las
+bibliotecas gráficas en `application/build/install/headless/`. Ejecutá
+`bin/headless` en Linux o `bin\headless.bat` en Windows.
+`:desktop:run`, `:desktop:installDist`, `:headless:run` y
+`:headless:installDist` también están disponibles.
+Con `:desktop:installDist` encontrás el lanzador en `desktop/build/install/desktop/`.
 
 La prueba `PlayableColonyTest` inicia una colonia, guarda durante el transporte
 al depósito, recupera una reparación en curso y verifica la madera restante.
 La prueba `MvpAcceptanceTest` recorre en una sola partida extracción y acopio,
 comida, dormitorio, gallinero, desvío de transporte, cancelación y desmontaje.
 Compara el estado completo tras guardar y recuperar con el de la partida continua.
+Las pruebas de persistencia comprueban también la continuación durante una pausa
+por hambre, el catálogo propio de cada partida y la conservación del último
+guardado confirmado si falla una escritura.
 El código de los módulos está en `src/main/kotlin` y las pruebas en
-`src/test/kotlin`. La compilación usa Kotlin/JVM 2.5.0, JDK 25 y scripts
+`src/test/kotlin`. El punto de entrada de consola está en
+`application/src/headlessLauncher/kotlin`. La compilación usa Kotlin/JVM 2.5.0, JDK 25 y scripts
 `.gradle.kts`. El wrapper fija Gradle 9.7.1. Se usan libGDX 1.14.2,
 LWJGL 3.4.3, H2 2.5.252 y JUnit 6.1.3.
 
-El [plan general](PLAN.md), la [arquitectura objetivo](docs/ARQUITECTURA.md) y
+El [plan general](PLAN.md), la [arquitectura del sistema](docs/ARQUITECTURA.md) y
 el [diseño de mapa y construcción](docs/MAPA_Y_CONSTRUCCION.md) describen también
 etapas posteriores al primer circuito jugable.
 
 ## Medición de M6
 
 ```bash
-./gradlew :headless:run --args="benchmark-mvp"
+./gradlew :application:runHeadless --args="benchmark-mvp"
 ```
 
 La medición usa un mapa de 128 × 128 con semilla 42, dos ponedoras y
@@ -410,3 +412,11 @@ puede cambiar los recorridos de la colonia durante la medición.
 |---:|---:|---:|
 | 12 | 2,207 | 2,237 |
 | 32 | 5,385 | 4,653 |
+
+La repetición con H2 v22 usó el mismo equipo y el mismo escenario. Las dos
+poblaciones quedaron por debajo del presupuesto de 6,25 ms por tick.
+
+| Habitantes | Mediana (ms/tick) | p95 (ms/tick) | Bytes asignados/tick | Guardado H2 (bytes) | Muestras de rutas / total |
+|---:|---:|---:|---:|---:|---:|
+| 12 | 0,555 | 2,423 | 1 026 500 | 520 192 | 71,8 % (234 muestras totales) |
+| 32 | 2,588 | 5,053 | 1 125 004 | 1 306 624 | 16,4 % (801) |

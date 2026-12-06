@@ -1,0 +1,227 @@
+package com.colonystories.persistence.h2
+
+import com.colonystories.persistence.h2.colony.ColonyTables
+import com.colonystories.persistence.h2.content.CatalogTables
+import com.colonystories.persistence.h2.jdbc.RowChanges
+import com.colonystories.persistence.h2.world.WorldTables
+import com.colonystories.simulation.world.WorldSnapshot
+import com.colonystories.usecases.saves.SaveException
+import com.colonystories.usecases.saves.SaveRepository
+import com.colonystories.usecases.saves.SaveRepository.SavedColony
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.Path
+import java.sql.Connection
+import java.sql.DriverManager
+import java.sql.SQLException
+import java.time.OffsetDateTime
+import java.util.List.copyOf as immutableList
+import java.util.UUID
+
+/** Confirma cambios de la partida en H2 y reconstruye su estado para continuar. */
+class H2SaveRepository : SaveRepository {
+    override fun newFile(directory: Path): Path = directory.resolve("${UUID.randomUUID()}$FILE_SUFFIX")
+
+    override fun exists(file: Path): Boolean = Files.exists(file)
+
+    override fun save(file: Path, snapshot: WorldSnapshot) {
+        snapshot.colony?.validate(snapshot.map, snapshot.nextEntityId, snapshot.tick, snapshot.catalog)
+        val target = validatePath(file)
+        try {
+            Files.createDirectories(target.parent)
+            val writer = writerLocks[Math.floorMod(target.hashCode(), writerLocks.size)]
+            synchronized(writer) {
+                open(target, false).use { connection ->
+                    val existingSave = hasCommittedSave(connection)
+                    if (!existingSave) {
+                        WorldTables.create(connection)
+                        CatalogTables.create(connection)
+                        ColonyTables.create(connection)
+                    }
+                    connection.autoCommit = false
+                    try {
+                        if (existingSave && CatalogTables.read(connection) != snapshot.catalog) {
+                            throw SaveException("El catálogo de la instantánea difiere del catálogo de la partida")
+                        }
+                        if (!existingSave) {
+                            CatalogTables.clear(connection)
+                            CatalogTables.write(connection, snapshot.catalog)
+                        }
+                        val changes = RowChanges()
+                        WorldTables.collect(changes, snapshot, SCHEMA_VERSION, CatalogTables.CONTENT_VERSION)
+                        ColonyTables.collect(changes, snapshot.colony, snapshot.map.width)
+                        changes.apply(connection, existingSave)
+                        if (snapshot.colony != null) {
+                            connection.createStatement().use { sql ->
+                                sql.executeUpdate("UPDATE colony SET saved_at = CURRENT_TIMESTAMP WHERE world_id = 1")
+                            }
+                        }
+                        connection.commit()
+                    } catch (failure: Exception) {
+                        try {
+                            connection.rollback()
+                        } catch (rollbackFailure: SQLException) {
+                            failure.addSuppressed(rollbackFailure)
+                        }
+                        throw failure
+                    }
+                }
+            }
+        } catch (failure: SQLException) {
+            throw SaveException("No se pudo guardar la partida: $target", failure)
+        } catch (failure: IOException) {
+            throw SaveException("No se pudo guardar la partida: $target", failure)
+        }
+    }
+
+    override fun load(file: Path): WorldSnapshot {
+        val target = validatePath(file)
+        if (!Files.isRegularFile(target)) {
+            throw SaveException("La partida no existe: $target")
+        }
+        try {
+            open(target, true).use { connection ->
+                connection.transactionIsolation = Connection.TRANSACTION_REPEATABLE_READ
+                connection.autoCommit = false
+                connection.createStatement().use { statement ->
+                    statement
+                        .executeQuery("SELECT * FROM world_metadata WHERE singleton = 1")
+                        .use { row ->
+                            if (!row.next()) {
+                                throw SaveException("El archivo no contiene una partida confirmada")
+                            }
+                            val schema = row.getInt("schema_version")
+                            val content = row.getInt("content_version")
+                            verifyVersions(schema, content)
+                            val catalog = CatalogTables.read(connection)
+                            val width = row.getInt("map_width")
+                            val height = row.getInt("map_height")
+                            val map = WorldTables.readMap(connection, width, height)
+                            val snapshot =
+                                WorldSnapshot(
+                                    row.getString("world_name"),
+                                    row.getLong("world_tick"),
+                                    row.getLong("next_entity_id"),
+                                    row.getLong("generation_seed"),
+                                    row.getLong("random_state"),
+                                    row.getLong("next_command_sequence"),
+                                    map,
+                                    WorldTables.readCommands(connection),
+                                    ColonyTables.read(connection, width, height, catalog),
+                                    catalog,
+                                    identifyStacks = false,
+                                )
+                            snapshot.colony?.validate(snapshot.map, snapshot.nextEntityId, snapshot.tick, catalog)
+                            connection.commit()
+                            return snapshot
+                        }
+                }
+            }
+        } catch (failure: SQLException) {
+            throw SaveException("La partida no se pudo cargar o es inconsistente: $target", failure)
+        } catch (failure: IllegalArgumentException) {
+            throw SaveException("La partida no se pudo cargar o es inconsistente: $target", failure)
+        } catch (failure: ArithmeticException) {
+            throw SaveException("La partida no se pudo cargar o es inconsistente: $target", failure)
+        }
+    }
+
+    /** The in-file timestamp is unaffected by visiting the recovery screen. */
+    override fun colonies(directory: Path): List<SavedColony> {
+        if (!Files.isDirectory(directory)) return emptyList()
+        val result = mutableListOf<SavedColony>()
+        try {
+            Files.newDirectoryStream(directory, "*$FILE_SUFFIX").use { files ->
+                for (file in files) {
+                    if (!Files.isRegularFile(file)) continue
+                    try {
+                        open(validatePath(file), true).use { db ->
+                            db.prepareStatement(
+                                    """
+                                    SELECT world_name, saved_at FROM world_metadata JOIN colony ON singleton = world_id
+                                    WHERE schema_version = ? AND content_version = ?
+                                    """.trimIndent()
+                                )
+                                .use { sql ->
+                                    sql.setInt(1, SCHEMA_VERSION)
+                                    sql.setInt(2, CatalogTables.CONTENT_VERSION)
+                                    sql.executeQuery().use { row ->
+                                        if (row.next())
+                                            result.add(
+                                                SavedColony(
+                                                    file,
+                                                    row.getString(1),
+                                                    row.getObject(2, OffsetDateTime::class.java)
+                                                        .toInstant(),
+                                                )
+                                            )
+                                    }
+                                }
+                        }
+                    } catch (_: SQLException) {
+                        // Skip unreadable files and keep listing the other colonies.
+                    } catch (_: IllegalArgumentException) {}
+                }
+            }
+        } catch (failure: IOException) {
+            throw SaveException("No se pudo leer la carpeta de partidas", failure)
+        }
+        result.sortWith(compareByDescending(SavedColony::savedAt).thenBy { it.file.toString() })
+        return immutableList(result)
+    }
+
+    companion object {
+        private const val SCHEMA_VERSION = 24
+        private val writerLocks = Array(32) { Any() }
+        private const val FILE_SUFFIX = ".mv.db"
+
+        @Throws(SQLException::class)
+        private fun open(file: Path, mustExist: Boolean): Connection {
+            val path = file.toString()
+            val base = path.substring(0, path.length - FILE_SUFFIX.length)
+            val options = if (mustExist) ";IFEXISTS=TRUE;ACCESS_MODE_DATA=r" else ";WRITE_DELAY=0"
+            return DriverManager.getConnection("jdbc:h2:file:" + base + options, "sa", "")
+        }
+
+        private fun validatePath(file: Path): Path {
+            val target = file.toAbsolutePath().normalize()
+            require(
+                !(target.getFileName() == null ||
+                    !target.getFileName().toString().endsWith(FILE_SUFFIX) ||
+                    target.getFileName().toString().length <= FILE_SUFFIX.length ||
+                    target.toString().contains(";"))
+            ) {
+                "Usar un archivo .mv.db sin ';' en su ruta"
+            }
+            return target
+        }
+
+        @Throws(SQLException::class)
+        private fun hasCommittedSave(connection: Connection): Boolean {
+            connection.metaData.getTables(null, "PUBLIC", "WORLD_METADATA", null).use { tables ->
+                if (!tables.next()) return false
+            }
+            connection.createStatement().use { statement ->
+                statement
+                    .executeQuery(
+                        "SELECT schema_version, content_version FROM world_metadata WHERE singleton = 1"
+                    )
+                    .use { row ->
+                        if (!row.next()) return false
+                        verifyVersions(row.getInt(1), row.getInt(2))
+                        return true
+                    }
+            }
+        }
+
+        private fun verifyVersions(schema: Int, content: Int) {
+            val expectedContent = CatalogTables.CONTENT_VERSION
+            if (schema != SCHEMA_VERSION || content != expectedContent) {
+                throw SaveException(
+                    "Versión incompatible de partida: esquema $schema, contenido $content. " +
+                        "Se esperaba esquema $SCHEMA_VERSION y contenido $expectedContent."
+                )
+            }
+        }
+    }
+}

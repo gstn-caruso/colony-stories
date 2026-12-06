@@ -1,0 +1,100 @@
+package com.colonystories.persistence.h2.colony
+
+import com.colonystories.persistence.h2.colony.animals.HenTables
+import com.colonystories.persistence.h2.colony.construction.StructureTables
+import com.colonystories.persistence.h2.colony.inventory.InventoryTables
+import com.colonystories.persistence.h2.colony.navigation.NavigationTables
+import com.colonystories.persistence.h2.colony.people.PeopleTables
+import com.colonystories.persistence.h2.colony.resources.ColonyResourceTables
+import com.colonystories.persistence.h2.colony.social.ChronicleTables
+import com.colonystories.persistence.h2.colony.social.RelationshipTables
+import com.colonystories.persistence.h2.colony.trade.TradePoliticsTables
+import com.colonystories.persistence.h2.colony.trade.TradeTable
+import com.colonystories.persistence.h2.colony.work.WorkTables
+import com.colonystories.persistence.h2.jdbc.Columns
+import com.colonystories.persistence.h2.jdbc.RowChanges
+import com.colonystories.simulation.colony.ColonySnapshot
+import com.colonystories.simulation.content.ContentCatalog
+import java.sql.Connection
+
+/** Ordena los cambios de los habitantes, sus recursos y sus vínculos. */
+internal object ColonyTables {
+    fun create(db: Connection) {
+        db.createStatement().use { sql ->
+            sql.execute(
+                """
+                CREATE TABLE IF NOT EXISTS colony (
+                    world_id INTEGER PRIMARY KEY REFERENCES world_metadata(singleton) ON DELETE CASCADE,
+                    saved_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL
+                )
+                """.trimIndent(),
+            )
+            ColonyResourceTables.create(sql)
+            StructureTables.create(sql)
+            PeopleTables.create(sql)
+            NavigationTables.create(sql)
+            RelationshipTables.create(sql)
+            ChronicleTables.create(sql)
+            HenTables.create(sql)
+            TradeTable.create(sql)
+            TradePoliticsTables.create(sql)
+        }
+        InventoryTables.create(db)
+        WorkTables.create(db)
+    }
+
+    fun collect(changes: RowChanges, colony: ColonySnapshot?, width: Int) {
+        val settlement = changes.table("colony", "world_id", "")
+        if (colony == null) return
+        settlement.add(1)
+
+        ColonyResourceTables.collect(changes, colony, width)
+        StructureTables.collect(changes, colony, width)
+        PeopleTables.collect(changes, colony.colonists, colony.professionSlots, width)
+        NavigationTables.collect(changes, colony.navigation, width)
+        RelationshipTables.collect(changes, colony)
+        ChronicleTables.collect(changes, colony.chronicle)
+        HenTables.collect(changes, colony, width)
+        TradeTable.collect(changes, colony.tradePact)
+        TradePoliticsTables.collect(changes, colony.tradePolitics, width)
+        InventoryTables.collect(changes, colony, width)
+        WorkTables.collect(changes, colony.colonists, width)
+    }
+
+    fun read(db: Connection, width: Int, height: Int, catalog: ContentCatalog): ColonySnapshot? {
+        db.createStatement().use { sql ->
+            sql.executeQuery("SELECT world_id FROM colony").use { rows ->
+                if (!rows.next()) return null
+            }
+        }
+        val inventory = InventoryTables.read(db, width, height)
+        val work = WorkTables.read(db, width, height)
+        val land = ColonyResourceTables.read(db, width, height, catalog)
+        val structures = StructureTables.read(db, width, height, catalog, inventory.materials)
+        val people = PeopleTables.read(db, width, height, inventory.cargo, work)
+
+        return ColonySnapshot(
+            trees = land.trees,
+            bushes = land.bushes,
+            piles = inventory.ground,
+            stockpiles = inventory.zones,
+            buildings = structures.buildings,
+            colonists = people.colonists,
+            foodPlots = land.plots,
+            professionSlots = people.slots,
+            rocks = land.rocks,
+            doors = structures.doors,
+            dismantling = structures.dismantling,
+            pendingReturns = inventory.returns,
+            navigation = NavigationTables.read(db, width, height),
+            relationships = RelationshipTables.readRelationships(db),
+            lastConversation = RelationshipTables.readConversation(db),
+            chronicle = ChronicleTables.read(db),
+            hens = HenTables.readHens(db, width, height),
+            forageConsumed = HenTables.readForage(db, width, height),
+            tradePact = TradeTable.read(db, inventory.trade),
+            tradePolitics = TradePoliticsTables.read(db, width, height),
+            stockPriorities = inventory.priorities,
+        )
+    }
+}

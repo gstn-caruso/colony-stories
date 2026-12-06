@@ -243,15 +243,15 @@ Ejemplo esquemático de un mapa pequeño, mostrando la capa visible de cada casi
 
 ## Guardado y escenarios de aceptación
 
-El mapa se guarda como parte de una instantánea completa en el archivo H2 `.mv.db`
-de la partida. La implementación inicial usa `map_cells` para terreno. Los pisos
-y las tablas de estructuras, recursos, pilas, zonas y obras se incorporan con M2–M4.
-Toda la instantánea se confirma en una única transacción; la captura se realiza
-al terminar un tick. El escritor en segundo plano sigue pendiente para M4.
+El archivo H2 `.mv.db` de la partida guarda el terreno en `map_cells` y los
+pisos, estructuras, recursos, pilas, zonas y obras en las tablas de la colonia.
+El escritorio envía los cambios al fundar, en cada intervalo de autoguardado
+y al aplicar una orden en pausa. H2 actualiza las filas afectadas en una única
+transacción.
 
 Se guardan dimensiones, semilla, terreno, pisos, entidades, huellas, estados de
 puertas, pilas y ubicaciones, zonas, obras con materiales y progreso, intenciones,
-trabajos y reservas. Desde el esquema 12 se guardan también la búsqueda pendiente,
+trabajos y reservas. Se guardan también la búsqueda pendiente,
 la ruta restante y el progreso del paso. Los índices espaciales, las habitaciones
 y los resultados de búsqueda por origen se reconstruyen al cargar.
 
