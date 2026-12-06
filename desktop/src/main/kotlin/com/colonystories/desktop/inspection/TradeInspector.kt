@@ -5,11 +5,12 @@ import com.badlogic.gdx.scenes.scene2d.ui.Table
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton
 import com.colonystories.desktop.ui.Theme
 import com.colonystories.simulation.colony.Colony.TradeOffer
-import com.colonystories.simulation.economy.trade.NeighborInventory
 import com.colonystories.simulation.economy.trade.TradePact
+import com.colonystories.simulation.economy.trade.TradePartner
 import com.colonystories.simulation.economy.trade.TradePolitics
 import com.colonystories.simulation.world.WorldCalendar
 import com.colonystories.simulation.world.WorldSnapshot
+import com.colonystories.usecases.economy.ReadEconomy
 import java.time.format.DateTimeFormatter
 
 /** Presenta la propuesta de trueque y conserva la reserva elegida al reconstruir el inspector. */
@@ -23,9 +24,12 @@ internal class TradeInspector(private val ui: Theme) {
 
     private var proposedReserve = DEFAULT_TRADE_RESERVE
     private var controls: Controls? = null
+    var partner = TradePartner.VALLE_DEL_SAUCE
+        private set
 
-    fun reset(previousReserve: Int?) {
-        proposedReserve = previousReserve ?: DEFAULT_TRADE_RESERVE
+    fun reset(previousVote: TradePolitics.Vote?) {
+        proposedReserve = previousVote?.reserve ?: DEFAULT_TRADE_RESERVE
+        partner = previousVote?.partner ?: TradePartner.VALLE_DEL_SAUCE
         clearControls()
     }
 
@@ -35,10 +39,21 @@ internal class TradeInspector(private val ui: Theme) {
 
     fun addControls(
         side: Table,
+        onPartnerChange: () -> Unit,
         onReserveChange: () -> Unit,
         onSubmit: () -> Unit,
         onChronicle: () -> Unit,
     ) {
+        val partners = Table()
+        for (option in TradePartner.entries) {
+            val choice = ui.compactButton(option.label, option == partner) {
+                partner = option
+                onPartnerChange()
+            }
+            partners.add(choice).growX().height(32f).pad(2f)
+        }
+        side.add(partners).growX().padTop(8f).row()
+
         val proposal = Table()
         val less = ui.compactButton("−", false) { adjustReserve(-1, onReserveChange) }
         val more = ui.compactButton("+", false) { adjustReserve(1, onReserveChange) }
@@ -64,15 +79,17 @@ internal class TradeInspector(private val ui: Theme) {
         }
         val result = vote(proposedReserve) ?: return null
         val decision = if (result.approved) "aprobó" else "rechazó"
-        return "La asamblea $decision el envío · ${result.support} de ${result.ballots.size} a favor."
+        return "La asamblea $decision el envío a ${result.partner.label} · " +
+            "${result.support} de ${result.ballots.size} a favor."
     }
 
-    fun describe(offer: TradeOffer, snapshot: WorldSnapshot, postId: Long): String {
+    fun describe(offer: TradeOffer, snapshot: WorldSnapshot, postId: Long, resources: ReadEconomy.View): String {
         val pact = offer.pact
         val canCancel = pact?.postId == postId && pact.arrivalTick == null
         val active = pact?.received == false
         val reserve = if (active && pact.postId == postId) pact.reserve else proposedReserve
-        val maxReserve = offer.freeRations - TradePact.RATIONS
+        val terms = offer.partner.terms
+        val maxReserve = offer.freeRations - terms.rations
         controls?.let { proposal ->
             proposal.reserve.setText("Reserva mínima · $reserve")
             proposal.less.isDisabled = active || proposedReserve == 0
@@ -84,38 +101,53 @@ internal class TradeInspector(private val ui: Theme) {
             }
         }
         val stock = offer.neighborInventory
-        val header = "${TradePact.NEIGHBOR}\n${TradePact.RATIONS} raciones por ${TradePact.WOOD} de madera" +
-            "\nMadera del valle · ${stock.wood} / ${NeighborInventory.WOOD_CAPACITY}" +
-            "\nRaciones del valle · ${stock.rations} / ${NeighborInventory.RATION_CAPACITY}" +
+        val header = "${terms.rations} raciones por ${terms.wood} de madera · ${travelTime(terms.travelTicks)} de viaje" +
+            "\nMadera · ${stock.wood} / ${offer.partner.woodCapacity}" +
+            "\nRaciones · ${stock.rations} / ${TradePartner.RATION_CAPACITY}" +
             "\nRaciones libres en depósitos conectados · ${offer.freeRations}"
-        val needed = (TradePact.RATIONS + proposedReserve - offer.freeRations).coerceAtLeast(0)
+        val needed = (terms.rations + proposedReserve - offer.freeRations).coerceAtLeast(0)
         val detail = when {
-            pact == null || (pact.postId != postId && pact.received) ->
-                "Entrega un día después de la salida"
-            pact.postId != postId -> "Hay un trueque en curso en otro puesto"
-            pact.received -> "Último envío · madera recibida"
+            pact == null || (pact.postId != postId && pact.received) -> null
+            pact.postId != postId -> "Hay un envío a ${pact.partner.label} en otro puesto"
+            pact.received -> "Último envío a ${pact.partner.label} · madera recibida"
             pact.arrivalTick == null -> {
-                val loaded = "Cargadas · ${pact.stagedRations} / ${TradePact.RATIONS}"
-                if (pact.stagedRations + offer.freeRations < TradePact.RATIONS + pact.reserve)
+                val loaded = "Envío a ${pact.partner.label} · ${pact.stagedRations} / ${pact.terms.rations} raciones cargadas"
+                if (pact.stagedRations + offer.freeRations < pact.terms.rations + pact.reserve)
                     "$loaded\nEn espera de raciones para respetar la reserva"
-                else "$loaded\nEntrega un día después de la salida"
+                else loaded
             }
             else -> {
                 val arrival = checkNotNull(pact.arrivalTick)
-                val date = WorldCalendar.at(arrival, snapshot.generationSeed)
-                if (snapshot.tick >= arrival) "Entrega pendiente · liberá la casilla del puesto"
-                else "Madera en camino\nLlegada · ${COLONY_DATE.format(date.day.date)} ${date.time}"
+                val shipment = "Madera de ${pact.partner.label}"
+                if (snapshot.tick >= arrival) "$shipment pendiente · liberá la casilla del puesto"
+                else "$shipment en camino\nLlegada · ${dateAndTime(arrival, snapshot)}"
             }
         }
-        return buildString {
-            appendLine(header)
+        return buildList {
+            add(header)
+            offer.embargo?.let {
+                add("Embargo · $EMBARGO_REASON\nReapertura · ${dateAndTime(it.reopensAt, snapshot)}")
+                val shortfall = resources.woodShortfall()
+                if (shortfall > 0) add("Faltan $shortfall de madera para obras y reparaciones")
+            }
+            if (!active && offer.risksEmbargo) add("El temor a un embargo puede aumentar la reserva que pide la asamblea")
             if (!active) {
-                if (needed > 0) appendLine("Faltan $needed raciones locales para votar esta propuesta")
-                if (!stock.hasWoodForTrade) appendLine("El valle necesita ${TradePact.WOOD} de madera para comerciar")
-                if (!stock.hasRoomForRations) appendLine("El valle necesita espacio para recibir ${TradePact.RATIONS} raciones")
+                if (needed > 0) add("Faltan $needed raciones locales para votar esta propuesta")
+                if (!stock.hasWoodFor(terms)) add("${offer.partner.label} necesita ${terms.wood} de madera para comerciar")
+                if (!stock.hasRoomFor(terms)) add("${offer.partner.label} necesita espacio para recibir ${terms.rations} raciones")
             }
-            append(detail)
-        }
+            if (detail != null) add(detail)
+        }.joinToString("\n")
+    }
+
+    private fun dateAndTime(tick: Long, snapshot: WorldSnapshot): String {
+        val date = WorldCalendar.at(tick, snapshot.generationSeed)
+        return "${COLONY_DATE.format(date.day.date)} ${date.time}"
+    }
+
+    private fun travelTime(ticks: Long): String = when (val days = ticks / WorldCalendar.TICKS_PER_DAY) {
+        1L -> "1 día"
+        else -> "$days días"
     }
 
     private companion object {

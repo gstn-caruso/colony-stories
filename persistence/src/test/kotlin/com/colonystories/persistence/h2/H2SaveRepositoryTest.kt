@@ -33,6 +33,8 @@ import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.function.Executable
 import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 
 internal class H2SaveRepositoryTest {
     @TempDir var directory: Path? = null
@@ -185,17 +187,31 @@ internal class H2SaveRepositoryTest {
         assertEquals(entries, repository.colonies(directory!!))
     }
 
-    @Test
-    fun version24StaysListedAndReadableIfTheFirstVersion25SaveFails() {
+    @ParameterizedTest
+    @ValueSource(ints = [24, 25, 26])
+    fun aLegacySaveStaysListedAndReadableIfTheFirstVersion27SaveFails(schema: Int) {
         val file = directory!!.resolve("migracion.mv.db")
         val world = newColony("Anterior", 42)
         val original = world.snapshot()
         repository.save(file, original)
         rawConnection(file).use { connection ->
             connection.createStatement().use { sql ->
-                sql.execute("DROP TABLE trade_neighbor_inventory")
-                sql.executeUpdate("UPDATE world_metadata SET schema_version = 24")
-                // The timestamp is written after the inventory and the rest of the snapshot.
+                if (schema == 26) {
+                    sql.execute("ALTER TABLE trade_embargo DROP CONSTRAINT trade_embargo_deadline")
+                    sql.execute("ALTER TABLE trade_embargo DROP COLUMN reopens_tick")
+                } else {
+                    sql.execute("DROP TABLE trade_embargo")
+                    sql.execute("ALTER TABLE trade_pact DROP COLUMN (partner, agreed_rations, agreed_wood, travel_ticks)")
+                    sql.execute("ALTER TABLE trade_votes DROP COLUMN partner")
+                    sql.execute("ALTER TABLE trade_ballots DROP COLUMN fears_embargo")
+                    if (schema == 24) {
+                        sql.execute("DROP TABLE trade_neighbor_inventory")
+                    } else {
+                        sql.execute("ALTER TABLE trade_neighbor_inventory DROP COLUMN (junco_wood, junco_rations, valley_dispatched)")
+                    }
+                }
+                sql.executeUpdate("UPDATE world_metadata SET schema_version = $schema")
+                // La fecha de guardado se actualiza después del inventario y del resto de la partida.
                 sql.execute("CREATE TRIGGER reject_save BEFORE UPDATE ON colony FOR EACH ROW " +
                     "CALL \"${RejectSave::class.java.name}\"")
             }
@@ -221,8 +237,8 @@ internal class H2SaveRepositoryTest {
                 sql.executeQuery("SELECT schema_version, (SELECT COUNT(*) FROM trade_neighbor_inventory) FROM world_metadata")
                     .use { rows ->
                         assertTrue(rows.next())
-                        assertEquals(24, rows.getInt(1))
-                        assertEquals(0, rows.getInt(2))
+                        assertEquals(schema, rows.getInt(1))
+                        assertEquals(if (schema == 24) 0 else 1, rows.getInt(2))
                     }
                 sql.execute("DROP TRIGGER reject_save")
             }
@@ -231,12 +247,14 @@ internal class H2SaveRepositoryTest {
         assertEquals(changed, repository.load(file))
         rawConnection(file).use { connection ->
             connection.createStatement().use { sql ->
-                sql.executeQuery("SELECT schema_version, wood, rations FROM world_metadata JOIN trade_neighbor_inventory " +
+                sql.executeQuery("SELECT schema_version, wood, rations, junco_wood, junco_rations FROM world_metadata JOIN trade_neighbor_inventory " +
                     "ON singleton = world_id").use { row ->
                     assertTrue(row.next())
-                    assertEquals(25, row.getInt("schema_version"))
+                    assertEquals(27, row.getInt("schema_version"))
                     assertEquals(16, row.getInt("wood"))
                     assertEquals(0, row.getInt("rations"))
+                    assertEquals(12, row.getInt("junco_wood"))
+                    assertEquals(0, row.getInt("junco_rations"))
                 }
             }
         }

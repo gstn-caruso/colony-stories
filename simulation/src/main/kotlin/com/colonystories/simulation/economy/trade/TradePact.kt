@@ -1,7 +1,5 @@
 package com.colonystories.simulation.economy.trade
 
-import com.colonystories.simulation.world.WorldCalendar
-
 data class TradePact(
     val postId: Long,
     val stagedRations: Int = 0,
@@ -10,14 +8,18 @@ data class TradePact(
     val reserve: Int = 0,
     val stagedId: Long = 0,
     val incomingId: Long = 0,
+    val partner: TradePartner = TradePartner.VALLE_DEL_SAUCE,
+    val terms: TradeTerms = partner.terms,
 ) {
     init {
         require(stagedId >= 0 && (hasStagedStack() || stagedId == 0L))
         require(incomingId >= 0 && (hasIncomingStack() || incomingId == 0L))
-        require(postId > 0 && stagedRations in 0..RATIONS && reserve >= 0) { "Envío comercial inválido" }
+        require(postId > 0 && stagedRations in 0..terms.rations && reserve >= 0 &&
+            terms.wood <= partner.woodCapacity && terms.rations <= TradePartner.RATION_CAPACITY
+        ) { "Envío comercial inválido" }
         require(
-            (arrivalTick == null || stagedRations == RATIONS) &&
-                (arrivalTick == null || arrivalTick > TRAVEL_TICKS) &&
+            (arrivalTick == null || stagedRations == terms.rations) &&
+                (arrivalTick == null || arrivalTick > terms.travelTicks) &&
                 (!received || arrivalTick != null)
         ) { "Llegada comercial inválida" }
     }
@@ -37,12 +39,5 @@ data class TradePact(
         copy(stagedRations = stagedRations + units, stagedId = if (stagedRations == 0) stackId else stagedId)
 
     internal fun dispatch(tick: Long, stackId: Long): TradePact =
-        copy(arrivalTick = Math.addExact(tick, TRAVEL_TICKS), stagedId = 0, incomingId = stackId)
-
-    companion object {
-        const val NEIGHBOR = "Valle del Sauce"
-        const val RATIONS = 6
-        const val WOOD = 8
-        const val TRAVEL_TICKS = WorldCalendar.TICKS_PER_DAY.toLong()
-    }
+        copy(arrivalTick = Math.addExact(tick, terms.travelTicks), stagedId = 0, incomingId = stackId)
 }

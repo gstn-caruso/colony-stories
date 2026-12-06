@@ -2,10 +2,15 @@ package com.colonystories.desktop.hud
 
 import com.badlogic.gdx.scenes.scene2d.ui.Label
 import com.badlogic.gdx.scenes.scene2d.ui.Table
+import com.colonystories.desktop.inspection.EMBARGO_REASON
+import com.colonystories.desktop.inspection.EMBARGO_REOPENED
+import com.colonystories.desktop.inspection.description
+import com.colonystories.desktop.inspection.startDescription
 import com.colonystories.desktop.ui.Theme
 import com.colonystories.simulation.colony.social.ChronicleEntry
 import com.colonystories.simulation.colony.social.Relationship.FoodGesture.Kind
 import com.colonystories.simulation.economy.trade.TradePolitics
+import com.colonystories.simulation.economy.trade.TradeEmbargo
 import com.colonystories.simulation.world.WorldCalendar
 import com.colonystories.simulation.world.WorldSnapshot
 import java.time.format.DateTimeFormatter
@@ -15,6 +20,7 @@ internal class ChroniclePanel(private val ui: Theme) {
     val scroll = ui.verticalScroll(rows)
     private var displayed: List<ChronicleEntry>? = null
     private var displayedPolitics: TradePolitics? = null
+    private var displayedEmbargo: TradeEmbargo? = null
 
     private data class Entry(val tick: Long, val text: String, val detail: String? = null)
 
@@ -22,12 +28,21 @@ internal class ChroniclePanel(private val ui: Theme) {
         val colony = checkNotNull(snapshot.colony)
         val entries = colony.chronicle
         val politics = colony.tradePolitics
-        if (entries == displayed && politics == displayedPolitics) return
+        val embargo = colony.tradeRelations.embargo
+        if (entries == displayed && politics == displayedPolitics && embargo == displayedEmbargo) return
         displayed = entries
         displayedPolitics = politics
+        displayedEmbargo = embargo
         val names = colony.colonists.associate { it.id to it.name }
         rows.clear()
-        val history = entries.asReversed().map { entry ->
+        val embargoHistory = buildList {
+            if (embargo != null) {
+                if (embargo.reopened) add(Entry(embargo.reopensAt, EMBARGO_REOPENED))
+                embargo.outcome?.let { add(Entry(it.tick, it.description())) }
+                add(Entry(embargo.startedAt, embargo.startDescription(), EMBARGO_REASON))
+            }
+        }
+        val history = embargoHistory + entries.asReversed().map { entry ->
             val actor = names.getValue(entry.actorId)
             val other = names.getValue(entry.otherId)
             val otherTrust = "$other en $actor ${signed(entry.otherTrustChange)}"
@@ -40,12 +55,14 @@ internal class ChroniclePanel(private val ui: Theme) {
             Entry(reaction.tick, "${names.getValue(reaction.colonistId)} · ${reaction.description()}")
         } + politics.votes.asReversed().map { vote ->
             val result = if (vote.approved) "envío aprobado" else "envío rechazado"
-            val text = "Asamblea · $result\nReserva de ${vote.reserve} raciones · ${vote.support} de ${vote.ballots.size} a favor"
+            val text = "Asamblea · ${vote.partner.label} · $result\n" +
+                "Reserva de ${vote.reserve} raciones · ${vote.support} de ${vote.ballots.size} a favor"
             val details = vote.ballots.joinToString("\n") { ballot ->
                 val stance = if (vote.reserve >= ballot.minimumReserve) "a favor" else "en contra"
                 val motives = buildList {
                     add("pide al menos ${ballot.minimumReserve}")
                     if (ballot.buildingInterest) add("le importan las obras")
+                    if (ballot.fearsEmbargo) add("teme que Valle del Sauce suspenda el trueque")
                     when (ballot.memory) {
                         TradePolitics.Reaction.Kind.ANGER -> add("recuerda la escasez tras el envío")
                         TradePolitics.Reaction.Kind.JOY -> add("recuerda una obra con madera importada")

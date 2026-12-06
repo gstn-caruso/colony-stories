@@ -46,9 +46,20 @@ no hay una promesa de rendimiento ni una meta de miles de personajes detallados.
   Los rivales pueden responder con represalias o buscar otros proveedores y
   rutas. Los efectos se ven en precios, existencias y producción de cada ciudad.
 
-Un primer escenario regional debería permitir que una ciudad dependa de las
-importaciones de otra, sufra un embargo y elija entre pagar más, redirigir sus
-envíos o desarrollar producción propia.
+El primer episodio comercial enfrenta a Valle del Sauce y Paso del Junco. Cada
+socio tiene existencias propias, consume raciones para producir madera y ofrece
+un trato con un plazo de entrega distinto. Una vez despachado el primer trueque
+al valle, el temor a que cierre su ruta puede aumentar la reserva que exigen los
+colonos más cautelosos para aprobar un envío a Paso del Junco.
+
+La primera aprobación a Paso del Junco tras ese despacho inicia un embargo de
+diez días. El envío aprobado sigue las reglas de carga, reserva y entrega. La
+Crónica registra la primera entrega de Paso del Junco o la primera obra
+terminada con madera local dentro del plazo. Si coinciden, registra la obra.
+Si ninguna se completa antes de la reapertura, registra la espera. Las obras
+que ya estaban en marcha cuentan y el jugador conserva el control de la colonia.
+En una colonia que depende del valle, la menor cantidad de madera que llega de
+Paso del Junco puede dejar obras sin terminar aun después del desenlace.
 
 ## Iteraciones
 
@@ -145,24 +156,29 @@ terminar cada operación. H2 confirma las instrucciones DDL por separado. El
 primer guardado crea las tablas y después confirma la versión, el catálogo y
 la instantánea en una sola transacción.
 
-| Tablas de H2 v25 | Contenido |
+| Tablas de H2 v27 | Contenido |
 | --- | --- |
 | `world_metadata`, `map_cells`, `pending_commands` | Versiones, reloj, contadores, semilla, casillas y órdenes técnicas |
 | `catalog_*` | Definiciones que conserva la partida desde el primer guardado |
 | `item_stacks`, `stack_locations`, `stockpile_cells` | Identidad, cantidades, procedencia, ubicación, filtros y prioridades |
 | `work_assignments`, `action_plans`, `work_reservations` | Trabajos, pasos de ejecución y reservas activas |
 | `buildings`, `colonists`, `food_plots` y tablas asociadas | Obras, habitantes, producción, rutas, comercio y animales |
-| `trade_neighbor_inventory` | Existencias de madera y raciones de Valle del Sauce |
+| `trade_neighbor_inventory` | Existencias de ambos socios y registro del primer despacho a Valle del Sauce |
+| `trade_pact`, `trade_votes`, `trade_ballots` | Destino, condiciones acordadas, votos por socio y temor al embargo |
+| `trade_embargo` | Ticks de inicio y reapertura, primer desenlace y estado de la ruta |
 
 Para el mapa inicial se usan filas por casilla. Los bloques binarios se evaluarán
 solo si las mediciones justifican cambiar esa representación. El esquema usa
 claves foráneas y restricciones `CHECK` de H2; esas reglas complementan la
 validación del dominio al guardar y cargar.
-El repositorio lista y abre partidas del esquema v24. El primer guardado
-confirmado registra el inventario de Valle del Sauce y la versión v25 en la
-misma transacción que el resto de la partida. La apertura de una partida v24
-reconstruye las existencias iniciales y aplica cualquier envío despachado que
-siga pendiente según el tick de llegada.
+El repositorio lista y abre partidas v24, v25 y v26. Al cargar v24 o v25, atribuye el comercio
+previo a Valle del Sauce, registra la relación si consta un despacho e incorpora
+Paso del Junco con sus existencias iniciales. Conserva el inventario del valle
+en v25. En v24 reconstruye sus existencias iniciales y aplica el envío
+despachado que siga pendiente según su tick de llegada. En v26 recupera el
+plazo original de cinco días para los embargos ya iniciados. El siguiente guardado
+exitoso confirma la versión v27 junto con la instantánea. Si falla la
+transacción, la partida anterior se puede recuperar con su versión confirmada.
 
 **Acceso mediante JDBC:** `com.h2database:h2:2.5.252` es la dependencia de producción
 del adaptador y contiene el motor embebido y su controlador JDBC. El acceso queda
@@ -440,10 +456,11 @@ Las pruebas deben verificar reglas y resultados, con énfasis en:
 - Guardados H2 consistentes, reversión ante fallo y carga de versiones compatibles.
 
 La revisión manual del MVP cubre cámara, legibilidad, selección, cupos de oficio
-y motivos de las decisiones y bloqueos. La ampliación económica debe verificar
-existencias en tránsito, tiempos de entrega y los efectos de embargos y rutas
-alternativas. La ampliación narrativa agrega pruebas de recuerdos, relaciones y
-propuestas, además de la revisión de la crónica.
+y motivos de las decisiones y bloqueos. Para el episodio comercial se comprueban
+el temor en las votaciones, el agotamiento de existencias, los tres desenlaces,
+el atraso de obras por falta de madera, la reapertura en su tick y la continuidad al recuperar antes de votar, en
+tránsito y después del desenlace. La ampliación narrativa agrega pruebas de
+recuerdos, relaciones y propuestas, además de la revisión de la crónica.
 
 ## Decisiones por resolver durante el desarrollo
 

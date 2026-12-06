@@ -1,35 +1,32 @@
 package com.colonystories.simulation.economy.trade
 
-/** Existencias de Valle del Sauce, disponibles para comerciar con la colonia. */
+/** Existencias disponibles para comerciar con la colonia. */
 data class NeighborInventory(val wood: Int, val rations: Int) {
     init {
-        require(wood in 0..WOOD_CAPACITY && rations in 0..RATION_CAPACITY) {
-            "Existencias de Valle del Sauce fuera de capacidad"
+        require(wood >= 0 && rations in 0..TradePartner.RATION_CAPACITY) {
+            "Existencias comerciales inválidas"
         }
     }
 
-    val hasWoodForTrade: Boolean get() = wood >= TradePact.WOOD
-    val hasRoomForRations: Boolean get() = RATION_CAPACITY - rations >= TradePact.RATIONS
+    fun hasWoodFor(terms: TradeTerms): Boolean = wood >= terms.wood
+    fun hasRoomFor(terms: TradeTerms): Boolean = TradePartner.RATION_CAPACITY - rations >= terms.rations
 
-    internal fun dispatch(): NeighborInventory = copy(wood = wood - TradePact.WOOD)
+    internal fun dispatch(terms: TradeTerms): NeighborInventory = copy(wood = wood - terms.wood)
 
-    internal fun receive(): NeighborInventory = copy(rations = rations + TradePact.RATIONS)
+    internal fun receive(terms: TradeTerms): NeighborInventory = copy(rations = rations + terms.rations)
 
-    internal fun finishDay(): NeighborInventory {
-        val produced = minOf(2, rations, WOOD_CAPACITY - wood)
+    internal fun finishDay(partner: TradePartner): NeighborInventory {
+        val produced = minOf(2, rations, partner.woodCapacity - wood)
         return copy(wood = wood + produced, rations = rations - produced)
     }
 
     companion object {
-        const val WOOD_CAPACITY = 16
-        const val RATION_CAPACITY = 12
-        val INITIAL = NeighborInventory(WOOD_CAPACITY, 0)
-
         fun fromLegacySave(trade: TradePact?, tick: Long): NeighborInventory {
+            val initial = TradePartner.VALLE_DEL_SAUCE.initialInventory
             val arrival = trade?.arrivalTick
-            if (arrival == null || trade.received) return INITIAL
-            val dispatched = INITIAL.dispatch()
-            return if (tick >= arrival) dispatched.receive() else dispatched
+            if (arrival == null || trade.received) return initial
+            val dispatched = initial.dispatch(trade.terms)
+            return if (tick >= arrival) dispatched.receive(trade.terms) else dispatched
         }
     }
 }

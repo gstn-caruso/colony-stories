@@ -23,6 +23,7 @@ data class TradePolitics private constructor(
         val foodConcern: Int,
         val buildingInterest: Boolean,
         val memory: Reaction.Kind?,
+        val fearsEmbargo: Boolean = false,
     ) {
         init {
             require(colonistId > 0 && foodConcern in 1..8) { "Postura comercial inválida" }
@@ -31,24 +32,31 @@ data class TradePolitics private constructor(
         val minimumReserve: Int
             get() {
                 val work = if (buildingInterest) 2 else 0
-                return (foodConcern - work + (memory?.reserveChange ?: 0)).coerceAtLeast(0)
+                val risk = if (fearsEmbargo) 2 else 0
+                return (foodConcern + risk - work + (memory?.reserveChange ?: 0)).coerceAtLeast(0)
             }
     }
 
     @ConsistentCopyVisibility
-    data class Vote private constructor(val tick: Long, val reserve: Int, val ballots: List<Ballot>) {
+    data class Vote private constructor(
+        val tick: Long,
+        val reserve: Int,
+        val ballots: List<Ballot>,
+        val partner: TradePartner,
+    ) {
         val support: Int get() = ballots.count { reserve >= it.minimumReserve }
         val approved: Boolean get() = support > ballots.size / 2
 
         init {
             require(tick >= 0 && reserve >= 0 && ballots.size >= 2 &&
-                ballots.map(Ballot::colonistId).distinct().size == ballots.size
+                ballots.map(Ballot::colonistId).distinct().size == ballots.size &&
+                (partner == TradePartner.PASO_DEL_JUNCO || ballots.none(Ballot::fearsEmbargo))
             ) { "Votación comercial inválida" }
         }
 
         companion object {
-            operator fun invoke(tick: Long, reserve: Int, ballots: List<Ballot>): Vote =
-                Vote(tick, reserve, immutableList(ballots))
+            operator fun invoke(tick: Long, reserve: Int, ballots: List<Ballot>, partner: TradePartner): Vote =
+                Vote(tick, reserve, immutableList(ballots), partner)
         }
     }
 

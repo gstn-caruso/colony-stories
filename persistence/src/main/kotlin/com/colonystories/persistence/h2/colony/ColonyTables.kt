@@ -8,8 +8,8 @@ import com.colonystories.persistence.h2.colony.people.PeopleTables
 import com.colonystories.persistence.h2.colony.resources.ColonyResourceTables
 import com.colonystories.persistence.h2.colony.social.ChronicleTables
 import com.colonystories.persistence.h2.colony.social.RelationshipTables
-import com.colonystories.persistence.h2.colony.trade.NeighborInventoryTable
 import com.colonystories.persistence.h2.colony.trade.TradePoliticsTables
+import com.colonystories.persistence.h2.colony.trade.TradeRelationsTables
 import com.colonystories.persistence.h2.colony.trade.TradeTable
 import com.colonystories.persistence.h2.colony.work.WorkTables
 import com.colonystories.persistence.h2.jdbc.Columns
@@ -17,6 +17,7 @@ import com.colonystories.persistence.h2.jdbc.RowChanges
 import com.colonystories.simulation.colony.ColonySnapshot
 import com.colonystories.simulation.content.ContentCatalog
 import com.colonystories.simulation.economy.trade.NeighborInventory
+import com.colonystories.simulation.economy.trade.TradeRelations
 import java.sql.Connection
 
 /** Ordena los cambios de los habitantes, sus recursos y sus vínculos. */
@@ -43,7 +44,15 @@ internal object ColonyTables {
         }
         InventoryTables.create(db)
         WorkTables.create(db)
-        NeighborInventoryTable.create(db)
+        createPartnerSchema(db)
+    }
+
+    fun createPartnerSchema(db: Connection) {
+        db.createStatement().use { sql ->
+            TradeTable.upgrade(sql)
+            TradePoliticsTables.upgrade(sql)
+            TradeRelationsTables.create(sql)
+        }
     }
 
     fun collect(changes: RowChanges, colony: ColonySnapshot?, width: Int) {
@@ -60,7 +69,7 @@ internal object ColonyTables {
         HenTables.collect(changes, colony, width)
         TradeTable.collect(changes, colony.tradePact)
         TradePoliticsTables.collect(changes, colony.tradePolitics, width)
-        NeighborInventoryTable.collect(changes, colony.neighborInventory)
+        TradeRelationsTables.collect(changes, colony.tradeRelations)
         InventoryTables.collect(changes, colony, width)
         WorkTables.collect(changes, colony.colonists, width)
     }
@@ -71,7 +80,9 @@ internal object ColonyTables {
         height: Int,
         catalog: ContentCatalog,
         tick: Long,
-        hasNeighborInventory: Boolean,
+        hasValleyInventory: Boolean,
+        hasPartners: Boolean,
+        hasEmbargoDeadline: Boolean,
     ): ColonySnapshot? {
         db.createStatement().use { sql ->
             sql.executeQuery("SELECT world_id FROM colony").use { rows ->
@@ -83,9 +94,16 @@ internal object ColonyTables {
         val land = ColonyResourceTables.read(db, width, height, catalog)
         val structures = StructureTables.read(db, width, height, catalog, inventory.materials)
         val people = PeopleTables.read(db, width, height, inventory.cargo, work)
-        val trade = TradeTable.read(db, inventory.trade)
-        val neighborInventory = if (hasNeighborInventory) NeighborInventoryTable.read(db)
-            else NeighborInventory.fromLegacySave(trade, tick)
+        val trade = TradeTable.read(db, inventory.trade, hasPartners)
+        val politics = TradePoliticsTables.read(db, width, height, hasPartners)
+        val relations = if (hasPartners) TradeRelationsTables.read(db, hasEmbargoDeadline) else {
+            val valley = if (hasValleyInventory) TradeRelationsTables.readLegacyInventory(db)
+                else NeighborInventory.fromLegacySave(trade, tick)
+            TradeRelations(
+                valleyInventory = valley,
+                valleyDispatched = politics.lastDeparture != null || trade?.arrivalTick != null,
+            )
+        }
 
         return ColonySnapshot(
             trees = land.trees,
@@ -107,9 +125,9 @@ internal object ColonyTables {
             hens = HenTables.readHens(db, width, height),
             forageConsumed = HenTables.readForage(db, width, height),
             tradePact = trade,
-            tradePolitics = TradePoliticsTables.read(db, width, height),
+            tradePolitics = politics,
             stockPriorities = inventory.priorities,
-            neighborInventory = neighborInventory,
+            tradeRelations = relations,
         )
     }
 }

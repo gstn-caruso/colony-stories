@@ -7,7 +7,7 @@ import com.colonystories.simulation.economy.Economy
 import com.colonystories.simulation.economy.Resource
 import com.colonystories.simulation.economy.production.FoodPlot
 import com.colonystories.simulation.economy.production.Rock
-import com.colonystories.simulation.economy.trade.TradePact
+import com.colonystories.simulation.economy.trade.TradePartner
 import com.colonystories.simulation.map.Terrain
 import java.util.Map.copyOf as immutableMap
 
@@ -76,7 +76,7 @@ class ContentCatalog(
                 "Definición inválida en catalog_crops, ID $id"
             }
         }
-        require(this.items.getValue(Resource.WOOD).stackLimit >= TradePact.WOOD) {
+        require(TradePartner.entries.all { it.terms.wood <= this.items.getValue(Resource.WOOD).stackLimit }) {
             "Definición inválida en catalog_items, ID WOOD"
         }
     }

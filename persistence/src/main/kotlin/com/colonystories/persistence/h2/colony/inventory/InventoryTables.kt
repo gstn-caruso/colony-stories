@@ -8,7 +8,6 @@ import com.colonystories.simulation.economy.ItemStack
 import com.colonystories.simulation.economy.Resource
 import com.colonystories.simulation.economy.StockPriority
 import com.colonystories.simulation.economy.Stockpile
-import com.colonystories.simulation.economy.trade.TradePact
 import com.colonystories.simulation.map.Cell
 import java.sql.Connection
 
@@ -103,7 +102,8 @@ internal object InventoryTables {
             record(ItemStack(Resource.FOOD, pact.stagedRations, id = pact.stagedId), tradeSlot = "STAGED")
         }
         if (pact != null && pact.hasIncomingStack()) {
-            record(ItemStack(Resource.WOOD, TradePact.WOOD, TradePact.WOOD, pact.incomingId), tradeSlot = "INCOMING")
+            val wood = pact.terms.wood
+            record(ItemStack(Resource.WOOD, wood, wood, pact.incomingId), tradeSlot = "INCOMING")
         }
         val zones = changes.table("stockpile_cells", "cell", "world_id, filter, priority")
         for ((cell, filter) in colony.stockpiles) {

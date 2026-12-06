@@ -18,9 +18,10 @@ import com.colonystories.simulation.economy.production.Bush
 import com.colonystories.simulation.economy.production.FoodPlot
 import com.colonystories.simulation.economy.production.Rock
 import com.colonystories.simulation.economy.production.Tree
-import com.colonystories.simulation.economy.trade.NeighborInventory
 import com.colonystories.simulation.economy.trade.TradePact
+import com.colonystories.simulation.economy.trade.TradePartner
 import com.colonystories.simulation.economy.trade.TradePolitics
+import com.colonystories.simulation.economy.trade.TradeRelations
 import com.colonystories.simulation.map.Cell
 import com.colonystories.simulation.map.MapSnapshot
 import com.colonystories.simulation.navigation.NavigationSnapshot
@@ -62,7 +63,7 @@ private constructor(
     val tradePact: TradePact?,
     val tradePolitics: TradePolitics,
     val stockPriorities: Map<Cell, StockPriority>,
-    val neighborInventory: NeighborInventory,
+    val tradeRelations: TradeRelations,
 ) {
     internal fun withRocks(rocks: Map<Cell, Rock>): ColonySnapshot =
         copy(rocks = sortedSnapshot(rocks))
@@ -262,9 +263,12 @@ private constructor(
                 (tradePact.received || post.id !in dismantling)
             ) { "Puesto comercial inválido" }
             val arrival = tradePact.arrivalTick
-            require(arrival == null || (arrival - TradePact.TRAVEL_TICKS <= tick &&
+            require(arrival == null || (arrival - tradePact.terms.travelTicks <= tick &&
                 (!tradePact.received || arrival <= tick))
             ) { "Fecha de comercio inválida" }
+            require(tradePact.terms.wood <= catalog.items.getValue(Resource.WOOD).stackLimit &&
+                (arrival == null || tradePact.partner != TradePartner.VALLE_DEL_SAUCE || tradeRelations.valleyDispatched)
+            ) { "Pacto comercial inconsistente" }
         }
         for (person in colonists) {
             checkId(ids, person.id, nextId)
@@ -441,10 +445,15 @@ private constructor(
                 else -> {}
             }
         }
-        require(tradeIncoming + (tradePact?.stagedRations ?: 0) <= TradePact.RATIONS) {
+        require(tradeIncoming <= (tradePact?.let { it.terms.rations - it.stagedRations } ?: 0)) {
             "Reserva comercial duplicada"
         }
         tradePolitics.validate(peopleById.keys, tick, map)
+        tradeRelations.embargo?.let { embargo ->
+            require(embargo.startedAt <= tick && (embargo.outcome?.tick ?: 0) <= tick &&
+                embargo.reopened == (tick >= embargo.reopensAt)
+            ) { "Embargo fuera de la partida" }
+        }
         for (person in colonists) {
             validateScarcity(person, peopleById, map, tick)
             validateMind(person, peopleById, map, tick)
@@ -1114,7 +1123,7 @@ private constructor(
             tradePact: TradePact? = null,
             tradePolitics: TradePolitics = TradePolitics.EMPTY,
             stockPriorities: Map<Cell, StockPriority> = emptyMap(),
-            neighborInventory: NeighborInventory = NeighborInventory.INITIAL,
+            tradeRelations: TradeRelations = TradeRelations(),
         ): ColonySnapshot =
             ColonySnapshot(
                 sortedSnapshot(trees),
@@ -1138,7 +1147,7 @@ private constructor(
                 tradePact,
                 tradePolitics,
                 sortedSnapshot(stockPriorities.filterValues { it != StockPriority.NORMAL }),
-                neighborInventory,
+                tradeRelations,
             )
 
         private fun <K : Comparable<K>, V> sortedSnapshot(entries: Map<K, V>): Map<K, V> =

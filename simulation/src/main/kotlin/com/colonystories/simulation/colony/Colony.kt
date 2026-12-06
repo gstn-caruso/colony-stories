@@ -33,6 +33,8 @@ import com.colonystories.simulation.economy.Stockpile
 import com.colonystories.simulation.economy.production.FoodPlot
 import com.colonystories.simulation.economy.trade.ColonyTrade
 import com.colonystories.simulation.economy.trade.NeighborInventory
+import com.colonystories.simulation.economy.trade.TradeEmbargo
+import com.colonystories.simulation.economy.trade.TradePartner
 import com.colonystories.simulation.economy.trade.TradePact
 import com.colonystories.simulation.economy.trade.TradePolitics
 import com.colonystories.simulation.map.Cell
@@ -134,21 +136,25 @@ internal constructor(
             trade.pact,
             trade.politics,
             resources.stockPriorities,
-            trade.neighborInventory,
+            trade.relations,
         )
     }
 
     data class TradeOffer(
+        val partner: TradePartner,
         val freeRations: Int,
         val pact: TradePact?,
         val canVote: Boolean,
         val neighborInventory: NeighborInventory,
+        val embargo: TradeEmbargo?,
+        val risksEmbargo: Boolean,
     )
 
-    fun tradeOffer(postId: Long): TradeOffer = trade.offer(postId, people.values)
+    fun tradeOffer(postId: Long, partner: TradePartner = TradePartner.VALLE_DEL_SAUCE): TradeOffer =
+        trade.offer(postId, partner, people.values)
 
-    internal fun voteOnTrade(postId: Long, reserve: Int, tick: Long): TradePolitics.Vote? =
-        trade.vote(postId, reserve, tick, people.values, seed)
+    internal fun voteOnTrade(postId: Long, reserve: Int, partner: TradePartner, tick: Long): TradePolitics.Vote? =
+        trade.vote(postId, reserve, partner, tick, people.values, seed)
 
     fun cancelTrade(postId: Long): Boolean {
         val cancelled = trade.cancel(postId) { cancelJobs(trade::isTradeTransfer) } ?: return false
