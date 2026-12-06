@@ -313,6 +313,33 @@ internal class ColonyWorkTest {
     }
 
     @Test
+    fun aBuilderCrossesTheDepotDoorToFinishConstruction() {
+        val plan = Building(
+            3, BuildingType.DEPOT, DEPOT, 0, false,
+            BuildingType.DEPOT.wood, BuildingType.DEPOT.work - 1, ColonySnapshot.FULL_CONDITION,
+        )
+        val layout = plan.layout()
+        val door = checkNotNull(layout.door)
+        val stand = door.plus(0, 1)
+        val job = Job(Action.WORK, plan.id, null, stand, 0)
+        val builder = person(1, Role.BUILD).move(checkNotNull(layout.approach)).assign(job)
+        val world = flat(listOf(plan), emptyMap(), listOf(builder, person(2, Role.HAUL)))
+        val colony = world.colony()
+
+        world.advanceTicks(1)
+        assertEquals(door, colony.snapshot().colonists.first().position)
+        assertFalse(colony.snapshot().buildings.single().complete)
+
+        world.advanceTicks(1)
+        val inside = colony.snapshot().colonists.first()
+        assertEquals(stand, inside.position)
+        assertEquals(job, inside.job)
+
+        world.advanceTicks(1)
+        assertTrue(colony.snapshot().buildings.single().complete)
+    }
+
+    @Test
     fun priorityChangesAffectTheNextClaimAndAnIncompatibleFilterReleasesBothEnds() {
         val source = Cell(5, 3)
         val preferred = Cell(7, 4)

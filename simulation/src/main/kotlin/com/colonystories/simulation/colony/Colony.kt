@@ -1205,6 +1205,8 @@ internal constructor(
             return person
         val layout: BuildingType.Layout = buildings.layout(site.id)
         if (!mustVacate(layout, person.position)) return person
+        val goal = person.job.nextGoal()
+        if (goal != null && !mustVacate(layout, goal)) return person
         val exit = constructionExit(person, layout, navigation.routesFrom(person.position))
         return if (exit == null) person else person.assign(Job(Action.MOVE, 0, null, exit, 0))
     }
