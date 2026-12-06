@@ -32,11 +32,17 @@ import com.colonystories.simulation.economy.StockPriority
 import com.colonystories.simulation.economy.Stockpile
 import com.colonystories.simulation.economy.production.FoodPlot
 import com.colonystories.simulation.economy.trade.ColonyTrade
+import com.colonystories.simulation.economy.trade.ColonyRaid
 import com.colonystories.simulation.economy.trade.NeighborInventory
+import com.colonystories.simulation.economy.trade.TradeConflict
 import com.colonystories.simulation.economy.trade.TradeEmbargo
+import com.colonystories.simulation.economy.trade.TradeLoad
 import com.colonystories.simulation.economy.trade.TradePartner
 import com.colonystories.simulation.economy.trade.TradePact
 import com.colonystories.simulation.economy.trade.TradePolitics
+import com.colonystories.simulation.economy.trade.TradeRestriction
+import com.colonystories.simulation.economy.trade.TradeTerms
+import com.colonystories.simulation.economy.trade.TradeVoteBlocker
 import com.colonystories.simulation.map.Cell
 import com.colonystories.simulation.map.Terrain
 import com.colonystories.simulation.map.WorldMap
@@ -61,6 +67,7 @@ internal constructor(
     private val seed: Long,
     state: ColonySnapshot,
     val catalog: ContentCatalog,
+    private var currentTick: Long,
     private val reserveIds: (Int) -> Long,
 ) {
     private val reservations = WorkReservations()
@@ -91,7 +98,8 @@ internal constructor(
                 reservations,
                 ::allocateStackId,
             )
-        trade = ColonyTrade(state, buildings, economy, navigation, reservations)
+        val raid = ColonyRaid(map.width, map.height, { movementTicks(it, canOpenDoors = false) >= 0 }, buildings)
+        trade = ColonyTrade(state, buildings, economy, navigation, reservations, raid, catalog.items.getValue(Resource.WOOD).stackLimit)
         workSelection = WorkSelection(seed, economy, trade)
         construction = ConstructionPlanning(map, catalog, buildings, economy.view(), people.values, ::anyoneCanReach)
         for (person in state.colonists) {
@@ -144,23 +152,49 @@ internal constructor(
         val partner: TradePartner,
         val freeRations: Int,
         val pact: TradePact?,
-        val canVote: Boolean,
+        val blocker: TradeVoteBlocker?,
+        val restriction: TradeRestriction?,
         val neighborInventory: NeighborInventory,
         val embargo: TradeEmbargo?,
         val risksEmbargo: Boolean,
-    )
+        val conflict: TradeConflict,
+        val embargoRelief: Boolean,
+        val canNegotiate: Boolean,
+        val canSuspendJunco: Boolean,
+        val postDisabled: Boolean,
+        val terms: TradeTerms,
+        val largeCargoUnlocked: Boolean,
+    ) {
+        val canVote: Boolean get() = blocker == null
+    }
 
-    fun tradeOffer(postId: Long, partner: TradePartner = TradePartner.VALLE_DEL_SAUCE): TradeOffer =
-        trade.offer(postId, partner, people.values)
+    fun tradeOffer(
+        postId: Long,
+        partner: TradePartner = TradePartner.VALLE_DEL_SAUCE,
+        load: TradeLoad = TradeLoad.STANDARD,
+    ): TradeOffer = trade.offer(postId, partner, people.values, currentTick, load)
 
-    internal fun voteOnTrade(postId: Long, reserve: Int, partner: TradePartner, tick: Long): TradePolitics.Vote? =
-        trade.vote(postId, reserve, partner, tick, people.values, seed)
+    internal fun voteOnTrade(postId: Long, reserve: Int, partner: TradePartner, tick: Long, load: TradeLoad): TradePolitics.Vote? =
+        trade.vote(postId, reserve, partner, tick, people.values, seed, load)
+
+    fun assignTradeRoute(postId: Long, partner: TradePartner): Boolean = trade.assignRoute(postId, partner)
 
     fun cancelTrade(postId: Long): Boolean {
         val cancelled = trade.cancel(postId) { cancelJobs(trade::isTradeTransfer) } ?: return false
-        val pending = cancelled.pendingReturn
-        if (pending != null && !tryReturn(pending)) pendingReturns.add(pending)
+        cancelled.pendingReturn?.let(::returnTradeCargo)
         return true
+    }
+
+    fun negotiateTrade(postId: Long): Boolean = trade.negotiate(postId, currentTick)
+
+    fun suspendJuncoTrade(postId: Long): Boolean {
+        if (!trade.suspendJunco(postId, currentTick)) return false
+        trade.pact?.takeIf { it.partner == TradePartner.PASO_DEL_JUNCO }?.let { cancelTrade(it.postId) }
+        return true
+    }
+
+    private fun returnTradeCargo(pending: PendingReturn) {
+        if (!tryReturn(pending)) pendingReturns.add(pending)
     }
 
     private fun updateJob(previous: Colonist, proposed: Colonist): Colonist {
@@ -467,7 +501,7 @@ internal constructor(
     private fun removeBuilding(site: Building) {
         val id = site.id
         val layout = buildings.remove(site)
-        trade.postRemoved(id)
+        trade.postRemoved(site)
         if (site.complete) {
             if (site.type == BuildingType.COOP) {
                 economy.removeCoop(layout.inside.first())
@@ -542,7 +576,10 @@ internal constructor(
         if (site == null || !site.complete || buildings.isDismantling(site) || construction.hasOtherLayerWork(site))
             return false
         val pact = trade.pact
-        if (pact?.postId == id && !pact.received) return false
+        if (pact?.postId == id && !pact.received) {
+            if (trade.relations.conflict.raid?.postId != id && site.condition > 0) return false
+            if (pact.arrivalTick == null) cancelTrade(id)
+        }
         buildings.setDismantlingProgress(id, 0)
         val layout: BuildingType.Layout = buildings.layout(id)
         val nest: Cell? = if (site.type == BuildingType.COOP) layout.inside.first() else null
@@ -583,7 +620,7 @@ internal constructor(
     }
 
     private fun doorOccupied(cell: Cell?): Boolean =
-        occupied(cell) || flock.anyAt { it == cell }
+        occupied(cell) || flock.anyAt { it == cell } || (cell != null && trade.soldierAt(cell))
 
     private fun move(person: Colonist, navigator: Navigator): Colonist {
         val next = checkNotNull(navigator.nextStep())
@@ -708,6 +745,7 @@ internal constructor(
     fun navigationChanged() {
         navigation.accessChanged()
         flock.accessChanged()
+        trade.accessChanged()
     }
 
     internal fun trailMarksChanged() {
@@ -717,6 +755,7 @@ internal constructor(
     private fun doorPassageChanged(door: Cell, opened: Boolean, opener: Navigator?) {
         navigation.doorChanged(door, opened, opener)
         flock.accessChanged()
+        trade.accessChanged()
     }
 
     private fun anyoneCanReach(cells: List<Cell>): Boolean {
@@ -769,6 +808,7 @@ internal constructor(
     }
 
     fun tick(tick: Long) {
+        currentTick = tick
         buildings.clearDoorUse()
         henDangers.clear()
         pendingReturns.removeIf { pending: PendingReturn -> this.tryReturn(pending) }
@@ -784,7 +824,6 @@ internal constructor(
         claimWork(Role.FREE, tick)
         for (person in people.values) seekForage(person)
         people.replaceAll { id: Long, person: Colonist -> updateJob(person, execute(person, tick)) }
-        trade.advance(tick, ::allocateStackId)
         if (!flock.isEmpty()) {
             val closingFootprints = buildings.all
                 .filter { !it.complete && it.progress + 1 == it.workNeeded() && it.suppliedWork() == it.workNeeded() }
@@ -797,6 +836,7 @@ internal constructor(
         buildings.closeUnusedDoors(::doorOccupied) { door ->
             doorPassageChanged(door, false, null)
         }
+        trade.advance(tick, ::allocateStackId, ::returnTradeCargo)
         social.converse(tick, people)
     }
 
@@ -1147,6 +1187,9 @@ internal constructor(
             var site = buildingAt(person.position)
             if (site == null || !buildings.isDismantling(site)) site = floorAt(person.position)
             val layout: BuildingType.Layout = buildings.layout(site!!.id)
+            // Dejá que atraviese la obra si su destino ya está fuera de la huella.
+            val goal = person.job.nextGoal()
+            if (goal != null && goal !in layout.footprint) return person
             val exit =
                 availableStand(person, navigation.routesFrom(person.position), dismantlingStands(layout))
             if (exit != null) return person.assign(Job(Action.MOVE, 0, null, exit, 0))
@@ -1228,7 +1271,7 @@ internal constructor(
                     )
 
                 Role.HAUL -> {
-                    val shipment = if (reaction == TradePolitics.Reaction.Kind.ANGER) null else trade.transferJob(person, access)
+                    val shipment = if (trade.prefersOtherWork(reaction)) null else trade.transferJob(person, access)
                     shipment ?: economy.storageJob(person, access::distance)
                 }
 
@@ -1642,6 +1685,7 @@ internal constructor(
 
             Action.PICK_UP -> {
                 val pickup = economy.takeUnits(job.sourceCell, job.units, carrying = true)
+                trade.recordUnloading(person.id, job.sourceCell, pickup.importedWood, tick)
                 person.carry(
                     job.resource,
                     job.units,
@@ -1664,7 +1708,7 @@ internal constructor(
                 if (!hasDeliverySpace(person, job, buildings[job.buildingId])) return person.assign(Job.IDLE)
                 val stackId = if (person.cargo == job.units) person.cargoId else allocateStackId()
                 if (trade.isTradeTransfer(job)) {
-                    trade.stageRations(job, stackId)
+                    trade.stageRations(job, stackId, person.id)
                 } else if (job.buildingId == 0L) {
                     if (
                         !economy.deliver(
@@ -1890,7 +1934,8 @@ internal constructor(
             val layout: BuildingType.Layout = buildings.layout(site.id)
             if (siteNeedsClearing(site.id)) return person.assign(Job.IDLE)
             if (people.values.any { p: Colonist -> mustVacate(layout, p.position) }) return person
-            if (flock.anyAt(henClosingCells(site)::contains)) return person
+            val closingCells = henClosingCells(site)
+            if (flock.anyAt(closingCells::contains) || closingCells.any(trade::soldierAt)) return person
             if (!site.type.isFloor)
                 layout.footprint.forEach({ cell: Cell -> economy.removeStockpile(cell) })
             buildings.activateFootprint(layout)

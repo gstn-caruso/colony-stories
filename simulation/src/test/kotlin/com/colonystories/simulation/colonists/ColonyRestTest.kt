@@ -175,6 +175,24 @@ internal class ColonyRestTest {
     }
 
     @Test
+    fun aColonistCanCrossADismantlingTradePostOnTheWayToBed() {
+        val post = Building(3, BuildingType.TRADE_POST, Cell(7, 3), 0, true, 0, 0, ColonySnapshot.FULL_CONDITION)
+        val world = flat(
+            listOf(post, CABIN), emptyMap(),
+            carrier(DELIVERY, 0, ALMOST_TIRED), resident(0).changeRole(Role.BUILD),
+        )
+        assertTrue(world.colony().designateDismantling(post.id))
+        world.advanceTicks(1)
+        assertEquals(post.origin, first(world).position)
+        val resumed = restore(world.snapshot())
+
+        resumed.advanceTicks(4)
+        assertTrue(first(resumed).inBed())
+        resumed.advanceTicks(25)
+        assertNull(resumed.colony().buildingAt(post.origin))
+    }
+
+    @Test
     fun cancelingPausedConstructionClearsTheDeliveryAndKeepsTheCargo() {
         val site =
             Building(

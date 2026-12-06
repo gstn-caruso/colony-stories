@@ -4,6 +4,7 @@ import com.badlogic.gdx.scenes.scene2d.ui.Label
 import com.badlogic.gdx.scenes.scene2d.ui.Table
 import com.colonystories.desktop.inspection.EMBARGO_REASON
 import com.colonystories.desktop.inspection.EMBARGO_REOPENED
+import com.colonystories.desktop.inspection.EMBARGO_REOPENED_EARLY
 import com.colonystories.desktop.inspection.description
 import com.colonystories.desktop.inspection.startDescription
 import com.colonystories.desktop.ui.Theme
@@ -11,6 +12,7 @@ import com.colonystories.simulation.colony.social.ChronicleEntry
 import com.colonystories.simulation.colony.social.Relationship.FoodGesture.Kind
 import com.colonystories.simulation.economy.trade.TradePolitics
 import com.colonystories.simulation.economy.trade.TradeEmbargo
+import com.colonystories.simulation.economy.trade.TradeConflict
 import com.colonystories.simulation.world.WorldCalendar
 import com.colonystories.simulation.world.WorldSnapshot
 import java.time.format.DateTimeFormatter
@@ -21,6 +23,7 @@ internal class ChroniclePanel(private val ui: Theme) {
     private var displayed: List<ChronicleEntry>? = null
     private var displayedPolitics: TradePolitics? = null
     private var displayedEmbargo: TradeEmbargo? = null
+    private var displayedConflict: List<TradeConflict.Event>? = null
 
     private data class Entry(val tick: Long, val text: String, val detail: String? = null)
 
@@ -29,20 +32,25 @@ internal class ChroniclePanel(private val ui: Theme) {
         val entries = colony.chronicle
         val politics = colony.tradePolitics
         val embargo = colony.tradeRelations.embargo
-        if (entries == displayed && politics == displayedPolitics && embargo == displayedEmbargo) return
+        val conflict = colony.tradeRelations.conflict.history
+        if (entries == displayed && politics == displayedPolitics && embargo == displayedEmbargo && conflict == displayedConflict) return
         displayed = entries
         displayedPolitics = politics
         displayedEmbargo = embargo
+        displayedConflict = conflict
         val names = colony.colonists.associate { it.id to it.name }
         rows.clear()
         val embargoHistory = buildList {
             if (embargo != null) {
-                if (embargo.reopened) add(Entry(embargo.reopensAt, EMBARGO_REOPENED))
+                if (embargo.reopened) {
+                    val message = if (embargo.earlyReopenedAt == null) EMBARGO_REOPENED else EMBARGO_REOPENED_EARLY
+                    add(Entry(embargo.actualReopening, message))
+                }
                 embargo.outcome?.let { add(Entry(it.tick, it.description())) }
                 add(Entry(embargo.startedAt, embargo.startDescription(), EMBARGO_REASON))
             }
         }
-        val history = embargoHistory + entries.asReversed().map { entry ->
+        val history = embargoHistory + conflict.asReversed().map { Entry(it.tick, it.description()) } + entries.asReversed().map { entry ->
             val actor = names.getValue(entry.actorId)
             val other = names.getValue(entry.otherId)
             val otherTrust = "$other en $actor ${signed(entry.otherTrustChange)}"
@@ -66,6 +74,7 @@ internal class ChroniclePanel(private val ui: Theme) {
                     when (ballot.memory) {
                         TradePolitics.Reaction.Kind.ANGER -> add("recuerda la escasez tras el envío")
                         TradePolitics.Reaction.Kind.JOY -> add("recuerda una obra con madera importada")
+                        TradePolitics.Reaction.Kind.JUNCO_CONCERN -> add("le preocupa la protesta del Valle por los envíos al Junco")
                         null -> Unit
                     }
                 }
@@ -114,4 +123,5 @@ internal class ChroniclePanel(private val ui: Theme) {
 internal fun TradePolitics.Reaction.description(): String = when (kind) {
     TradePolitics.Reaction.Kind.ANGER -> "Se enojó al quedarse sin ración después del envío."
     TradePolitics.Reaction.Kind.JOY -> "Se alegró al completar ${checkNotNull(building).label.lowercase()} con madera importada."
+    TradePolitics.Reaction.Kind.JUNCO_CONCERN -> "Le preocupa la reacción del Valle tras trabajar con un envío al Junco."
 }

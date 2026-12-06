@@ -135,6 +135,16 @@ internal class Minimap(private val camera: MapPainter, private val pixel: Textur
                 3f,
             )
         }
+        batch.setColor(RAIDER)
+        for (soldier in colony.tradeRelations.conflict.raid?.soldiers.orEmpty()) {
+            batch.draw(
+                pixel,
+                x + (soldier.position.x + .5f) * cellWidth - 2f,
+                y + (soldier.position.y + .5f) * cellHeight - 2f,
+                4f,
+                4f,
+            )
+        }
 
         camera.visibleCells(visible)
         val left = Math.clamp(visible.x * cellWidth, 0f, width - 1)
@@ -156,6 +166,7 @@ internal class Minimap(private val camera: MapPainter, private val pixel: Textur
     companion object {
         private val CAMERA: Color? = Color.valueOf("ead8a2")
         private val PERSON: Color? = Color.valueOf("fff5d2")
+        private val RAIDER: Color = Color.valueOf("f67a66")
         private val CABIN: Color? = Color.valueOf("c7825d")
         private val DEPOT: Color? = Color.valueOf("a3b5b1")
         private val COOP: Color? = Color.valueOf("c6a168")

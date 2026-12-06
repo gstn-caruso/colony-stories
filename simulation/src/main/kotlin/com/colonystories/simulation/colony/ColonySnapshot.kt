@@ -19,6 +19,8 @@ import com.colonystories.simulation.economy.production.FoodPlot
 import com.colonystories.simulation.economy.production.Rock
 import com.colonystories.simulation.economy.production.Tree
 import com.colonystories.simulation.economy.trade.TradePact
+import com.colonystories.simulation.economy.trade.TradeConflict
+import com.colonystories.simulation.economy.trade.TradeConflict.Tension
 import com.colonystories.simulation.economy.trade.TradePartner
 import com.colonystories.simulation.economy.trade.TradePolitics
 import com.colonystories.simulation.economy.trade.TradeRelations
@@ -255,19 +257,30 @@ private constructor(
         val reservedStands: MutableMap<Cell, Action> = HashMap<Cell, Action>()
         val peopleById: MutableMap<Long, Colonist> = HashMap<Long, Colonist>()
         var tradeIncoming = 0
+        require(tradeRelations.routes.keys.all { id ->
+            sites[id]?.let { it.type == BuildingType.TRADE_POST && it.complete } == true
+        }) { "Ruta sin puesto comercial" }
         if (tradePact != null) {
             if (tradePact.hasStagedStack()) checkId(ids, tradePact.stagedId, nextId)
             if (tradePact.hasIncomingStack()) checkId(ids, tradePact.incomingId, nextId)
             val post = sites[tradePact.postId]
-            require(post?.type == BuildingType.TRADE_POST && post.complete &&
-                (tradePact.received || post.id !in dismantling)
-            ) { "Puesto comercial inválido" }
+            val removedPost = tradePact.removedPost
+            if (removedPost == null) {
+                require(tradeRelations.routes[tradePact.postId]?.partner == tradePact.partner &&
+                    post?.type == BuildingType.TRADE_POST && post.complete &&
+                    (tradePact.arrivalTick != null || post.id !in dismantling)
+                ) { "Puesto comercial inválido" }
+            } else {
+                require(post == null && tradePact.postId < nextId) { "Puesto de un envío desmontado inválido" }
+                checkCell(map, removedPost)
+            }
             val arrival = tradePact.arrivalTick
             require(arrival == null || (arrival - tradePact.terms.travelTicks <= tick &&
                 (!tradePact.received || arrival <= tick))
             ) { "Fecha de comercio inválida" }
             require(tradePact.terms.wood <= catalog.items.getValue(Resource.WOOD).stackLimit &&
-                (arrival == null || tradePact.partner != TradePartner.VALLE_DEL_SAUCE || tradeRelations.valleyDispatched)
+                (arrival == null || tradePact.partner != TradePartner.VALLE_DEL_SAUCE || tradeRelations.valleyDispatched) &&
+                (!tradePact.embargoRelief || tradeRelations.embargo != null)
             ) { "Pacto comercial inconsistente" }
         }
         for (person in colonists) {
@@ -451,9 +464,11 @@ private constructor(
         tradePolitics.validate(peopleById.keys, tick, map)
         tradeRelations.embargo?.let { embargo ->
             require(embargo.startedAt <= tick && (embargo.outcome?.tick ?: 0) <= tick &&
-                embargo.reopened == (tick >= embargo.reopensAt)
+                embargo.reopened == (tick >= embargo.actualReopening)
             ) { "Embargo fuera de la partida" }
         }
+        require(tradePact == null || peopleById.keys.containsAll(tradePact.loadingCrew)) { "Colono de carga desconocido" }
+        validateTradeConflict(tick, map, nextId, sites, ids)
         for (person in colonists) {
             validateScarcity(person, peopleById, map, tick)
             validateMind(person, peopleById, map, tick)
@@ -493,6 +508,60 @@ private constructor(
         for (site in buildings) {
             require(!(site.ownerId != 0L && !peopleById.containsKey(site.ownerId))) {
                 "Dueño de cama desconocido"
+            }
+        }
+    }
+
+    private fun validateTradeConflict(
+        tick: Long,
+        map: MapSnapshot,
+        nextId: Long,
+        sites: Map<Long, Building>,
+        ids: MutableSet<Long>,
+    ) {
+        val conflict = tradeRelations.conflict
+        val embargo = tradeRelations.embargo
+        val raid = conflict.raid
+        require(embargo != null || conflict == TradeConflict()) { "Conflicto comercial sin embargo previo" }
+        require((conflict.tension == Tension.MOBILIZED) == (raid != null) &&
+            (conflict.tension == Tension.CALM) == (conflict.coolsAt == null) &&
+            (conflict.coolsAt == null || raid != null || conflict.coolsAt > tick) &&
+            (conflict.juncoSuspendedUntil == null ||
+                (conflict.juncoSuspendedUntil > tick && conflict.tension == Tension.CALM))
+        ) { "Plazos de tensión comercial inválidos" }
+        conflict.reliefPostId?.let { id ->
+            val post = sites[id]
+            require(embargo?.reopened == false && post?.type == BuildingType.TRADE_POST && post.complete &&
+                tradeRelations.routes[id]?.partner == TradePartner.VALLE_DEL_SAUCE
+            ) {
+                "Oferta de reapertura sin puesto o embargo"
+            }
+        }
+        require(conflict.history.size <= TradeConflict.HISTORY_LIMIT &&
+            conflict.history.all { embargo != null && it.tick in embargo.startedAt..tick } &&
+            conflict.history.zipWithNext().all { (first, next) -> first.tick <= next.tick }
+        ) { "Crónica del conflicto inválida" }
+        if (raid == null) return
+        val target = sites[raid.postId]
+        require(target?.type == BuildingType.TRADE_POST && target.complete && target.condition > 0 &&
+            raid.mobilizedAt in checkNotNull(embargo).startedAt..tick &&
+            (raid.enteredAt == null || (raid.enteredAt <= tick && tick < checkNotNull(raid.endsAt))) &&
+            raid.soldiers.zipWithNext().all { (first, next) -> first.id < next.id }
+        ) { "Incursión fuera de la partida" }
+        for (soldier in raid.soldiers) {
+            checkId(ids, soldier.id, nextId)
+            checkCell(map, soldier.position)
+            require(soldier.nextStrikeAt == null ||
+                (soldier.nextStrikeAt > tick && soldier.position.distanceTo(target.origin) == 1)
+            ) { "Ataque fuera de alcance" }
+            var previous = soldier.position
+            for (step in soldier.route.orEmpty()) {
+                checkCell(map, step)
+                require(step.distanceTo(previous) == 1) { "Ruta de incursión discontinua" }
+                previous = step
+            }
+            require(soldier.route.isNullOrEmpty() || previous.distanceTo(target.origin) == 1) {
+                "Ruta de incursión fuera de alcance"
             }
         }
     }
@@ -1147,7 +1216,7 @@ private constructor(
                 tradePact,
                 tradePolitics,
                 sortedSnapshot(stockPriorities.filterValues { it != StockPriority.NORMAL }),
-                tradeRelations,
+                tradeRelations.copy(routes = immutableMap(tradeRelations.routes)),
             )
 
         private fun <K : Comparable<K>, V> sortedSnapshot(entries: Map<K, V>): Map<K, V> =

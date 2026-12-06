@@ -10,8 +10,14 @@ import com.colonystories.simulation.colony.ColonySnapshot.Role
 import com.colonystories.simulation.construction.BuildingType
 import com.colonystories.simulation.economy.ItemStack
 import com.colonystories.simulation.economy.Resource
+import com.colonystories.simulation.economy.Stockpile
 import com.colonystories.simulation.economy.production.Bush
 import com.colonystories.simulation.economy.trade.NeighborInventory
+import com.colonystories.simulation.economy.trade.TradeConflict
+import com.colonystories.simulation.economy.trade.TradeLoad
+import com.colonystories.simulation.economy.trade.TradeRoute
+import com.colonystories.simulation.economy.trade.TradeConflict.Event.Kind
+import com.colonystories.simulation.economy.trade.TradeConflict.Tension
 import com.colonystories.simulation.economy.trade.TradeEmbargo
 import com.colonystories.simulation.economy.trade.TradeEmbargo.Response
 import com.colonystories.simulation.economy.trade.TradePact
@@ -20,6 +26,10 @@ import com.colonystories.simulation.economy.trade.TradePartner.PASO_DEL_JUNCO
 import com.colonystories.simulation.economy.trade.TradePartner.VALLE_DEL_SAUCE
 import com.colonystories.simulation.economy.trade.TradePolitics.Reaction
 import com.colonystories.simulation.economy.trade.TradeRelations
+import com.colonystories.simulation.economy.trade.TradeRestriction
+import com.colonystories.simulation.economy.trade.TradeRestriction.Reason.VALLEY_EMBARGO
+import com.colonystories.simulation.economy.trade.TradeRestriction.Reason.WITHDRAWAL_AGREEMENT
+import com.colonystories.simulation.economy.trade.TradeVoteBlocker
 import com.colonystories.simulation.map.Cell
 import com.colonystories.simulation.map.MapSnapshot
 import com.colonystories.simulation.map.Terrain
@@ -49,6 +59,12 @@ internal class TradeAcceptanceTest {
     private val post = Cell(11, 4)
     private val firstFood = Cell(3, 3)
     private val secondFood = Cell(5, 4)
+    private val gate = Cell(9, 4)
+    private val valleyPost = Cell(11, 3)
+    private val valleyPostId = 5L
+    private val woodStorage = (8..10).map { Cell(7, it) }
+    private val day = WorldCalendar.TICKS_PER_DAY.toLong()
+    private val escalation = setOf(Kind.PROTEST, Kind.WARNING, Kind.MOBILIZED)
 
     @Test
     fun shipsDepotRationsAndBuildsWithTheImportedWoodAfterLoading() {
@@ -187,7 +203,7 @@ internal class TradeAcceptanceTest {
 
     @Test
     fun repeatedShipmentsDepleteTheValleysWoodWhileJuncoCanStillTrade() {
-        val world = fixture(existingPost = true, food = 32)
+        val world = fixture(existingPost = true, food = 32, multipleRoutes = true)
         repeat(2) {
             val arrival = dispatch(world)
             world.advanceTicks(arrival - world.snapshot().tick)
@@ -196,8 +212,170 @@ internal class TradeAcceptanceTest {
         assertTrue(valley.freeRations >= VALLE_DEL_SAUCE.terms.rations + 6)
         assertFalse(valley.neighborInventory.hasWoodFor(VALLE_DEL_SAUCE.terms))
         assertFalse(valley.canVote)
-        assertNull(vote(world, 4, reserve = 6))
+        assertNull(vote(world, valleyPostId, reserve = 6))
         assertTrue(offer(world, PASO_DEL_JUNCO).canVote)
+    }
+
+    @Test
+    fun aReducedShipmentSuppliesANewPostWhenTheExistingPartnersWoodIsLow() {
+        val initial = NeighborInventory(6, 0)
+        val world = fixture(existingPost = true, food = 32, neighborInventory = initial)
+        val request = Trade.Request(world, 4, VALLE_DEL_SAUCE)
+        assertTrue(useCases.execute(Trade.ASSIGN_ROUTE, request))
+        assertEquals(TradeVoteBlocker.NEIGHBOR_WOOD, useCases.execute(Trade.OFFER, request).blocker)
+
+        val newPost = Cell(12, 6)
+        useCases.execute(Blueprints.PLACE, Blueprints.PlacementRequest(world, BuildingType.TRADE_POST, newPost, 0))
+        val reduced = useCases.execute(Trade.OFFER, request.copy(load = TradeLoad.SMALL))
+        assertTrue(reduced.canVote)
+        assertFalse(reduced.largeCargoUnlocked)
+        assertEquals(VALLE_DEL_SAUCE.terms.copy(rations = 4, wood = 4), reduced.terms)
+
+        val proposal = Trade.Proposal(world, 4, 6, VALLE_DEL_SAUCE, TradeLoad.SMALL)
+        assertTrue(checkNotNull(useCases.execute(Trade.VOTE, proposal)).approved)
+        advanceUntil(world) { world.colony().snapshot().tradePact?.arrivalTick != null }
+        assertEquals(NeighborInventory(2, 0), world.colony().snapshot().tradeRelations.valleyInventory)
+        val resumed = roundTrip(world, "Envío reducido en camino")
+        advanceUntil(world, resumed) { world.colony().buildingAt(newPost)?.complete == true }
+        val pact = checkNotNull(world.colony().snapshot().tradePact)
+        assertTrue(pact.received)
+        assertEquals(reduced.terms, pact.terms)
+        assertEquals(TradeRoute(VALLE_DEL_SAUCE, completedShipments = 1), world.colony().snapshot().tradeRelations.routes[4])
+        assertNull(world.colony().snapshot().tradeRelations.routes[world.colony().buildingAt(newPost)?.id])
+        advanceTo(world, checkNotNull(pact.arrivalTick) + 2 * day, resumed)
+        assertEquals(initial, world.colony().snapshot().tradeRelations.valleyInventory)
+    }
+
+    @Test
+    fun aReducedShipmentFitsThePartnersWoodAndRationSpace() {
+        val smallOffer = { inventory: NeighborInventory ->
+            val world = fixture(existingPost = true, neighborInventory = inventory)
+            useCases.execute(Trade.OFFER, Trade.Request(world, 4, VALLE_DEL_SAUCE, TradeLoad.SMALL))
+        }
+        for ((inventory, units) in listOf(NeighborInventory(1, 0) to 1, NeighborInventory(6, 10) to 2)) {
+            val offer = smallOffer(inventory)
+            assertTrue(offer.canVote)
+            assertEquals(VALLE_DEL_SAUCE.terms.copy(rations = units, wood = units), offer.terms)
+        }
+        assertEquals(TradeVoteBlocker.NEIGHBOR_WOOD, smallOffer(NeighborInventory(0, 0)).blocker)
+        assertEquals(TradeVoteBlocker.NEIGHBOR_RATION_SPACE, smallOffer(NeighborInventory(6, 12)).blocker)
+    }
+
+    @Test
+    fun theWorkerWhoLoadedTheFirstJuncoShipmentReactsAndAsksForMoreReserve() {
+        val world = fixture(existingPost = true, food = 32, valleyDispatched = true)
+        val arrival = dispatch(world, PASO_DEL_JUNCO)
+        val departed = world.snapshot()
+        assertEquals(Tension.PROTEST, conflict(world).tension)
+        val reaction = checkNotNull(departed.colony).tradePolitics.reactions.single()
+        assertEquals(Reaction.Kind.JUNCO_CONCERN, reaction.kind)
+        assertEquals(departed.tick, reaction.tick)
+        val resumed = roundTrip(world, "Protesta con el envío en camino")
+        advanceTo(world, arrival, resumed)
+
+        val request = Trade.Request(world, 4, PASO_DEL_JUNCO)
+        val nextVote = checkNotNull(vote(world, 4, reserve = 0, PASO_DEL_JUNCO))
+        assertFalse(nextVote.approved)
+        val concerned = nextVote.ballots.single { it.colonistId == reaction.colonistId }
+        assertEquals(Reaction.Kind.JUNCO_CONCERN, concerned.memory)
+        assertEquals(concerned.copy(memory = null).minimumReserve + 2, concerned.minimumReserve)
+        assertNull(nextVote.ballots.single { it.colonistId != reaction.colonistId }.memory)
+        assertTrue(checkNotNull(vote(world, 4, reserve = 6, PASO_DEL_JUNCO)).approved)
+        assertTrue(useCases.execute(Trade.CANCEL, request))
+        assertEquals(Tension.PROTEST, conflict(world).tension)
+        assertEquals(listOf(reaction), world.colony().snapshot().tradePolitics.reactions)
+    }
+
+    @Test
+    fun aPartlyLoadedJuncoShipmentRemembersItsWorkersAcrossReloading() {
+        val world = fixture(
+            existingPost = true, food = 32, valleyDispatched = true,
+            tradeRoutes = mapOf(4L to TradeRoute(PASO_DEL_JUNCO, completedShipments = 2)),
+        )
+        val proposal = Trade.Proposal(world, 4, 6, PASO_DEL_JUNCO, TradeLoad.LARGE)
+        assertTrue(checkNotNull(useCases.execute(Trade.VOTE, proposal)).approved)
+        advanceUntil(world) { world.colony().snapshot().tradePact?.stagedRations in 1..5 }
+        val loading = checkNotNull(world.colony().snapshot().tradePact)
+        assertNull(loading.arrivalTick)
+        assertEquals(1, loading.loadingCrew.size)
+        assertTrue(world.colony().snapshot().tradePolitics.reactions.isEmpty())
+
+        val legacy = migrateLegacyTrade(world, "Carga sin historial de la dotación", 29)
+        assertEquals(loading.copy(loadingCrew = emptySet()), legacy.colony().snapshot().tradePact)
+        assertEquals(world.colony().snapshot().tradeRelations, legacy.colony().snapshot().tradeRelations)
+
+        val resumed = roundTrip(world, "Carga del Junco antes de la protesta")
+        advanceUntil(world, resumed) { world.colony().snapshot().tradePact?.arrivalTick != null }
+        val departure = world.colony().snapshot()
+        assertTrue(checkNotNull(departure.tradePact).loadingCrew.isEmpty())
+        val concerned = departure.tradePolitics.reactions.filter { it.kind == Reaction.Kind.JUNCO_CONCERN }
+        assertTrue(concerned.map { it.colonistId }.containsAll(loading.loadingCrew))
+        assertEquals(concerned.map { it.colonistId }.distinct().size, concerned.size)
+    }
+
+    @Test
+    fun theValleyOfferDistinguishesAnEmbargoFromLowStockAfterReopening() {
+        val world = fixture(
+            existingPost = true, food = 32, valleyDispatched = true,
+            multipleRoutes = true, neighborInventory = NeighborInventory(4, 0),
+        )
+        assertTrue(checkNotNull(vote(world, 4, 6, PASO_DEL_JUNCO)).approved)
+        assertTrue(useCases.execute(Trade.CANCEL, Trade.Request(world, 4)))
+        val deadline = checkNotNull(world.colony().snapshot().tradeRelations.embargo).reopensAt
+        val embargoed = offer(world, VALLE_DEL_SAUCE)
+        assertEquals(TradeVoteBlocker.RESTRICTION, embargoed.blocker)
+        assertEquals(TradeRestriction(VALLEY_EMBARGO, deadline), embargoed.restriction)
+        val reduced = Trade.Request(world, valleyPostId, VALLE_DEL_SAUCE, TradeLoad.SMALL)
+        assertEquals(TradeVoteBlocker.RESTRICTION, useCases.execute(Trade.OFFER, reduced).blocker)
+        assertTrue(offer(world, PASO_DEL_JUNCO).canVote)
+
+        advanceTo(world, deadline)
+        val reopened = offer(world, VALLE_DEL_SAUCE)
+        assertNull(reopened.restriction)
+        assertEquals(TradeVoteBlocker.NEIGHBOR_WOOD, reopened.blocker)
+        assertEquals(4, reopened.neighborInventory.wood)
+        assertEquals(8, reopened.terms.wood)
+        assertTrue(useCases.execute(Trade.OFFER, reduced).canVote)
+    }
+
+    @Test
+    fun aPostKeepsItsPartnerAndUnlocksLargerShipmentsThroughItsOwnDeliveries() {
+        val world = fixture(existingPost = true, food = 32, multipleRoutes = true)
+        val junco = Trade.Request(world, 4, PASO_DEL_JUNCO)
+        val large = junco.copy(load = TradeLoad.LARGE)
+        assertTrue(useCases.execute(Trade.ASSIGN_ROUTE, junco))
+        assertTrue(useCases.execute(Trade.ASSIGN_ROUTE, Trade.Request(world, valleyPostId, VALLE_DEL_SAUCE)))
+        assertFalse(useCases.execute(Trade.ASSIGN_ROUTE, junco.copy(partner = VALLE_DEL_SAUCE)))
+        assertNull(vote(world, 4, reserve = 6, VALLE_DEL_SAUCE))
+        assertFalse(useCases.execute(Trade.OFFER, large).canVote)
+        assertTrue(checkNotNull(vote(world, 4, reserve = 6, PASO_DEL_JUNCO)).approved)
+        assertTrue(useCases.execute(Trade.CANCEL, junco))
+        assertEquals(TradeRoute(PASO_DEL_JUNCO), world.colony().snapshot().tradeRelations.routes[4])
+
+        val firstArrival = dispatch(world, PASO_DEL_JUNCO)
+        val legacy = migrateLegacyTrade(world, "v28 con envío a Paso del Junco", 28)
+        assertEquals(world.colony().snapshot().tradePact, legacy.colony().snapshot().tradePact)
+        assertEquals(mapOf(4L to TradeRoute(PASO_DEL_JUNCO)), legacy.colony().snapshot().tradeRelations.routes)
+        advanceTo(world, firstArrival)
+        assertEquals(1L, world.colony().snapshot().tradeRelations.routes.getValue(4).completedShipments)
+        assertFalse(useCases.execute(Trade.OFFER, large).largeCargoUnlocked)
+        val secondArrival = dispatch(world, PASO_DEL_JUNCO)
+        advanceTo(world, secondArrival)
+        val resumed = roundTrip(world, "Puesto con dos entregas completadas")
+        assertEquals(TradeRoute(VALLE_DEL_SAUCE), resumed.colony().snapshot().tradeRelations.routes[valleyPostId])
+        assertTrue(useCases.execute(Trade.OFFER, large.copy(world = resumed)).largeCargoUnlocked)
+        assertFalse(useCases.execute(Trade.OFFER, large.copy(world = resumed)).canVote)
+
+        advanceUntil(world, resumed) { useCases.execute(Trade.OFFER, large).canVote }
+        for (session in listOf(world, resumed)) {
+            val proposal = Trade.Proposal(session, 4, 6, PASO_DEL_JUNCO, TradeLoad.LARGE)
+            assertTrue(checkNotNull(useCases.execute(Trade.VOTE, proposal)).approved)
+            val terms = checkNotNull(session.colony().snapshot().tradePact).terms
+            assertEquals(6, terms.rations)
+            assertEquals(8, terms.wood)
+            assertEquals(PASO_DEL_JUNCO.terms.travelTicks, terms.travelTicks)
+        }
+        advanceUntil(world, resumed) { world.colony().snapshot().tradePact?.arrivalTick != null }
     }
 
     @Test
@@ -254,7 +432,7 @@ internal class TradeAcceptanceTest {
 
     @Test
     fun anEarlyJuncoTradeAndAnUndispatchedValleyPactDoNotEstablishTheRelationship() {
-        val world = fixture(existingPost = true, food = 32)
+        val world = fixture(existingPost = true, food = 32, multipleRoutes = true)
         val junco = offer(world, PASO_DEL_JUNCO)
         assertEquals(NeighborInventory(12, 0), junco.neighborInventory)
         assertEquals(4, junco.partner.terms.rations)
@@ -265,7 +443,7 @@ internal class TradeAcceptanceTest {
         assertEquals(240L, arrival - world.snapshot().tick)
         assertEquals(NeighborInventory(6, 0), world.colony().snapshot().tradeRelations.juncoInventory)
         assertFalse(offer(world, VALLE_DEL_SAUCE).canVote)
-        assertNull(vote(world, 4, reserve = 6))
+        assertNull(vote(world, valleyPostId, reserve = 6))
         world.advanceTicks(arrival - world.snapshot().tick)
 
         val resumed = roundTrip(world, "Paso del Junco como primer socio")
@@ -274,9 +452,9 @@ internal class TradeAcceptanceTest {
         assertEquals(NeighborInventory(6, 4), relations.juncoInventory)
         assertFalse(relations.valleyDispatched)
         assertNull(relations.embargo)
-        assertTrue(checkNotNull(vote(resumed, 4, reserve = 6)).approved)
+        assertTrue(checkNotNull(vote(resumed, valleyPostId, reserve = 6)).approved)
         assertFalse(resumed.colony().snapshot().tradeRelations.valleyDispatched)
-        assertTrue(useCases.execute(Trade.CANCEL, Trade.Request(resumed, 4)))
+        assertTrue(useCases.execute(Trade.CANCEL, Trade.Request(resumed, valleyPostId)))
         assertTrue(checkNotNull(vote(resumed, 4, reserve = 6, PASO_DEL_JUNCO)).approved)
         assertNull(resumed.colony().snapshot().tradeRelations.embargo)
     }
@@ -330,7 +508,7 @@ internal class TradeAcceptanceTest {
 
     @Test
     fun valleyDispatchThenJuncoApprovalStartsTheEmbargoAndDeliversAndReopensOnce() {
-        val world = fixture(existingPost = true, food = 32)
+        val world = fixture(existingPost = true, food = 32, multipleRoutes = true)
         val valleyArrival = dispatch(world)
         assertTrue(world.colony().snapshot().tradeRelations.valleyDispatched)
         assertFalse(offer(world, PASO_DEL_JUNCO).canVote)
@@ -345,7 +523,7 @@ internal class TradeAcceptanceTest {
             assertNull(session.colony().snapshot().tradeRelations.embargo)
             assertTrue(checkNotNull(vote(session, 4, reserve = 6, PASO_DEL_JUNCO)).approved)
             assertFalse(offer(session, VALLE_DEL_SAUCE).canVote)
-            assertNull(vote(session, 4, reserve = 6))
+            assertNull(vote(session, valleyPostId, reserve = 6))
         }
         assertEquals(world.snapshot(), resumed.snapshot())
         val state = world.colony().snapshot()
@@ -387,7 +565,7 @@ internal class TradeAcceptanceTest {
 
     @Test
     fun theLongEmbargoLeavesAnImportDependentColonyWithoutItsFirstCabin() {
-        val world = fixture(existingPost = true, food = 32)
+        val world = fixture(existingPost = true, food = 32, multipleRoutes = true)
         val firstValleyArrival = dispatch(world)
         world.advanceTicks(firstValleyArrival - world.snapshot().tick)
         val coop = Cell(11, 7)
@@ -423,7 +601,7 @@ internal class TradeAcceptanceTest {
         val resumed = roundTrip(world, "Obra paralizada al quinto día")
         verifyContinuation(world, resumed, embargo.reopensAt - fifthDay - 1)
         assertEquals("Falta madera", world.colony().siteBlockage(site))
-        assertNull(vote(world, 4, reserve = 6))
+        assertNull(vote(world, valleyPostId, reserve = 6))
 
         verifyContinuation(world, resumed, 1)
         val reopeningShipment = dispatch(world)
@@ -433,7 +611,7 @@ internal class TradeAcceptanceTest {
 
     @Test
     fun aBlockedJuncoDeliveryAtReopeningRecordsWaitingAndStillReceivesTheWood() {
-        val world = fixture(existingPost = true, food = 32)
+        val world = fixture(existingPost = true, food = 32, multipleRoutes = true)
         val valleyArrival = dispatch(world)
         world.advanceTicks(valleyArrival - world.snapshot().tick)
         val juncoArrival = dispatch(world, PASO_DEL_JUNCO)
@@ -443,6 +621,7 @@ internal class TradeAcceptanceTest {
         world.advanceTicks(juncoArrival - world.snapshot().tick)
         assertEquals(NeighborInventory(6, 4), world.colony().snapshot().tradeRelations.juncoInventory)
         assertFalse(checkNotNull(world.colony().snapshot().tradePact).received)
+        assertEquals(0L, world.colony().snapshot().tradeRelations.routes.getValue(4).completedShipments)
         val resumed = roundTrip(world, "Entrega de Paso del Junco demorada")
         verifyContinuation(world, resumed, embargo.reopensAt - world.snapshot().tick - 1)
         assertExpiresAt(world, embargo.reopensAt, null)
@@ -452,6 +631,7 @@ internal class TradeAcceptanceTest {
             world.colony().snapshot().tradeRelations.embargo,
         )
         assertTrue(checkNotNull(world.colony().snapshot().tradePact).received)
+        assertEquals(1L, world.colony().snapshot().tradeRelations.routes.getValue(4).completedShipments)
         assertEquals(14, importedWood(world))
         assertTrue(offer(world, VALLE_DEL_SAUCE).canVote)
     }
@@ -473,6 +653,7 @@ internal class TradeAcceptanceTest {
                     juncoInventory = NeighborInventory(6, 0),
                     valleyDispatched = true,
                     embargo = TradeEmbargo(10),
+                    routes = mapOf(4L to TradeRoute(PASO_DEL_JUNCO)),
                 ),
             )
             val world = WorldState.restore(WorldSnapshot("Obra y envío", arrival - 1, 6, 42, 42, 1, map, emptyList(), colony))
@@ -500,7 +681,7 @@ internal class TradeAcceptanceTest {
 
         val recovered = migrateLegacyTrade(world, "v25 con despacho anterior", 25)
         val state = recovered.colony().snapshot()
-        assertEquals(world.snapshot(), recovered.snapshot())
+        assertEquals(world.colony().snapshot().tradeRelations.copy(routes = emptyMap()), state.tradeRelations)
         assertEquals(NeighborInventory(8, 6), state.tradeRelations.valleyInventory)
         assertEquals(NeighborInventory(12, 0), state.tradeRelations.juncoInventory)
         assertTrue(state.tradeRelations.valleyDispatched)
@@ -511,7 +692,7 @@ internal class TradeAcceptanceTest {
 
     @Test
     fun version26PreservesTheOriginalFiveDayDeadlineWhileActiveAndAfterReopening() {
-        val world = fixture(existingPost = true, food = 32)
+        val world = fixture(existingPost = true, food = 32, multipleRoutes = true)
         val valleyArrival = dispatch(world)
         world.advanceTicks(valleyArrival - world.snapshot().tick)
         dispatch(world, PASO_DEL_JUNCO)
@@ -519,6 +700,7 @@ internal class TradeAcceptanceTest {
         val originalDeadline = current.startedAt + 600L
 
         val recovered = migrateLegacyTrade(world, "Embargo v26 en tránsito", 26)
+        assertEquals(TradeConflict(), conflict(recovered))
         assertExpiresAt(recovered, originalDeadline, null)
         recovered.advanceTicks(originalDeadline - recovered.snapshot().tick - 1)
         val outcome = checkNotNull(recovered.colony().snapshot().tradeRelations.embargo?.outcome)
@@ -527,9 +709,258 @@ internal class TradeAcceptanceTest {
         recovered.advanceTicks(1)
 
         val finished = migrateLegacyTrade(recovered, "Embargo v26 reabierto", 26)
-        assertEquals(recovered.snapshot(), finished.snapshot())
+        assertEquals(TradeConflict(), conflict(finished))
         assertEquals(current.copy(reopensAt = originalDeadline, outcome = outcome, reopened = true),
             finished.colony().snapshot().tradeRelations.embargo)
+    }
+
+    @Test
+    fun theValleyNegotiatesOnRequestOrFromTheSecondDayAndTheAssemblyCanRejectIt() {
+        val world = fixture(existingPost = true, food = 32, valleyDispatched = true, multipleRoutes = true)
+        assertTrue(useCases.execute(Trade.ASSIGN_ROUTE, Trade.Request(world, valleyPostId, VALLE_DEL_SAUCE)))
+        assertTrue(checkNotNull(vote(world, 4, 6, PASO_DEL_JUNCO)).approved)
+        assertTrue(useCases.execute(Trade.CANCEL, Trade.Request(world, 4)))
+        val embargo = checkNotNull(world.colony().snapshot().tradeRelations.embargo)
+        val automatic = roundTrip(world, "Embargo antes de la negociación")
+        assertFalse(useCases.execute(Trade.NEGOTIATE, Trade.Request(world, 4)))
+        assertTrue(useCases.execute(Trade.NEGOTIATE, Trade.Request(world, valleyPostId)))
+        assertTrue(offer(world, VALLE_DEL_SAUCE).embargoRelief)
+        assertEquals(Kind.RELIEF_REQUESTED, conflict(world).history.last().kind)
+        assertFalse(checkNotNull(vote(world, valleyPostId, 0)).approved)
+        assertFalse(offer(world, VALLE_DEL_SAUCE).canVote)
+        assertEquals(embargo, world.colony().snapshot().tradeRelations.embargo)
+        advanceTo(world, embargo.reopensAt - day)
+        assertFalse(offer(world, VALLE_DEL_SAUCE).embargoRelief)
+        assertFalse(useCases.execute(Trade.NEGOTIATE, Trade.Request(world, valleyPostId)))
+
+        automatic.advanceTicks(day - 1)
+        assertFalse(offer(automatic, VALLE_DEL_SAUCE).embargoRelief)
+        automatic.advanceTicks(1)
+        assertTrue(offer(automatic, VALLE_DEL_SAUCE).embargoRelief)
+        assertEquals(Kind.RELIEF_OFFERED, conflict(automatic).history.last().kind)
+        val arrival = dispatch(automatic)
+        val shipment = checkNotNull(automatic.colony().snapshot().tradePact)
+        assertTrue(shipment.embargoRelief)
+        assertEquals(6, shipment.terms.rations)
+        assertEquals(8, shipment.terms.wood)
+        automatic.schedule(arrival, SetTerrain(valleyPost.x, valleyPost.y, Terrain.WATER))
+        val resumed = roundTrip(automatic, "Raciones de reapertura en tránsito")
+        advanceTo(automatic, arrival - 1, resumed)
+        assertFalse(checkNotNull(automatic.colony().snapshot().tradeRelations.embargo).reopened)
+        verifyContinuation(automatic, resumed, 1)
+        val reopened = checkNotNull(automatic.colony().snapshot().tradeRelations.embargo)
+        assertEquals(arrival, reopened.earlyReopenedAt)
+        assertEquals(embargo.reopensAt, reopened.reopensAt)
+        assertFalse(checkNotNull(automatic.colony().snapshot().tradePact).received)
+        assertEquals(NeighborInventory(8, 6), automatic.colony().snapshot().tradeRelations.valleyInventory)
+    }
+
+    @Test
+    fun reopeningRetainsTheWarningAndTensionDropsOneStepPerFiveQuietDays() {
+        val world = warnedColony()
+        val quietDeadline = checkNotNull(conflict(world).coolsAt)
+        val legacy = migrateLegacyTrade(world, "Embargo v27 con su plazo original", 27)
+        val originalReopening = checkNotNull(world.colony().snapshot().tradeRelations.embargo).reopensAt
+        assertEquals(originalReopening, legacy.colony().snapshot().tradeRelations.embargo?.reopensAt)
+        assertEquals(TradeConflict(), conflict(legacy))
+        advanceTo(legacy, originalReopening - 1)
+        assertFalse(checkNotNull(legacy.colony().snapshot().tradeRelations.embargo).reopened)
+        legacy.advanceTicks(1)
+        assertEquals(originalReopening, legacy.colony().snapshot().tradeRelations.embargo?.actualReopening)
+
+        assertTrue(offer(world, VALLE_DEL_SAUCE).embargoRelief)
+        val arrival = dispatch(world)
+        advanceTo(world, arrival)
+        assertEquals(arrival, world.colony().snapshot().tradeRelations.embargo?.earlyReopenedAt)
+        assertEquals(Tension.WARNING, conflict(world).tension)
+        advanceTo(world, quietDeadline - 1)
+        assertEquals(Tension.WARNING, conflict(world).tension)
+        world.advanceTicks(1)
+        assertEquals(Tension.PROTEST, conflict(world).tension)
+        world.advanceTicks(5 * day)
+        assertEquals(Tension.CALM, conflict(world).tension)
+    }
+
+    @Test
+    fun aClosedGateABargainAndAnUndefendedPostResolveTheSameRaidDifferently() {
+        val world = warnedColony()
+        advanceUntil(world) { offer(world, PASO_DEL_JUNCO).canVote }
+        assertFalse(checkNotNull(vote(world, 4, 0, PASO_DEL_JUNCO)).approved)
+        assertTrue(checkNotNull(vote(world, 4, 6, PASO_DEL_JUNCO)).approved)
+        assertTrue(useCases.execute(Trade.CANCEL, Trade.Request(world, 4)))
+        assertEquals(Tension.WARNING, conflict(world).tension)
+        assertEquals(listOf(Kind.PROTEST, Kind.WARNING), conflict(world).history.map { it.kind }.filter { it in escalation })
+
+        val warningSave = roundTrip(world, "Advertencia antes del tercer despacho")
+        val arrival = dispatch(world, PASO_DEL_JUNCO)
+        assertEquals(arrival, dispatch(warningSave, PASO_DEL_JUNCO))
+        assertEquals(world.snapshot(), warningSave.snapshot())
+        val raid = checkNotNull(conflict(world).raid)
+        assertEquals(4L, raid.postId)
+        assertEquals(Tension.MOBILIZED, conflict(world).tension)
+        assertEquals(listOf(Kind.PROTEST, Kind.WARNING, Kind.MOBILIZED), conflict(world).history.map { it.kind }.filter { it in escalation })
+        val blocked = roundTrip(world, "Movilización con una puerta para cerrar")
+        val dismantling = roundTrip(world, "Movilización con un puesto para desmontar")
+        assertTrue(useCases.execute(Trade.SUSPEND_JUNCO, Trade.Request(warningSave, 4)))
+        assertNull(conflict(warningSave).raid)
+        assertEquals(arrival, warningSave.colony().snapshot().tradePact?.arrivalTick)
+        val gateId = checkNotNull(blocked.colony().buildingAt(gate)).id
+        assertTrue(useCases.execute(Blueprints.SET_DOOR_OPEN, Blueprints.DoorRequest(blocked, gateId, false)))
+        for (cell in woodStorage) assertTrue(blocked.colony().removeStockpile(cell))
+        val repairStock = world.colony().snapshot().piles.filterValues { it.resource == Resource.WOOD }.keys
+        assertTrue(repairStock.isNotEmpty() && post !in repairStock)
+        for (cell in repairStock) {
+            world.schedule(world.snapshot().tick + 1, SetTerrain(cell.x, cell.y, Terrain.WATER))
+        }
+
+        advanceTo(world, raid.entersAt - 1)
+        assertTrue(checkNotNull(conflict(world).raid).soldiers.isEmpty())
+        world.advanceTicks(1)
+        val entrants = checkNotNull(conflict(world).raid).soldiers
+        assertEquals(2, entrants.map { it.id }.distinct().size)
+        assertEquals(2, entrants.map { it.position }.distinct().size)
+        assertTrue(entrants.all { it.position.y == 0 || it.position.x == 17 })
+        world.advanceTicks(1)
+        assertTrue(checkNotNull(conflict(world).raid).soldiers.all { !it.route.isNullOrEmpty() })
+        val marchSave = roundTrip(world, "Soldados con rutas en marcha")
+        advanceUntil(world, marchSave) { checkNotNull(conflict(world).raid).soldiers.all { it.attacking } }
+        val marchFile = directory.resolve("Soldados con rutas en marcha.mv.db")
+        saves.save(marchFile, world.snapshot())
+        assertEquals(world.snapshot(), saves.load(marchFile))
+        val soldiers = checkNotNull(conflict(world).raid).soldiers
+        val hitTick = soldiers.minOf { checkNotNull(it.nextStrikeAt) }
+        val attackSave = roundTrip(world, "Soldados a punto de golpear el puesto")
+        val agreement = roundTrip(world, "Incursión para pactar la retirada")
+        assertTrue(useCases.execute(Trade.SUSPEND_JUNCO, Trade.Request(agreement, 4)))
+        val deadline = checkNotNull(conflict(agreement).juncoSuspendedUntil)
+        assertEquals(5 * day, deadline - agreement.snapshot().tick)
+        assertEquals(Tension.CALM, conflict(agreement).tension)
+        assertNull(conflict(agreement).raid)
+        assertEquals(world.colony().snapshot().tradeRelations.embargo, agreement.colony().snapshot().tradeRelations.embargo)
+        val suspensionSave = roundTrip(agreement, "Cinco días sin despachos al Junco")
+        advanceTo(agreement, arrival, suspensionSave)
+        assertTrue(checkNotNull(agreement.colony().snapshot().tradePact).received)
+        assertTrue(checkNotNull(agreement.colony().buildingAt(post)).condition > 0)
+        advanceTo(agreement, deadline - 1, suspensionSave)
+        assertFalse(offer(agreement, PASO_DEL_JUNCO).canVote)
+        assertEquals(TradeVoteBlocker.RESTRICTION, offer(agreement, PASO_DEL_JUNCO).blocker)
+        assertEquals(TradeRestriction(WITHDRAWAL_AGREEMENT, deadline), offer(agreement, PASO_DEL_JUNCO).restriction)
+        verifyContinuation(agreement, suspensionSave, 1)
+        assertNull(conflict(agreement).juncoSuspendedUntil)
+        assertNull(offer(agreement, PASO_DEL_JUNCO).restriction)
+
+        advanceTo(world, hitTick - 1, attackSave)
+        repeat(13) {
+            val colony = world.colony().snapshot()
+            val condition = colony.buildings.first { it.origin == post }.condition
+            val wear = colony.colonists.count { it.position == post }
+            val hits = checkNotNull(conflict(world).raid).soldiers.count { it.nextStrikeAt == world.snapshot().tick + 1 }
+            verifyContinuation(world, attackSave, 1)
+            assertEquals(condition - wear - 500 * hits, checkNotNull(world.colony().buildingAt(post)).condition)
+        }
+        advanceUntil(world, attackSave) { checkNotNull(world.colony().buildingAt(post)).condition == 0 }
+        assertNull(conflict(world).raid)
+        assertEquals(Kind.POST_DISABLED, conflict(world).history.last().kind)
+        assertEquals(Tension.PROTEST, conflict(world).tension)
+        saves.save(marchFile, world.snapshot())
+        assertEquals(world.snapshot(), saves.load(marchFile))
+        advanceTo(world, arrival, attackSave)
+        assertEquals(4, world.colony().snapshot().tradeRelations.juncoInventory.rations)
+        assertFalse(checkNotNull(world.colony().snapshot().tradePact).received)
+        assertTrue(offer(world, PASO_DEL_JUNCO).postDisabled)
+        for (session in listOf(world, attackSave)) {
+            for (cell in repairStock) session.schedule(session.snapshot().tick + 1, SetTerrain(cell.x, cell.y, Terrain.GRASS))
+            assertTrue(session.colony().assign(2, Role.BUILD))
+        }
+        advanceUntil(world, attackSave) { checkNotNull(world.colony().snapshot().tradePact).received }
+        assertEquals(ColonySnapshot.FULL_CONDITION, checkNotNull(world.colony().buildingAt(post)).condition)
+
+        advanceTo(blocked, raid.entersAt + 10)
+        assertTrue(checkNotNull(conflict(blocked).raid).blocked)
+        val rerouted = roundTrip(blocked, "Soldados esperando ante una puerta cerrada")
+        assertTrue(useCases.execute(Blueprints.SET_DOOR_OPEN, Blueprints.DoorRequest(rerouted, gateId, true)))
+        rerouted.advanceTicks(1)
+        assertTrue(checkNotNull(conflict(rerouted).raid).soldiers.any { !it.route.isNullOrEmpty() })
+        advanceUntil(rerouted) { checkNotNull(conflict(rerouted).raid).soldiers.any { it.attacking } }
+        advanceTo(blocked, raid.entersAt + 2 * day - 1)
+        assertTrue(checkNotNull(conflict(blocked).raid).blocked)
+        assertTrue(checkNotNull(blocked.colony().buildingAt(post)).condition > 0)
+        blocked.advanceTicks(1)
+        assertNull(conflict(blocked).raid)
+        assertEquals(Kind.TROOPS_WITHDREW, conflict(blocked).history.last().kind)
+
+        assertTrue(dismantling.colony().assign(2, Role.BUILD))
+        assertTrue(useCases.execute(Blueprints.SET_DISMANTLING, Blueprints.DismantlingRequest(dismantling, 4, true)))
+        advanceUntil(dismantling) { dismantling.colony().buildingAt(post) == null }
+        assertEquals(Kind.POST_REMOVED, conflict(dismantling).history.last().kind)
+        assertFalse(dismantling.colony().snapshot().tradeRelations.routes.containsKey(4))
+        val removedSave = roundTrip(dismantling, "Despacho en tránsito con el puesto desmontado")
+        advanceTo(dismantling, arrival, removedSave)
+        assertEquals(4, dismantling.colony().snapshot().tradeRelations.juncoInventory.rations)
+        assertTrue(checkNotNull(dismantling.colony().snapshot().tradePact).received)
+    }
+
+    @Test
+    fun aWithdrawalAgreementReturnsAStagedLoadWhileKeepingTheEmbargoDeadline() {
+        val world = warnedColony()
+        advanceUntil(world) { offer(world, PASO_DEL_JUNCO).canVote }
+        val quiet = roundTrip(world, "Advertencia para evitar la movilización")
+        assertTrue(offer(quiet, PASO_DEL_JUNCO).canVote)
+        assertTrue(useCases.execute(Trade.SUSPEND_JUNCO, Trade.Request(quiet, 4)))
+        assertFalse(offer(quiet, PASO_DEL_JUNCO).canVote)
+        assertTrue(checkNotNull(vote(world, 4, 6, PASO_DEL_JUNCO)).approved)
+        advanceUntil(world) {
+            val colony = world.colony().snapshot()
+            colony.colonists.any {
+                it.job.buildingId == 4L && it.job.action == Action.DELIVER &&
+                    colony.piles[it.position]?.resource != Resource.FOOD
+            }
+        }
+        val nextTick = world.snapshot().tick + 1
+        for ((cell, pile) in world.colony().snapshot().piles) {
+            if (pile.resource == Resource.FOOD) world.schedule(nextTick, SetTerrain(cell.x, cell.y, Terrain.WATER))
+        }
+        advanceUntil(world) { checkNotNull(world.colony().snapshot().tradePact).stagedRations > 0 }
+        val before = world.colony().snapshot()
+        val pending = checkNotNull(before.tradePact)
+        assertNull(pending.arrivalTick)
+        assertEquals(Tension.WARNING, conflict(world).tension)
+        val cancelled = roundTrip(world, "Cargamento detenido a la espera de respetar la reserva")
+        assertTrue(useCases.execute(Trade.CANCEL, Trade.Request(cancelled, 4)))
+        assertEquals(Tension.WARNING, conflict(cancelled).tension)
+        assertNull(cancelled.colony().snapshot().tradePact)
+        assertTrue(useCases.execute(Trade.SUSPEND_JUNCO, Trade.Request(world, 4)))
+        val after = world.colony().snapshot()
+        assertNull(after.tradePact)
+        assertNull(conflict(world).raid)
+        assertEquals(before.tradeRelations.embargo, after.tradeRelations.embargo)
+        assertEquals(before.tradeRelations.juncoInventory, after.tradeRelations.juncoInventory)
+        assertEquals(foodOnHand(before) + pending.stagedRations, foodOnHand(after))
+    }
+
+    private fun foodOnHand(colony: ColonySnapshot): Int =
+        colony.piles.values.filter { it.resource == Resource.FOOD }.sumOf { it.units } +
+            colony.colonists.filter { it.cargoType == Resource.FOOD }.sumOf { it.cargo } +
+            colony.pendingReturns.filter { it.material == Resource.FOOD }.sumOf { it.units }
+
+    private fun warnedColony(): WorldState {
+        val world = fixture(existingPost = true, food = 32, fortified = true)
+        advanceTo(world, dispatch(world))
+        val firstArrival = dispatch(world, PASO_DEL_JUNCO)
+        assertEquals(Tension.PROTEST, conflict(world).tension)
+        advanceTo(world, firstArrival)
+        val secondArrival = dispatch(world, PASO_DEL_JUNCO)
+        assertEquals(Tension.WARNING, conflict(world).tension)
+        assertNull(conflict(world).raid)
+        advanceTo(world, secondArrival)
+        return world
+    }
+
+    private fun conflict(world: WorldState) = world.colony().snapshot().tradeRelations.conflict
+
+    private fun advanceTo(world: WorldState, tick: Long, resumed: WorldState? = null) {
+        val ticks = tick - world.snapshot().tick
+        if (resumed == null) world.advanceTicks(ticks) else verifyContinuation(world, resumed, ticks)
     }
 
     @Test
@@ -562,13 +993,19 @@ internal class TradeAcceptanceTest {
         useCases.execute(Trade.VOTE, Trade.Proposal(world, postId, reserve, partner))
 
     private fun offer(world: WorldState, partner: TradePartner) =
-        useCases.execute(Trade.OFFER, Trade.Request(world, 4, partner))
+        useCases.execute(Trade.OFFER, Trade.Request(world, routePost(world, partner), partner))
+
+    private fun routePost(world: WorldState, partner: TradePartner): Long {
+        val dedicatedPost = world.colony().buildingAt(valleyPost)
+        return if (partner == VALLE_DEL_SAUCE && dedicatedPost?.id == valleyPostId) valleyPostId else 4
+    }
 
     private fun assertExpiresAt(world: WorldState, reopensAt: Long, outcome: TradeEmbargo.Outcome?) {
         val embargo = checkNotNull(offer(world, VALLE_DEL_SAUCE).embargo)
         assertEquals(reopensAt, embargo.reopensAt)
         assertEquals(outcome, embargo.outcome)
-        assertFalse(offer(world, VALLE_DEL_SAUCE).canVote)
+        val offer = offer(world, VALLE_DEL_SAUCE)
+        assertTrue(!offer.canVote || offer.embargoRelief)
     }
 
     private fun importedWood(world: WorldState): Int {
@@ -586,6 +1023,9 @@ internal class TradeAcceptanceTest {
         valleyDispatched: Boolean = false,
         boldnessAdjustment: Int = 0,
         localWood: Boolean = false,
+        fortified: Boolean = false,
+        multipleRoutes: Boolean = false,
+        tradeRoutes: Map<Long, TradeRoute> = emptyMap(),
     ): WorldState {
         val map = MapSnapshot(18, 12, List(18 * 12) { Terrain.GRASS })
         val buildings = mutableListOf(finished(3, BuildingType.DEPOT, Cell(2, 2)))
@@ -593,22 +1033,44 @@ internal class TradeAcceptanceTest {
             firstFood to ItemStack(Resource.FOOD, food / 2),
             secondFood to ItemStack(Resource.FOOD, food - food / 2),
         )
-        if (existingPost) buildings.add(finished(4, BuildingType.TRADE_POST, post))
+        if (existingPost) {
+            val site = finished(4, BuildingType.TRADE_POST, post)
+            buildings.add(if (fortified) site.wear(1_000) else site)
+        }
         else piles[Cell(4, 3)] = ItemStack(Resource.WOOD, BuildingType.TRADE_POST.materialUnits)
+        if (fortified || multipleRoutes) buildings.add(finished(valleyPostId, BuildingType.TRADE_POST, valleyPost))
         if (localWood) piles[Cell(14, 9)] = ItemStack(Resource.WOOD, 1)
+        val doors = mutableMapOf(3L to ColonySnapshot.DoorState.CLOSED)
+        if (fortified) {
+            piles[Cell(3, 4)] = ItemStack(Resource.FOOD, 16)
+            piles[Cell(4, 4)] = ItemStack(Resource.FOOD, 16)
+            for (y in 2..6) {
+                for (x in 9..13) {
+                    if (y in 3..5 && x in 10..12) continue
+                    val cell = Cell(x, y)
+                    val id = buildings.last().id + 1
+                    val type = if (cell == gate) BuildingType.DOOR else BuildingType.WALL
+                    buildings.add(finished(id, type, cell))
+                    if (cell == gate) doors[id] = ColonySnapshot.DoorState.HELD_OPEN
+                }
+            }
+        }
         val colony = ColonySnapshot(
             trees = emptyMap(),
             bushes = bushes.associateWith { Bush(marked = false, units = 4) },
             piles = piles,
-            stockpiles = emptyMap(),
+            stockpiles = if (fortified) woodStorage.associateWith { Stockpile.WOOD } else emptyMap(),
             buildings = buildings,
+            doors = doors,
             colonists = listOf(
                 worker(1, "Alba", firstFood, hunger, role, boldnessAdjustment),
                 worker(2, "Bruno", Cell(14, 9), hunger, role, boldnessAdjustment),
             ),
-            tradeRelations = TradeRelations(valleyInventory = neighborInventory, valleyDispatched = valleyDispatched),
+            tradeRelations = TradeRelations(valleyInventory = neighborInventory, valleyDispatched = valleyDispatched, routes = tradeRoutes),
         )
-        return WorldState.restore(WorldSnapshot("Valle del Sauce", 0, 5, 42, 42, 1, map, emptyList(), colony))
+        return WorldState.restore(
+            WorldSnapshot("Valle del Sauce", 0, maxOf(5L, buildings.last().id + 1), 42, 42, 1, map, emptyList(), colony),
+        )
     }
 
     private fun finished(id: Long, type: BuildingType, cell: Cell): Building =
@@ -629,7 +1091,7 @@ internal class TradeAcceptanceTest {
     }
 
     private fun dispatch(world: WorldState, partner: TradePartner = VALLE_DEL_SAUCE): Long {
-        assertTrue(checkNotNull(vote(world, 4, reserve = 6, partner)).approved)
+        assertTrue(checkNotNull(vote(world, routePost(world, partner), reserve = 6, partner)).approved)
         advanceUntil(world) { world.snapshot().colony!!.tradePact!!.arrivalTick != null }
         return checkNotNull(world.snapshot().colony!!.tradePact!!.arrivalTick)
     }
@@ -642,10 +1104,17 @@ internal class TradeAcceptanceTest {
         saves.save(file, world.snapshot())
         DriverManager.getConnection("jdbc:h2:file:$base", "sa", "").use { connection ->
             connection.createStatement().use { sql ->
+                sql.execute("DROP TABLE trade_loaders")
+                if (schema < 29) sql.execute("DROP TABLE trade_routes")
+                if (schema < 28) {
+                    sql.execute("DROP TABLE raid_route, raid_soldiers, trade_conflict_history, trade_conflict")
+                    sql.execute("ALTER TABLE trade_pact DROP COLUMN (embargo_relief, removed_post_cell)")
+                    sql.execute("ALTER TABLE trade_embargo DROP COLUMN early_reopened_tick")
+                }
                 if (schema == 26) {
                     sql.execute("ALTER TABLE trade_embargo DROP CONSTRAINT trade_embargo_deadline")
                     sql.execute("ALTER TABLE trade_embargo DROP COLUMN reopens_tick")
-                } else {
+                } else if (schema < 26) {
                     sql.execute("DROP TABLE trade_embargo")
                     sql.execute("ALTER TABLE trade_pact DROP COLUMN (partner, agreed_rations, agreed_wood, travel_ticks)")
                     sql.execute("ALTER TABLE trade_votes DROP COLUMN partner")

@@ -51,7 +51,7 @@ internal class WorkSelection(
                         access::distance,
                     ))
         val duty = min(2, person.effectiveDuty(seed, tick))
-        val reaction = trade.politics.activeReaction(person.id, tick)?.kind
+        val reaction = trade.activeReaction(person.id, tick)?.kind
         val candidates: ArrayList<WorkChoice> = ArrayList<WorkChoice>()
         var ownScore: Int? = null
         fun consider(job: Job, profession: Role) {
@@ -69,7 +69,7 @@ internal class WorkSelection(
         for (profession in Role.PROFESSIONS) {
             val job = availableWork(profession, reaction)
             if (job != null) consider(job, profession)
-            if (profession == Role.HAUL && reaction == TradePolitics.Reaction.Kind.ANGER) {
+            if (profession == Role.HAUL && trade.prefersOtherWork(reaction)) {
                 val shipment = trade.transferJob(person, access)
                 if (shipment != null) consider(shipment, profession)
             }
@@ -97,7 +97,8 @@ internal class WorkSelection(
             val eligible = candidate.profession == own || minimumToDeviate == null ||
                 candidate.score() >= minimumToDeviate
             val reactionScore = when {
-                candidate.reactionPoints < 0 -> " − enojo por el trueque ${-candidate.reactionPoints}"
+                candidate.reactionPoints < 0 ->
+                    " − ${checkNotNull(reaction).label.lowercase()} por el trueque ${-candidate.reactionPoints}"
                 candidate.reactionPoints > 0 ->
                     " + ${checkNotNull(reaction).label.lowercase()} por el trueque ${candidate.reactionPoints}"
                 else -> ""

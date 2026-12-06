@@ -7,6 +7,7 @@ internal class Routes(
     private val costs: Costs,
     start: Cell,
     allowBlockedStart: Boolean = false,
+    trackPath: Boolean = false,
 ) {
     /** Immutable entry costs for one version of the map, shared by searches from different origins. */
     class Costs(val width: Int, val height: Int, entryTicks: (Cell) -> Int) {
@@ -21,10 +22,13 @@ internal class Routes(
 
         fun index(cell: Cell): Int =
             if (cell.x in 0 until width && cell.y in 0 until height) cell.y * width + cell.x else -1
+
+        fun cell(index: Int): Cell = Cell(index % width, index / width)
     }
 
     private val distances = IntArray(costs.size) { -1 }
     private val links = IntArray(costs.size)
+    private val predecessors = if (trackPath) IntArray(costs.size) { -1 } else null
     private val frontier = IntArray(costs.buckets) { -1 }
     private var nextTicks = 0
     private var pending = 0
@@ -42,6 +46,19 @@ internal class Routes(
         return distances[target]
     }
 
+    fun pathTo(target: Cell): List<Cell>? {
+        val pathLinks = checkNotNull(predecessors)
+        if (distance(target) < 0) return null
+        val path = mutableListOf<Cell>()
+        var index = costs.index(target)
+        while (pathLinks[index] != -1) {
+            path.add(costs.cell(index))
+            index = pathLinks[index]
+        }
+        path.reverse()
+        return java.util.List.copyOf(path)
+    }
+
     private fun expandNext() {
         var bucket = nextTicks % frontier.size
         while (frontier[bucket] < 0) {
@@ -53,16 +70,19 @@ internal class Routes(
         pending--
 
         val column = cell % costs.width
-        if (cell >= costs.width) visit(cell - costs.width)
-        if (column + 1 < costs.width) visit(cell + 1)
-        if (cell + costs.width < costs.size) visit(cell + costs.width)
-        if (column > 0) visit(cell - 1)
+        if (cell >= costs.width) visit(cell, cell - costs.width)
+        if (column + 1 < costs.width) visit(cell, cell + 1)
+        if (cell + costs.width < costs.size) visit(cell, cell + costs.width)
+        if (column > 0) visit(cell, cell - 1)
     }
 
-    private fun visit(cell: Int) {
+    private fun visit(from: Int, cell: Int) {
         val step = costs[cell]
         // Every edge entering a cell has the same cost, so the first discovery is optimal.
-        if (step >= 0 && distances[cell] < 0) enqueue(cell, nextTicks + step)
+        if (step >= 0 && distances[cell] < 0) {
+            predecessors?.set(cell, from)
+            enqueue(cell, nextTicks + step)
+        }
     }
 
     private fun enqueue(cell: Int, ticks: Int) {

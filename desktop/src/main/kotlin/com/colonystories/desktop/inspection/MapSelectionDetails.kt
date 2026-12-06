@@ -63,8 +63,9 @@ internal class MapSelectionDetails {
                 .entries.joinToString(" y ") { (material, units) ->
                     "$units de ${snapshot.catalog.items.getValue(material).label}"
                 }
+            val trade = if (site.type == BuildingType.TRADE_POST) "\nEl puesto deja de aceptar envíos durante el desmontaje." else ""
             return "Desmontaje · $dismantled / ${site.definition.dismantleWork}" +
-                "\nRecuperación · $recovered" + door + status + hens
+                "\nRecuperación · $recovered" + trade + door + status + hens
         }
         if (!site.complete) {
             return ("Material entregado · " +

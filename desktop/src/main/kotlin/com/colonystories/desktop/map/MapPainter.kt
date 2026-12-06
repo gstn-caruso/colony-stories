@@ -15,6 +15,7 @@ import com.colonystories.simulation.colony.ColonySnapshot.DoorState
 import com.colonystories.simulation.construction.BuildingType
 import com.colonystories.simulation.construction.RoomPlan
 import com.colonystories.simulation.content.ContentCatalog.BuildingDefinition
+import com.colonystories.simulation.economy.trade.TradeConflict.Raid
 import com.colonystories.simulation.map.Cell
 import com.colonystories.simulation.map.MapSnapshot
 import com.colonystories.simulation.map.Terrain
@@ -128,8 +129,8 @@ internal class MapPainter(
         rect(b, x + tile - line, y, line, tile, hex)
     }
 
-    private fun sprite(b: Batch, tex: TextureRegion?, x: Float, y: Float, w: Float, h: Float) {
-        b.setColor(Color.WHITE)
+    private fun sprite(b: Batch, tex: TextureRegion?, x: Float, y: Float, w: Float, h: Float, tint: Color = Color.WHITE) {
+        b.setColor(tint)
         b.draw(tex, x, y, w, h)
     }
 
@@ -201,6 +202,8 @@ internal class MapPainter(
         }
         val hensByCell = colony.hens.groupBy { it.position }
         val settlersByCell = colony.colonists.groupBy { it.position }
+        val raid = colony.tradeRelations.conflict.raid
+        val soldiersByCell = raid?.soldiers.orEmpty().groupBy { it.position }
         val selectedEntityCell = colony.colonists.firstOrNull { it.id == selectedId }?.position
             ?: colony.hens.firstOrNull { it.id == selectedId }?.position
         val exteriorsByRow: MutableMap<Int, MutableList<Building>> =
@@ -229,7 +232,7 @@ internal class MapPainter(
                 !showRoofs ||
                     site.id == interiorId ||
                 (selectedEntityCell != null && selectedEntityCell in site.layout().footprint) ||
-                site.layout().footprint.any(hensByCell::containsKey)
+                site.layout().footprint.any { it in hensByCell || it in soldiersByCell }
             ) {
                 drawInterior(b, site, floors, colony.doors.getValue(site.id))
             } else {
@@ -326,6 +329,18 @@ internal class MapPainter(
                         small.draw(b, "z", x(c) + tile * .73f, y(c) + tile * 1.04f)
                     }
                 }
+                val soldiers = soldiersByCell[c].orEmpty()
+                for ((index, soldier) in soldiers.withIndex()) {
+                    val sharing = soldiers.size > 1
+                    val offset = if (sharing) -.04f + .52f * index else .12f
+                    val width = if (sharing) .56f else .77f
+                    val height = if (sharing) .85f else 1f
+                    val tint = if (soldier.attacking) "ffb196" else "ffffff"
+                    sprite(
+                        b, art.valleySoldier, x(c) + tile * offset, y(c) + tile * .05f,
+                        tile * width, tile * height, color(tint),
+                    )
+                }
             }
         }
         if (!scenery) {
@@ -343,6 +358,12 @@ internal class MapPainter(
             }
         }
         if (selectedCell != null) outline(b, selectedCell, "ffdf93", 2f)
+        if (!scenery) {
+            for (site in colony.buildings) {
+                if (site.id != raid?.postId && (site.type != BuildingType.TRADE_POST || site.condition > 0)) continue
+                if (site.origin.x in x0..x1 && site.origin.y in y0..y1) drawTradePostStatus(b, site, raid)
+            }
+        }
         val conversation = colony.lastConversation
         if (!scenery && conversation != null && world.tick - conversation.tick < CHAT_MARKER_TICKS) {
             val position = colony.colonists.first { it.id == conversation.initiatorId }.position
@@ -354,6 +375,27 @@ internal class MapPainter(
             }
         }
         b.setColor(Color.WHITE)
+    }
+
+    private fun drawTradePostStatus(b: Batch, site: Building, raid: Raid?) {
+        val cell = site.origin
+        val status = when {
+            site.condition == 0 -> "Fuera de servicio"
+            raid?.enteredAt == null -> "Movilización"
+            raid.soldiers.any { it.attacking } -> "Ataque"
+            raid.blocked -> "Paso bloqueado"
+            else -> "Incursión"
+        }
+        val tint = if (status == "Movilización") "f6c16f" else "f67a66"
+        outline(b, cell, tint, 2f)
+        val barWidth = tile * .8f
+        val healthWidth = barWidth * site.condition / ColonySnapshot.FULL_CONDITION
+        rect(b, x(cell) + tile * .1f, y(cell) + 3f, barWidth, 4f, "34282b")
+        rect(b, x(cell) + tile * .1f, y(cell) + 3f, healthWidth, 4f, tint)
+        if (tile >= 30f) {
+            small.setColor(color(tint))
+            small.draw(b, status, x(cell), y(cell) + tile + 14f)
+        }
     }
 
     private fun drawTrail(b: Batch, map: MapSnapshot, cell: Cell, intensity: Int) {

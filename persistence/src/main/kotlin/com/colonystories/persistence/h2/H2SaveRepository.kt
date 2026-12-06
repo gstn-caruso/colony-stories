@@ -100,7 +100,7 @@ class H2SaveRepository : SaveRepository {
                     ColonyTables.create(connection)
                 } else if (schema < SCHEMA_VERSION) {
                     // H2 commits DDL separately. The version and all save data still commit together below.
-                    ColonyTables.createPartnerSchema(connection)
+                    ColonyTables.upgradeTradeSchema(connection)
                 }
                 connection.autoCommit = false
                 try {
@@ -187,6 +187,9 @@ class H2SaveRepository : SaveRepository {
                                         hasValleyInventory = schema >= VALLEY_INVENTORY_SCHEMA_VERSION,
                                         hasPartners = schema >= TRADE_PARTNERS_SCHEMA_VERSION,
                                         hasEmbargoDeadline = schema >= EMBARGO_DEADLINE_SCHEMA_VERSION,
+                                        hasTradeConflict = schema >= TRADE_CONFLICT_SCHEMA_VERSION,
+                                        hasTradeRoutes = schema >= TRADE_ROUTES_SCHEMA_VERSION,
+                                        hasLoadingCrew = schema >= TRADE_CREW_SCHEMA_VERSION,
                                     ),
                                     catalog,
                                     identifyStacks = false,
@@ -255,7 +258,10 @@ class H2SaveRepository : SaveRepository {
 
     companion object {
         private const val EMBARGO_DEADLINE_SCHEMA_VERSION = 27
-        private const val SCHEMA_VERSION = EMBARGO_DEADLINE_SCHEMA_VERSION
+        private const val TRADE_CONFLICT_SCHEMA_VERSION = 28
+        private const val TRADE_ROUTES_SCHEMA_VERSION = 29
+        private const val TRADE_CREW_SCHEMA_VERSION = 30
+        private const val SCHEMA_VERSION = TRADE_CREW_SCHEMA_VERSION
         private const val TRADE_PARTNERS_SCHEMA_VERSION = 26
         private const val VALLEY_INVENTORY_SCHEMA_VERSION = 25
         private const val OLDEST_SCHEMA_VERSION = 24

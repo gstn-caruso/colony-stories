@@ -28,11 +28,13 @@ import com.colonystories.desktop.art.PixelArt
 import com.colonystories.desktop.art.PixelArt.CommandIcon
 import com.colonystories.desktop.hud.description
 import com.colonystories.desktop.hud.ColonyHeader
+import com.colonystories.desktop.hud.CommercePanel
 import com.colonystories.desktop.hud.HudPanelPosition
 import com.colonystories.desktop.hud.ResidentsPanel
 import com.colonystories.desktop.hud.ResidentsPanel.View as ResidentsView
 import com.colonystories.desktop.inspection.ColonistInspector
 import com.colonystories.desktop.inspection.EMBARGO_REOPENED
+import com.colonystories.desktop.inspection.EMBARGO_REOPENED_EARLY
 import com.colonystories.desktop.inspection.MapSelectionDetails
 import com.colonystories.desktop.inspection.TradeInspector
 import com.colonystories.desktop.inspection.description
@@ -54,6 +56,7 @@ import com.colonystories.simulation.construction.BuildingType
 import com.colonystories.simulation.construction.RoomPlan
 import com.colonystories.simulation.economy.StockPriority
 import com.colonystories.simulation.economy.trade.TradeEmbargo
+import com.colonystories.simulation.economy.trade.TradePartner
 import com.colonystories.simulation.map.Cell
 import com.colonystories.simulation.world.WorldSnapshot
 import com.colonystories.simulation.world.WorldState
@@ -170,6 +173,7 @@ internal class ColonyGame(
     private var showRoofs = false
     private var showInterior = false
     private var residentsView: ResidentsView? = null
+    private var commerceOpen = false
     private var rotation = 0
     private val display = WindowDisplay(useXWayland)
     private var tool = Tool.INSPECT
@@ -199,6 +203,7 @@ internal class ColonyGame(
     private var rightScroll: ScrollPane? = null
     private var bar: Table? = null
     private var residentsPanel: ResidentsPanel? = null
+    private var commercePanel: CommercePanel? = null
     private var minimapPanel: Table? = null
     private var minimapExpanded = true
     private var minimapInFront = false
@@ -344,6 +349,7 @@ internal class ColonyGame(
         personId = buildingId
         henId = 0
         residentsView = null
+        commerceOpen = false
         minimapExpanded = true
         showInterior = false
         showRoofs = false
@@ -375,6 +381,7 @@ internal class ColonyGame(
         buildHeader()
         buildToolbar()
         residentsPanel = null
+        commercePanel = null
         rightPanel = null
         rightScroll = null
         inspectorSubject = null
@@ -382,7 +389,9 @@ internal class ColonyGame(
         tradeInspector.clearControls()
         colonistInspector = null
         val residents = residentsView
-        if (residents != null) {
+        if (commerceOpen) {
+            buildCommerce()
+        } else if (residents != null) {
             buildResidents(residents)
         } else if (tool != Tool.INSPECT || selected != null || personId != 0L || henId != 0L) {
             buildInspector()
@@ -403,7 +412,7 @@ internal class ColonyGame(
     }
 
     private fun buildHeader() {
-        header = ColonyHeader(ui, art, snapshot.name, colonyView.colonists.size, residentsView != null) { action ->
+        header = ColonyHeader(ui, art, snapshot.name, colonyView.colonists.size, residentsView != null, commerceOpen) { action ->
             when (action) {
                 ColonyHeader.Action.RESIDENTS -> {
                     if (residentsView == null) {
@@ -414,12 +423,47 @@ internal class ColonyGame(
                     }
                     hud()
                 }
+                ColonyHeader.Action.COMMERCE -> {
+                    if (commerceOpen) {
+                        commerceOpen = false
+                    } else {
+                        setTool(Tool.INSPECT, rebuildHud = false)
+                        commerceOpen = true
+                    }
+                    hud()
+                }
                 ColonyHeader.Action.TOGGLE_PAUSE -> togglePause()
                 ColonyHeader.Action.CYCLE_SPEED -> cycleSpeed()
                 ColonyHeader.Action.MENU -> saveScreen("")
             }
         }
         stage.addActor(header.actor)
+    }
+
+    private fun buildCommerce() {
+        val panel = openRightPanel("Comercio") {
+            commerceOpen = false
+            hud()
+        }
+        val content = CommercePanel(ui, SCROLL_GUTTER, ::inspectTradePost)
+        commercePanel = content
+        addRightScroll(panel, content.scroll)
+        panel.add(ui.compactButton("Ver crónica", false, ::openTradeChronicle)).height(32f).padTop(7f).row()
+    }
+
+    private fun inspectTradePost(id: Long) {
+        val post = colonyView.buildings.firstOrNull { it.id == id && it.type == BuildingType.TRADE_POST } ?: return
+        setTool(Tool.INSPECT, rebuildHud = false)
+        buildingId = post.id
+        selected = post.origin
+        map.centerOn(post.origin.x + .5f, post.origin.y + .5f)
+        hud()
+    }
+
+    private fun openTradeChronicle() {
+        commerceOpen = false
+        residentsView = ResidentsView.CHRONICLE
+        hud()
     }
 
     private fun buildResidents(view: ResidentsView) {
@@ -816,23 +860,19 @@ internal class ColonyGame(
         }
         val dismantling = colonyView.dismantling.containsKey(buildingId)
         if (site.type == BuildingType.TRADE_POST && !dismantling) {
-            tradeInspector.addControls(side, ::hud, ::updateHud, {
-                val previousEmbargo = colonyView.tradeRelations.embargo
-                val text = tradeInspector.submit(
-                    colonyView.tradePact,
-                    site.id,
-                    cancel = { session.order(Trade.CANCEL) { Trade.Request(it, site.id) } },
-                    vote = { reserve -> session.order(Trade.VOTE) { Trade.Proposal(it, site.id, reserve, tradeInspector.partner) } },
+            if (site.id in colonyView.tradeRelations.routes) {
+                tradeInspector.addControls(
+                    side, site.id, ::updateHud,
+                    onSubmit = { submitTrade(site.id) },
+                    onNegotiate = { orderDiplomacy(Trade.NEGOTIATE, site.id) },
+                    onSuspendJunco = { orderDiplomacy(Trade.SUSPEND_JUNCO, site.id) },
+                    onChronicle = ::openTradeChronicle,
                 )
-                if (text != null) {
-                    feedback = text
-                    announceEmbargo(previousEmbargo, text)
-                    refreshMap()
-                    updateHud()
+            } else {
+                for (partner in TradePartner.entries) {
+                    val button = ui.compactButton(partner.label, false) { assignTradeRoute(site.id, partner) }
+                    side.add(button).height(32f).padTop(6f).row()
                 }
-            }) {
-                residentsView = ResidentsView.CHRONICLE
-                hud()
             }
         }
         if (site.type == BuildingType.BED && !dismantling) {
@@ -878,6 +918,39 @@ internal class ColonyGame(
             .row()
     }
 
+    private fun submitTrade(postId: Long) {
+        val previousEmbargo = colonyView.tradeRelations.embargo
+        val route = colonyView.tradeRelations.routes.getValue(postId)
+        val text = tradeInspector.submit(
+            colonyView.tradePact,
+            postId,
+            cancel = { session.order(Trade.CANCEL) { Trade.Request(it, postId) } },
+            vote = { reserve -> session.order(Trade.VOTE) { Trade.Proposal(it, postId, reserve, route.partner, tradeInspector.load) } },
+        ) ?: return
+        feedback = text
+        refreshMap()
+        announceEmbargo(previousEmbargo, text)
+        updateHud()
+    }
+
+    private fun assignTradeRoute(postId: Long, partner: TradePartner) {
+        if (!session.order(Trade.ASSIGN_ROUTE) { Trade.Request(it, postId, partner) }) return
+        refreshMap()
+        hud()
+    }
+
+    private fun orderDiplomacy(command: UseCases.Command<Trade.Request, Boolean>, postId: Long) {
+        val previous = colonyView.tradeRelations.conflict.history
+        if (!session.order(command) { Trade.Request(it, postId) }) {
+            if (command == Trade.NEGOTIATE) say("Valle del Sauce rechazó el pedido de reapertura.")
+            return
+        }
+        refreshMap()
+        val history = colonyView.tradeRelations.conflict.history
+        if (history != previous) history.lastOrNull()?.let { feedback = it.description() }
+        updateHud()
+    }
+
     private fun setDoor(open: Boolean) {
         if (
             session.order(Blueprints.SET_DOOR_OPEN) { DoorRequest(it, buildingId, open) }
@@ -920,6 +993,7 @@ internal class ColonyGame(
         header.update(reading, resources, session.playbackStatus(), colonyView.colonists.size)
 
         residentsPanel?.update(snapshot)
+        commercePanel?.update(snapshot)
         updateInspector()
         layoutRightPanel()
         val blocked = if (embargoFeedbackTime <= 0f && tool == Tool.BUILD)
@@ -958,9 +1032,9 @@ internal class ColonyGame(
                 val activity = session.query(Inspection.ACTIVITY) { ActivityRequest(it, person) }
                 inspector.updateStatus(person, activity, resources)
                 val politics = colonyView.tradePolitics
-                val reaction = politics.lastReaction(person.id)
-                val motive = politics.activeReaction(person.id, snapshot.tick)?.kind?.workMotive
-                inspector.updateTradeReaction(reaction?.description(), motive)
+                val active = politics.activeReaction(person.id, snapshot.tick, colonyView.tradeRelations.conflict.tension)
+                val reaction = active ?: politics.lastReaction(person.id)
+                inspector.updateTradeReaction(reaction?.description(), active?.kind?.workMotive)
             }
             ColonistInspector.Section.PROFESSION -> inspector.updateProfession(person)
             ColonistInspector.Section.RELATIONSHIPS -> inspector.updateRelationships(person, colonyView)
@@ -1051,8 +1125,13 @@ internal class ColonyGame(
                 val site = currentBuilding()
                 val tradeStatus =
                     if (site.type == BuildingType.TRADE_POST && site.complete && site.id !in colonyView.dismantling) {
-                        val offer = session.query(Trade.OFFER) { Trade.Request(it, site.id, tradeInspector.partner) }
-                        tradeInspector.describe(offer, snapshot, site.id, resources)
+                        val route = colonyView.tradeRelations.routes[site.id]
+                        if (route == null) {
+                            "Elegí el socio al que quedará dedicado este puesto."
+                        } else {
+                            val offer = session.query(Trade.OFFER) { Trade.Request(it, site.id, route.partner, tradeInspector.load) }
+                            tradeInspector.describe(offer, snapshot, site.id, resources)
+                        }
                     } else ""
                 selectionDetails.building(site, selected, session, snapshot, resources, tradeStatus)
             }
@@ -1104,6 +1183,7 @@ internal class ColonyGame(
         henId = 0
         buildingId = 0
         residentsView = null
+        commerceOpen = false
         showInterior = false
         selected = null
         feedback = ""
@@ -1114,6 +1194,7 @@ internal class ColonyGame(
         tool = next
         if (next.isGathering()) gatheringTool = next
         residentsView = null
+        commerceOpen = false
         resetTrace()
         roomDraft = null
         buildingId = 0
@@ -1266,6 +1347,7 @@ internal class ColonyGame(
         when (tool) {
             Tool.INSPECT -> {
                 residentsView = null
+                commerceOpen = false
                 val selection =
                     session.query(Inspection.INSPECT_CELL) { CellRequest(it, to, personId, colonyView, henId) }
                 if (selection.personId != 0L) {
@@ -1539,7 +1621,9 @@ internal class ColonyGame(
                 add(embargo.startDescription())
             }
             embargo.outcome?.takeIf { previous?.outcome == null }?.let { add(it.description()) }
-            if (embargo.reopened && previous?.reopened != true) add(EMBARGO_REOPENED)
+            if (embargo.reopened && previous?.reopened != true) {
+                add(if (embargo.earlyReopenedAt == null) EMBARGO_REOPENED else EMBARGO_REOPENED_EARLY)
+            }
         }.joinToString("\n")
         embargoFeedbackTime = FEEDBACK_SECONDS
     }
@@ -1560,6 +1644,8 @@ internal class ColonyGame(
             val wasPlan = buildingId != 0L && !previous.buildings.first { it.id == buildingId }.complete
             refreshMap()
             announceEmbargo(previous.tradeRelations.embargo)
+            val history = colonyView.tradeRelations.conflict.history
+            if (history != previous.tradeRelations.conflict.history) history.lastOrNull()?.let { feedback = it.description() }
             if (previous.lastConversation != colonyView.lastConversation) residentsPanel?.updateConversation(colonyView)
             if (buildingId != 0L && colonyView.buildings.none { it.id == buildingId }) {
                 var exposed = layerAt(false)
