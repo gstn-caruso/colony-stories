@@ -4,6 +4,7 @@ import com.colonystories.simulation.animals.EggNests
 import com.colonystories.simulation.colony.ColonySnapshot
 import com.colonystories.simulation.colony.ColonySnapshot.Colonist
 import com.colonystories.simulation.colony.ColonySnapshot.Job
+import com.colonystories.simulation.colony.ColonySnapshot.Role
 import com.colonystories.simulation.colony.work.WorkReservations
 import com.colonystories.simulation.construction.ColonyBuildings
 import com.colonystories.simulation.content.ContentCatalog
@@ -96,6 +97,8 @@ internal class Economy(
     fun hasPlot(cell: Cell?): Boolean {
         return foodPlots.containsKey(cell)
     }
+
+    fun harvestProfession(cell: Cell?): Role = if (hasPlot(cell)) Role.FARM else Role.GATHER
 
     fun hasStockpile(cell: Cell?): Boolean {
         return stockpiles.containsKey(cell)

@@ -234,6 +234,31 @@ internal class ConstructionMvpTest {
     }
 
     @Test
+    fun dismantlingReturnsTheCatalogMaterialAndTheSeparateRepairStock() {
+        val standard = ContentCatalog.STANDARD
+        val type = BuildingType.WALL
+        val stoneWall = standard.buildings.getValue(type).copy(material = Resource.STONE, units = 4)
+        val catalog = ContentCatalog(
+            standard.terrain, standard.buildings + (type to stoneWall), standard.deposits, standard.crops,
+            standard.items, standard.professions, standard.hens, standard.scenarios,
+        )
+        val wall = Building(3, type, Cell(3, 2), 0, true, 1, 0, 7000, definition = stoneWall)
+        val state = ColonySnapshot(
+            emptyMap(), emptyMap(), emptyMap(), emptyMap(), listOf(wall),
+            listOf(worker(1, Cell(2, 2)), worker(2, Cell(4, 2))),
+        )
+        val world = fixture(WorldMap(8, 8, Terrain.GRASS), state, catalog)
+        val colony = world.colony()
+
+        assertEquals(mapOf(Resource.STONE to 2, Resource.WOOD to 1), colony.salvageMaterials(wall.id))
+        assertTrue(colony.designateDismantling(wall.id))
+        advanceWithReloadCheck(world, "pared-de-piedra", 2)
+        until(world) { colony.buildingAt(wall.origin) == null }
+        assertEquals(2, total(world, Resource.STONE))
+        assertEquals(1, total(world, Resource.WOOD))
+    }
+
+    @Test
     fun dismantlingWaitsForAllOutputsAndPreservesEggsRepairsAndDepotPiles() {
         val map = WorldMap(16, 12, Terrain.GRASS)
         val first = Cell(0, 5)
@@ -264,6 +289,7 @@ internal class ConstructionMvpTest {
         val world: WorldState = fixture(map, state)
         val colony = world.colony()
 
+        assertEquals(mapOf(Resource.WOOD to 4, Resource.FOOD to 4), colony.salvageMaterials(coop.id))
         assertTrue(colony.designateDismantling(coop.id))
         until(world) { colony.snapshot().dismantling.getOrDefault(coop.id, 0) > 0 }
         assertTrue(colony.cancelDismantling(coop.id))
@@ -313,7 +339,7 @@ internal class ConstructionMvpTest {
     }
 
     companion object {
-        private fun fixture(map: WorldMap, colony: ColonySnapshot): WorldState {
+        private fun fixture(map: WorldMap, colony: ColonySnapshot, catalog: ContentCatalog = ContentCatalog.STANDARD): WorldState {
             return restore(
                 WorldSnapshot(
                     "Prueba de construcción",
@@ -325,6 +351,7 @@ internal class ConstructionMvpTest {
                     map.snapshot(),
                     mutableListOf<ScheduledCommand>(),
                     colony,
+                    catalog,
                 )
             )
         }

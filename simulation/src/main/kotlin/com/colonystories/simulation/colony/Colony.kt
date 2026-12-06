@@ -15,11 +15,11 @@ import com.colonystories.simulation.colony.ColonySnapshot.DoorState
 import com.colonystories.simulation.colony.ColonySnapshot.Job
 import com.colonystories.simulation.colony.ColonySnapshot.JobReason
 import com.colonystories.simulation.colony.ColonySnapshot.PendingReturn
-import com.colonystories.simulation.colony.ColonySnapshot.ProfessionInterest
 import com.colonystories.simulation.colony.ColonySnapshot.Role
 import com.colonystories.simulation.colony.social.ColonySocial
 import com.colonystories.simulation.colony.social.Relationship.FoodGesture
 import com.colonystories.simulation.colony.work.WorkReservations
+import com.colonystories.simulation.colony.work.WorkSelection
 import com.colonystories.simulation.construction.BuildingType
 import com.colonystories.simulation.construction.ColonyBuildings
 import com.colonystories.simulation.construction.ConstructionPlanning
@@ -74,6 +74,7 @@ internal constructor(
     )
     private val social = ColonySocial(state, seed, ::withinTwoWalkableSteps)
     private val trade: ColonyTrade
+    private val workSelection: WorkSelection
 
     init {
         economy =
@@ -88,6 +89,7 @@ internal constructor(
                 ::allocateStackId,
             )
         trade = ColonyTrade(state, buildings, economy, navigation, reservations)
+        workSelection = WorkSelection(seed, economy, trade)
         construction = ConstructionPlanning(map, catalog, buildings, economy.view(), people.values, ::anyoneCanReach)
         for (person in state.colonists) {
             people.put(person.id, person)
@@ -215,35 +217,6 @@ internal constructor(
             val work = availableWork(person, profession, access)
             if (work == null) Int.MAX_VALUE else access.distance(work.nextGoal())
         }
-
-    private data class WorkChoice(
-        val job: Job,
-        val profession: Role,
-        val interest: Int,
-        val duty: Int,
-        val hunger: Int,
-        val substitution: Int,
-        val reactionPoints: Int,
-        val experience: Int,
-        val distance: Int,
-    ) {
-        fun score(): Int {
-            return interest + duty + hunger + substitution + reactionPoints
-        }
-
-        fun label(): String {
-            val goal = checkNotNull(job.nextGoal())
-            val action = if (job.action == Action.HARVEST) " · Comida" else ""
-            return profession.label + action + " (" + goal.x + ", " + goal.y + ")"
-        }
-
-        companion object {
-            val ORDER =
-                compareByDescending(WorkChoice::score)
-                    .thenByDescending(WorkChoice::experience)
-                    .thenBy(WorkChoice::distance)
-        }
-    }
 
     fun markTree(cell: Cell, marked: Boolean): Boolean {
         if (!economy.markTree(cell, marked)) return false
@@ -1192,140 +1165,12 @@ internal constructor(
 
     private fun chooseWork(person: Colonist, tick: Long): Colonist {
         val access = navigation.routesFrom(person.position)
-        val own = person.role
-        val interests = person.professionInterests(seed)
-        val boldness = person.boldness(seed)
-        val requiredGap = if (boldness <= 1) 3 else if (boldness == 2) 2 else 1
-        val hungry = person.hunger >= ColonySnapshot.HUNGER_CRITICAL / 2
-        val repressed = person.mind.dynamics.isRepressed(tick)
-        val meal =
-            if (hungry || repressed)
-                economy.meal(
-                    person,
-                    access::distance,
-                )
-            else null
-        val lacksMeal = hungry && meal == null
-        val returns =
-            repressed &&
-                (meal == null ||
-                    economy.isOnlyFreeRation(
-                        meal,
-                        access::distance,
-                    ))
-        val duty = min(2, person.effectiveDuty(seed, tick))
-        val reaction = trade.politics.activeReaction(person.id, tick)?.kind
-        val candidates: ArrayList<WorkChoice> = ArrayList<WorkChoice>()
-        var ownScore: Int? = null
-        fun consider(job: Job, profession: Role) {
-            val choice = workChoice(
-                person, access, interests, profession, job, lacksMeal, returns,
-                if (profession == own) duty else 0,
-                trade.reactionWeight(reaction, job),
-            )
-            candidates.add(choice)
-            if (profession == own) {
-                val score = choice.score()
-                ownScore = max(ownScore ?: score, score)
-            }
+        val choice = workSelection.choose(person, tick, access) { profession, reaction ->
+            availableWork(person, profession, access, reaction)
         }
-        for (profession in Role.PROFESSIONS) {
-            val job = availableWork(person, profession, access, reaction)
-            if (job != null) consider(job, profession)
-            if (profession == Role.HAUL && reaction == TradePolitics.Reaction.Kind.ANGER) {
-                val shipment = trade.transferJob(person, access)
-                if (shipment != null) consider(shipment, profession)
-            }
-            if (
-                (lacksMeal || returns) &&
-                    person.cargo == 0 &&
-                    (profession == Role.GATHER || profession == Role.FARM)
-            ) {
-                val harvest =
-                    economy.harvestJob(
-                        person,
-                        access::distance,
-                        { cell: Cell -> harvestProfession(cell) == profession },
-                    )
-                if (harvest != null && harvest != job) {
-                    consider(harvest, profession)
-                }
-            }
-        }
-
-        val minimumToDeviate = ownScore?.plus(requiredGap)
-        var best: WorkChoice? = null
-        val scores = ArrayList<String>()
-        for (candidate in candidates) {
-            val eligible = candidate.profession == own || minimumToDeviate == null ||
-                candidate.score() >= minimumToDeviate
-            val reactionScore = when {
-                candidate.reactionPoints < 0 -> " − enojo por el trueque ${-candidate.reactionPoints}"
-                candidate.reactionPoints > 0 ->
-                    " + ${checkNotNull(reaction).label.lowercase()} por el trueque ${candidate.reactionPoints}"
-                else -> ""
-            }
-            scores.add(
-                (candidate.label() +
-                    " · " +
-                    candidate.score() +
-                    " = interés " +
-                    candidate.interest +
-                    " + ideal del oficio " +
-                    candidate.duty +
-                    " + presión por comer " +
-                    candidate.hunger +
-                    (if (candidate.substitution > 0)
-                        " + retorno de lo reprimido " + candidate.substitution
-                    else "") +
-                    reactionScore +
-                    " · " +
-                    candidate.experience +
-                    " XP · ruta " +
-                    candidate.distance +
-                    (if (eligible) "" else " · no supera el umbral para cambiar de oficio"))
-            )
-            if (!eligible) continue
-            if (best == null || WorkChoice.ORDER.compare(candidate, best) < 0) best = candidate
-        }
-        if (best == null) {
-            val idle = idleJob(person)
-            return if (idle == person.job) person else person.assign(idle)
-        }
-        val reason: JobReason
-        if (own == Role.FREE) reason = JobReason.AVAILABLE_WORK
-        else if (best.profession == own) reason = JobReason.OWN_PROFESSION
-        else reason = if (ownScore == null) JobReason.HELPING else JobReason.PREFERRED_WORK
-        var unconscious =
-            ((if (lacksMeal) "Ello · exigencia de satisfacción alimentaria\n" else "") +
-                "Superyó · ideal del oficio " +
-                person.duty(seed) +
-                " + culpa inconsciente " +
-                person.mind.dutyGuilt(tick) +
-                " · bonificación máxima 2")
-        if (returns)
-            unconscious +=
-                ("\nRetorno de lo reprimido · el deseo de guardar comida para sí favorece " +
-                    "recolectar para la colonia ante la escasez")
-        val decision =
-            MindState.Trace(
-                tick,
-                ("Hambre " +
-                    person.hunger +
-                    (if (lacksMeal) " · buscó una ración y no encontró" else "")),
-                reaction?.workMotive.orEmpty(),
-                unconscious,
-                (scores.joinToString("\n") +
-                    "\nOsadía " +
-                    boldness +
-                    " · umbral para otro oficio " +
-                    (minimumToDeviate ?: 0) +
-                    "\nDesempate · experiencia, distancia, orden de oficio"),
-                "Eligió " + best.label() + ".",
-            )
-        var mind = person.mind.withTrace(Decision.WORK, decision)
-        if (best.substitution > 0) mind = mind.pursueSubstitution(best.job.destination)
-        return person.assign(best.job.withReason(reason)).withMind(mind)
+        if (choice != null) return choice
+        val idle = idleJob(person)
+        return if (idle == person.job) person else person.assign(idle)
     }
 
     private fun availableWork(
@@ -1342,7 +1187,7 @@ internal constructor(
                         economy.harvestJob(
                             person,
                             access::distance,
-                            { cell: Cell -> harvestProfession(cell) == profession },
+                            { cell: Cell -> economy.harvestProfession(cell) == profession },
                         ),
                         economy.quarryJob(
                             person,
@@ -1358,7 +1203,7 @@ internal constructor(
                     economy.harvestJob(
                         person,
                         access::distance,
-                        { cell: Cell -> harvestProfession(cell) == profession },
+                        { cell: Cell -> economy.harvestProfession(cell) == profession },
                     )
 
                 Role.LUMBER ->
@@ -1416,10 +1261,6 @@ internal constructor(
             if (candidateWeight != currentWeight) return if (candidateWeight > currentWeight) candidate else best
         }
         return closer(best, candidate, access)
-    }
-
-    private fun harvestProfession(cell: Cell?): Role {
-        return if (economy.hasPlot(cell)) Role.FARM else Role.GATHER
     }
 
     private fun idleJob(person: Colonist): Job {
@@ -1536,7 +1377,7 @@ internal constructor(
             for (cell in layout.footprint) {
                 if (
                     (!site.type.isFloor || economy.hasBush(cell)) &&
-                        harvestProfession(cell) == profession &&
+                        economy.harvestProfession(cell) == profession &&
                         access.distance(cell) >= 0 &&
                         economy.canHarvest(person, cell, true)
                 ) {
@@ -1631,21 +1472,24 @@ internal constructor(
         return Job(Action.DISMANTLE, site.id, null, stand, 0)
     }
 
-    private fun salvageDrops(site: Building, stand: Cell): Map<Cell, ItemStack>? {
+    fun salvageMaterials(buildingId: Long): Map<Resource, Int> =
+        salvageMaterials(buildings.requireSite(buildingId))
+
+    private fun salvageMaterials(site: Building): Map<Resource, Int> {
+        require(site.complete) { "Solo se pueden recuperar materiales de una obra terminada" }
         val layout: BuildingType.Layout = buildings.layout(site.id)
         val products = EnumMap<Resource, Int>(Resource::class.java)
-        products.put(site.definition.material, site.definition.salvage)
-        if (site.delivered > 0)
-            products.merge(site.material(), site.delivered) { a: Int, b: Int ->
-                Integer.sum(
-                    a,
-                    b,
-                )
-            }
-        if (site.type == BuildingType.COOP)
-            products.put(Resource.FOOD, checkNotNull(economy.plotAt(layout.inside.first())).units)
-        return planReturns(stand, layout.footprint, products, site.importedWood)
+        products[site.definition.material] = site.definition.salvage
+        if (site.delivered > 0) products.merge(site.material(), site.delivered, Int::plus)
+        if (site.type == BuildingType.COOP) {
+            val eggs = checkNotNull(economy.plotAt(layout.inside.first())).units
+            if (eggs > 0) products.merge(Resource.FOOD, eggs, Int::plus)
+        }
+        return products
     }
+
+    private fun salvageDrops(site: Building, stand: Cell): Map<Cell, ItemStack>? =
+        planReturns(stand, buildings.layout(site.id).footprint, salvageMaterials(site), site.importedWood)
 
     private fun hasSalvageSpace(site: Building, stands: List<Cell>): Boolean {
         val checked: MutableList<Cell> = ArrayList<Cell>()
@@ -1764,7 +1608,7 @@ internal constructor(
             }
 
             Action.HARVEST -> {
-                val profession: Role = harvestProfession(job.destination)
+                val profession: Role = economy.harvestProfession(job.destination)
                 val units: Int =
                     economy.harvest(job.destinationCell, person.id, job.buildingId != 0L, emergency)
                 if (units < 0) return person
@@ -2166,7 +2010,7 @@ internal constructor(
             when (job.action) {
                 Action.CHOP -> "talar"
                 Action.HARVEST ->
-                    if (harvestProfession(job.destination) == Role.FARM) "cosechar"
+                    if (economy.harvestProfession(job.destination) == Role.FARM) "cosechar"
                     else "recolectar"
                 Action.QUARRY -> "extraer piedra"
                 Action.PICK_UP,
@@ -2252,33 +2096,6 @@ internal constructor(
             return layout.bedEntrances()
                 .filter { cell: Cell -> access.distance(cell) >= 0 }
                 .minByOrNull(access::distance)
-        }
-
-        private fun workChoice(
-            person: Colonist,
-            access: Routes,
-            interests: MutableMap<Role, ProfessionInterest>,
-            profession: Role,
-            job: Job,
-            lacksMeal: Boolean,
-            returns: Boolean,
-            duty: Int,
-            reactionPoints: Int,
-        ): WorkChoice {
-            val hunger = if (lacksMeal && job.action == Action.HARVEST) 1 else 0
-            val substitution =
-                if (returns && job.action == Action.HARVEST && job.buildingId == 0L) 2 else 0
-            return WorkChoice(
-                job,
-                profession,
-                interests.get(profession)!!.ordinal,
-                duty,
-                hunger,
-                substitution,
-                reactionPoints,
-                person.experienceIn(profession),
-                access.distance(job.nextGoal()),
-            )
         }
 
         private fun closer(best: Job?, candidate: Job?, access: Routes): Job? {
