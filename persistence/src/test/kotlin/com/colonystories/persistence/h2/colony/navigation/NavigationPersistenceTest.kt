@@ -1,0 +1,234 @@
+package com.colonystories.persistence.h2.colony.navigation
+
+import com.colonystories.persistence.h2.H2SaveRepository
+import com.colonystories.simulation.colony.ColonySnapshot
+import com.colonystories.simulation.colony.ColonySnapshot.*
+import com.colonystories.simulation.economy.ItemStack
+import com.colonystories.simulation.economy.Resource
+import com.colonystories.simulation.economy.Stockpile
+import com.colonystories.simulation.map.Cell
+import com.colonystories.simulation.map.GroundWear
+import com.colonystories.simulation.map.MapSnapshot
+import com.colonystories.simulation.map.Terrain
+import com.colonystories.simulation.map.WorldMap
+import com.colonystories.simulation.navigation.NavigationSnapshot
+import com.colonystories.simulation.world.ScheduledCommand
+import com.colonystories.simulation.world.WorldSnapshot
+import com.colonystories.simulation.world.WorldState
+import com.colonystories.simulation.world.WorldState.Companion.restore
+import com.colonystories.usecases.saves.SaveException
+import com.colonystories.usecases.saves.SaveRepository
+import java.nio.file.Path
+import java.sql.Connection
+import java.sql.DriverManager
+import org.junit.jupiter.api.Assertions.*
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.function.Executable
+import org.junit.jupiter.api.io.TempDir
+
+internal class NavigationPersistenceTest {
+    @TempDir var directory: Path? = null
+
+    private val repository: SaveRepository = H2SaveRepository()
+
+    @Test
+    fun resumesAnUnfinishedSearchWithTheSameBudgetAndReservations() {
+        val file = directory!!.resolve("busqueda.mv.db")
+        val mark = Cell(50, 1)
+        val world = distantPickup(mapOf(mark to GroundWear(12, 1)))
+        world.advanceTicks(1)
+        assertEquals(
+            256,
+            navigation(world).search.count(NavigationSnapshot.Visit::explored),
+        )
+        assertTrue(
+            navigation(world).search.count { visit -> !visit.explored } > 1
+        )
+        assertEquals(1, navigation(world).search.first { it.cell == mark }.markedSteps)
+        assertEquals(ColonySnapshot.Action.PICK_UP, courier(world).job.action)
+        assertEquals(0, courier(world).cargo)
+        assertEquals(4, world.colony().snapshot().unitsAt(DISTANT_PILE, Resource.WOOD))
+
+        val resumed = roundTrip(file, world)
+        verifyContinuation(world, resumed, 317)
+        assertEquals(4, resumed.colony().snapshot().unitsAt(DISTANT_STORAGE, Resource.WOOD))
+    }
+
+    @Test
+    fun resumesBeforeMidnightWithFootstepsStillWaitingToBecomeWear() {
+        val storage = Cell(6, 1)
+        val firstMark = Cell(2, 1)
+        val wornGround = Cell(3, 1)
+        val map = withWear(corridor(8), mapOf(firstMark to GroundWear(0, 11), wornGround to GroundWear(22, 3)))
+        val courier = Colonist(1, "Alba", START, Role.HAUL, 4, Job(Action.DELIVER, 0, null, storage, 4))
+        val world = fixture(map, courier, emptyMap(), storage, tick = 76)
+        world.advanceTicks(3)
+        assertEquals(GroundWear(0, 12), world.snapshot().map.groundWear[firstMark])
+
+        val resumed = roundTrip(directory!!.resolve("antes-de-medianoche.mv.db"), world)
+        verifyContinuation(world, resumed, 1)
+        val wear = resumed.snapshot().map.groundWear
+        assertEquals(GroundWear(12, 0), wear[firstMark])
+        assertEquals(GroundWear(24, 0), wear[wornGround])
+        assertEquals(GroundWear(0, 1), wear[Cell(5, 1)])
+        verifyContinuation(world, resumed, 122)
+    }
+
+    @Test
+    fun resumesTheSecondTickOfASlowStepAndThenTheRestOfTheDelivery() {
+        val file = directory!!.resolve("entrega.mv.db")
+        val sand = Cell(2, 1)
+        val storage = Cell(6, 1)
+        val map: WorldMap = corridor(8)
+        map.setTerrain(sand.x, sand.y, Terrain.SAND)
+        val person =
+            Colonist(
+                1,
+                "Alba",
+                START,
+                ColonySnapshot.Role.HAUL,
+                4,
+                Job(ColonySnapshot.Action.DELIVER, 0, null, storage, 4),
+            )
+        val world: WorldState = Companion.fixture(map, person, emptyMap(), storage)
+
+        world.advanceTicks(1)
+        assertEquals(START, courier(world).position)
+        assertEquals(1, navigation(world).stepTicks)
+        var resumed = roundTrip(file, world)
+        verifyContinuation(world, resumed, 1)
+        assertEquals(sand, courier(resumed).position)
+        assertEquals(0, navigation(resumed).stepTicks)
+        assertEquals(4, courier(resumed).cargo)
+
+        resumed = roundTrip(file, world)
+        verifyContinuation(world, resumed, 5)
+        assertEquals(4, resumed.colony().snapshot().unitsAt(storage, Resource.WOOD))
+        assertTrue(resumed.colony().snapshot().navigation.isEmpty())
+        assertEquals(0, courier(resumed).cargo)
+    }
+
+    @Test
+    @Throws(Exception::class)
+    fun failureWritingARouteRollsBackThePreviousSearchAndWorldTogether() {
+        val file = directory!!.resolve("navegacion-atomica.mv.db")
+        val world: WorldState = distantPickup()
+        world.advanceTicks(1)
+        val pending = world.snapshot()
+        repository.save(file, pending)
+        rawConnection(file).use { db ->
+            db.createStatement().use { sql ->
+                sql.execute(
+                    "ALTER TABLE navigation_cells ADD CONSTRAINT only_search CHECK (travel_ticks IS NOT NULL)"
+                )
+            }
+        }
+        world.advanceTicks(1)
+        assertFalse(navigation(world).route.isEmpty())
+        assertThrows<SaveException>(
+            SaveException::class.java,
+            Executable { repository.save(file, world.snapshot()) },
+        )
+        assertEquals(pending, repository.load(file))
+    }
+
+    private fun roundTrip(file: Path, world: WorldState): WorldState {
+        val snapshot = world.snapshot()
+        repository.save(file, snapshot)
+        val loaded = repository.load(file)
+        assertEquals(snapshot, loaded)
+        return restore(loaded)
+    }
+
+    companion object {
+        private val START = Cell(1, 1)
+        private val DISTANT_PILE = Cell(310, 1)
+        private val DISTANT_STORAGE = Cell(314, 1)
+
+        private fun verifyContinuation(uninterrupted: WorldState, resumed: WorldState, ticks: Int) {
+            for (elapsed in 1..ticks) {
+                uninterrupted.advanceTicks(1)
+                resumed.advanceTicks(1)
+                assertEquals(
+                    uninterrupted.snapshot(),
+                    resumed.snapshot(),
+                    "Diferencia después de " + elapsed + " ticks",
+                )
+            }
+        }
+
+        private fun distantPickup(wear: Map<Cell, GroundWear> = emptyMap()): WorldState {
+            val pickup = Job(ColonySnapshot.Action.PICK_UP, 0, DISTANT_PILE, DISTANT_STORAGE, 4)
+            val colonist = Colonist(1, "Alba", START, ColonySnapshot.Role.HAUL, 0, pickup)
+            val map: WorldMap = corridor(320)
+            for (x in 0..319) map.setTerrain(x, 0, Terrain.GRASS)
+            return Companion.fixture(
+                withWear(map, wear),
+                colonist,
+                mapOf(DISTANT_PILE to ItemStack(Resource.WOOD, 4)),
+                DISTANT_STORAGE,
+            )
+        }
+
+        private fun corridor(width: Int): WorldMap {
+            val map = WorldMap(width, 4, Terrain.WATER)
+            for (x in 0..<width) map.setTerrain(x, 1, Terrain.GRASS)
+            return map
+        }
+
+        private fun withWear(map: WorldMap, wear: Map<Cell, GroundWear>): WorldMap {
+            val snapshot = map.snapshot()
+            return WorldMap.restore(MapSnapshot(snapshot.width, snapshot.height, snapshot.terrain, wear))
+        }
+
+        private fun fixture(
+            map: WorldMap,
+            colonist: Colonist,
+            piles: Map<Cell, ItemStack>,
+            storage: Cell,
+            tick: Long = 0,
+        ): WorldState {
+            val other = Colonist(2, "Bruno", Cell(1, 3), ColonySnapshot.Role.FREE, 0, Job.IDLE)
+            val colony =
+                ColonySnapshot(
+                    emptyMap(),
+                    emptyMap(),
+                    piles,
+                    mapOf(storage to Stockpile.WOOD),
+                    mutableListOf<Building>(),
+                    listOf(colonist, other),
+                )
+            return restore(
+                WorldSnapshot(
+                    "Navegación",
+                    tick,
+                    3,
+                    42,
+                    42,
+                    1,
+                    map.snapshot(),
+                    mutableListOf<ScheduledCommand>(),
+                    colony,
+                )
+            )
+        }
+
+        private fun courier(world: WorldState): Colonist {
+            return world.colony().snapshot().colonists.first()
+        }
+
+        private fun navigation(world: WorldState): NavigationSnapshot {
+            return world.colony().snapshot().navigation.getValue(1L)
+        }
+
+        @Throws(Exception::class)
+        private fun rawConnection(file: Path): Connection {
+            val path = file.toAbsolutePath().toString()
+            return DriverManager.getConnection(
+                "jdbc:h2:file:" + path.substring(0, path.length - ".mv.db".length),
+                "sa",
+                "",
+            )
+        }
+    }
+}

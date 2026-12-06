@@ -1,0 +1,253 @@
+package com.colonystories.persistence.h2
+
+import com.colonystories.simulation.colonists.food.RationDecision
+import com.colonystories.simulation.colonists.food.ScarcityMemory
+import com.colonystories.simulation.colonists.mind.MindState
+import com.colonystories.simulation.colony.ColonySnapshot
+import com.colonystories.simulation.colony.ColonySnapshot.*
+import com.colonystories.simulation.construction.BuildingType
+import com.colonystories.simulation.economy.Resource
+import com.colonystories.simulation.economy.Stockpile
+import com.colonystories.simulation.economy.production.FoodPlot
+import com.colonystories.simulation.map.Cell
+import com.colonystories.simulation.map.MapSnapshot
+import com.colonystories.simulation.map.Terrain
+import com.colonystories.simulation.world.ScheduledCommand
+import com.colonystories.simulation.world.WorldCommand.SetTerrain
+import com.colonystories.simulation.world.WorldSnapshot
+import com.colonystories.simulation.world.WorldState.Companion.create
+import com.colonystories.simulation.world.WorldState.Companion.newColony
+import com.colonystories.simulation.world.WorldState.Companion.restore
+import com.colonystories.usecases.saves.SaveException
+import com.colonystories.usecases.saves.SaveRepository
+import com.colonystories.usecases.saves.SaveRepository.SavedColony
+import java.nio.file.Files
+import java.nio.file.Path
+import java.sql.Connection
+import java.sql.DriverManager
+import java.time.Instant
+import org.junit.jupiter.api.Assertions.*
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.function.Executable
+import org.junit.jupiter.api.io.TempDir
+
+internal class H2SaveRepositoryTest {
+    @TempDir var directory: Path? = null
+
+    private val repository: SaveRepository = H2SaveRepository()
+
+    @Test
+    @Throws(Exception::class)
+    fun roundTripPersistsTheCompleteInitialStateToDisk() {
+        val file = directory!!.resolve("una colonia/partida.mv.db")
+        val world = create("Colonia con ñ", 16, 16, Long.MIN_VALUE)
+        world.allocateEntityId()
+        world.nextRandomInt(100)
+        world.schedule(20, SetTerrain(2, 3, Terrain.STONE))
+        world.advanceTicks(10)
+        val expected = world.snapshot()
+
+        repository.save(file, expected)
+
+        assertTrue(Files.size(file) > 0)
+        assertEquals(expected, repository.load(file))
+    }
+
+    @Test
+    fun loadingMidScenarioPreservesTheContinuation() {
+        val file = directory!!.resolve("continuacion.mv.db")
+        val uninterrupted = create("Colonia", 8, 8, 42)
+        uninterrupted.schedule(25, SetTerrain(1, 1, Terrain.WATER))
+        uninterrupted.schedule(25, SetTerrain(1, 1, Terrain.STONE))
+        uninterrupted.schedule(40, SetTerrain(0, 0, Terrain.GRASS))
+        uninterrupted.advanceTicks(12)
+        repository.save(file, uninterrupted.snapshot())
+        val resumed = restore(repository.load(file))
+
+        for (i in 0..49) {
+            assertEquals(uninterrupted.nextRandomInt(100), resumed.nextRandomInt(100))
+        }
+        assertEquals(uninterrupted.allocateEntityId(), resumed.allocateEntityId())
+        uninterrupted.advanceTicks(50)
+        resumed.advanceTicks(50)
+        assertEquals(uninterrupted.snapshot(), resumed.snapshot())
+    }
+
+    @Test
+    fun replacingASnapshotDoesNotRetainOldCellsOrCommands() {
+        val file = directory!!.resolve("reemplazo.mv.db")
+        val larger = create("Anterior", 12, 12, 1)
+        larger.schedule(100, SetTerrain(1, 1, Terrain.WATER))
+        repository.save(file, larger.snapshot())
+        val smaller = create("Nueva", 2, 3, 2)
+        smaller.advanceTicks(3)
+
+        repository.save(file, smaller.snapshot())
+
+        assertEquals(smaller.snapshot(), repository.load(file))
+    }
+
+    @Test
+    @Throws(Exception::class)
+    fun aFailureAfterDeletingTheOldRowsRollsBackTheWholeSave() {
+        val file = directory!!.resolve("atomica.mv.db")
+        val repository = H2SaveRepository()
+        val world = newColony("Anterior", 42)
+        val original = world.snapshot()
+        repository.save(file, original)
+        val entries = repository.colonies(directory!!)
+        assertEquals(file, entries.single().file)
+        rawConnection(file).use { connection ->
+            connection.createStatement().use { statement ->
+                // Fail after writing the replacement colony row and its timestamp.
+                statement.execute(
+                    "ALTER TABLE colony_tiles ADD CONSTRAINT no_marks CHECK (marked IS NOT TRUE)"
+                )
+            }
+        }
+        world.advanceTicks(1)
+        assertTrue(world.colony().markTree(original.colony!!.trees.keys.first(), true))
+
+        assertThrows<SaveException>(
+            SaveException::class.java,
+            Executable { repository.save(file, world.snapshot()) },
+        )
+
+        assertEquals(original, repository.load(file))
+        assertEquals(entries, repository.colonies(directory!!))
+    }
+
+    @Test
+    @Throws(Exception::class)
+    fun incompatibleSchemasAreRejectedBeforeOverwritingTheSave() {
+        val file = directory!!.resolve("version.mv.db")
+        val initial = newColony("Anterior", 42).snapshot()
+        repository.save(file, initial)
+        assertEquals(file, repository.colonies(directory!!).single().file)
+        val current = directory!!.resolve("vigente.mv.db")
+        repository.save(current, initial)
+        rawConnection(file).use { connection ->
+            connection.createStatement().use { statement ->
+                statement.executeUpdate("UPDATE world_metadata SET schema_version = 22")
+            }
+        }
+        assertEquals(current, repository.colonies(directory!!).single().file)
+        assertThrows<SaveException>(SaveException::class.java, Executable { repository.load(file) })
+        assertThrows<SaveException>(
+            SaveException::class.java,
+            Executable {
+                repository.save(
+                    file,
+                    create("No debe reemplazar", 3, 3, 99).snapshot(),
+                )
+            },
+        )
+
+        rawConnection(file).use { connection ->
+            connection.createStatement().use { statement ->
+                statement
+                    .executeQuery(
+                        "SELECT schema_version, world_name, (SELECT COUNT(*) FROM map_cells) AS cells FROM world_metadata"
+                    )
+                    .use { row ->
+                        assertTrue(row.next())
+                        assertEquals(22, row.getInt("schema_version"))
+                        assertEquals("Anterior", row.getString("world_name"))
+                        assertEquals(initial.map.width * initial.map.height, row.getInt("cells"))
+                    }
+            }
+        }
+    }
+
+    @Test
+    fun loadingAMissingSaveDoesNotCreateAnEmptyDatabase() {
+        val file = directory!!.resolve("no-existe.mv.db")
+        assertThrows<SaveException>(SaveException::class.java, Executable { repository.load(file) })
+        assertFalse(Files.exists(file))
+    }
+
+    @Test
+    @Throws(Exception::class)
+    fun incompleteMapsAreRejectedOnLoad() {
+        val file = directory!!.resolve("incompleta.mv.db")
+        repository.save(file, soilFixture())
+        rawConnection(file).use { connection ->
+            connection.createStatement().use { statement ->
+                statement.executeUpdate("DELETE FROM map_cells WHERE cell_index = 1")
+            }
+        }
+        assertThrows<SaveException>(SaveException::class.java, Executable { repository.load(file) })
+    }
+
+    @Test
+    @Throws(Exception::class)
+    fun givenCabinWithoutDeliveredWood_whenLoadingWithWorkProgress_thenRejectsSave() {
+        val file = directory!!.resolve("cabana-corrupta.mv.db")
+        val world = newColony("Colonia", 42)
+        world.colony().place(BuildingType.CABIN, Cell(28, 33), 0)
+        repository.save(file, world.snapshot())
+        rawConnection(file).use { connection ->
+            connection.createStatement().use { statement ->
+                assertEquals(
+                    1,
+                    statement.executeUpdate(
+                        "UPDATE buildings SET progress = 1"
+                    ),
+                )
+            }
+        }
+        assertThrows<SaveException>(SaveException::class.java, Executable { repository.load(file) })
+    }
+
+    @Test
+    fun listingColoniesUsesSaveTimeAndPreservesSeparateFilesForEqualNames() {
+        val first = directory!!.resolve("primera.mv.db")
+        val second = directory!!.resolve("segunda.mv.db")
+        val repository = H2SaveRepository()
+        val initial = newColony("Bosque", 19).snapshot()
+        repository.save(first, initial)
+        rawConnection(first).use { db ->
+            db.createStatement().use { sql ->
+                sql.executeUpdate(
+                    "UPDATE colony SET saved_at = TIMESTAMP WITH TIME ZONE '2020-03-05 06:07:08-03:00'"
+                )
+            }
+        }
+        repository.save(second, initial)
+        val entries = repository.colonies(directory!!)
+        assertEquals(listOf(second, first), entries.map(SavedColony::file))
+        assertEquals(Instant.parse("2020-03-05T09:07:08Z"), entries.last().savedAt)
+        repository.load(first)
+        assertEquals(entries, repository.colonies(directory!!))
+        repository.save(first, initial)
+        val updated = repository.colonies(directory!!)
+        assertEquals(listOf(first, second), updated.map(SavedColony::file))
+        assertTrue(updated.first().savedAt.isAfter(entries.last().savedAt))
+        assertEquals(entries.first(), updated.last())
+    }
+
+    companion object {
+        private fun soilFixture(): WorldSnapshot {
+            return WorldSnapshot(
+                "Anterior",
+                7,
+                3,
+                1,
+                -54321,
+                2,
+                MapSnapshot(2, 2, listOf(Terrain.SOIL, Terrain.SOIL, Terrain.SOIL, Terrain.SOIL)),
+                listOf(ScheduledCommand(20, 1, SetTerrain(1, 1, Terrain.GRASS))),
+            )
+        }
+
+        @Throws(Exception::class)
+        private fun rawConnection(file: Path): Connection {
+            val path = file.toAbsolutePath().toString()
+            return DriverManager.getConnection(
+                "jdbc:h2:file:" + path.substring(0, path.length - ".mv.db".length),
+                "sa",
+                "",
+            )
+        }
+    }
+}

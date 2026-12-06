@@ -1,3 +1,3 @@
 rootProject.name = "colony-stories"
 
-include("simulation", "persistence", "application", "headless", "desktop")
+include("simulation", "usecases", "persistence", "application", "headless", "desktop")
