@@ -30,4 +30,6 @@ jobs:
         uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
       - name: Build, test and verify the game
-        run: ./gradlew --no-daemon --no-build-cache --console=plain clean build :desktop:installDist :headless:run
+        run: >
+          ./gradlew --no-daemon --no-build-cache --console=plain clean build
+          :application:installDist :application:installHeadlessDist :application:runHeadless
