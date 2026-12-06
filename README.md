@@ -244,12 +244,21 @@ que ya están listas para retirar.
 
 ## Guardar y recuperar
 
-**Menú → Guardar partida** escribe la colonia en su propio archivo H2 dentro de
-`saves/` y confirma la escritura. Al salir con avances pendientes se puede
-guardar, descartar o volver al juego. **Recuperar partida** lista las colonias
-por nombre y fecha. **Continuar** abre la más reciente. Ambas opciones restauran
-el juego en pausa, incluso durante una entrega, una reparación, un viaje para
-comer o el descanso. Se guardan los cupos, la experiencia, la osadía, la entrega,
+**Menú → Guardar partida** guarda la colonia en su archivo H2 (`.mv.db`) dentro
+de `saves/`. Cerrar la ventana o elegir **Salir del juego** pausa la colonia y
+guarda el último tick completado en ese mismo archivo. La ventana muestra
+**Guardando partida…** y se cierra cuando se confirma la escritura. Si el
+guardado falla, la colonia queda abierta en pausa, se puede reintentar el cierre
+y el último guardado confirmado sigue disponible. Con **Volver al inicio** se
+puede guardar, descartar o seguir jugando si hay cambios pendientes.
+
+**Recuperar partida** muestra una entrada por partida, con la fecha y hora local
+del último guardado, incluidos los segundos. Las entradas aparecen de más
+reciente a más antigua. Dos colonias fundadas por separado tienen archivos
+propios aunque tengan el mismo nombre y semilla. **Continuar** abre la primera
+entrada. Ambas opciones restauran el juego en pausa, incluso durante una
+entrega, una reparación, un viaje para comer o el descanso. Se guardan los
+cupos, la experiencia, la osadía, la entrega,
 el cansancio, los dueños de las camas, las plazas reservadas, las tareas activas y pausadas con sus motivos,
 la humedad, el crecimiento, la cosecha pendiente y los recuerdos y decisiones
 sobre la última ración. El esquema 12 también guarda las búsquedas de ruta

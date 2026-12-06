@@ -50,7 +50,7 @@ internal class Theme(private val art: PixelArt) : Disposable {
         val generator = FreeTypeFontGenerator(Gdx.files.classpath("fonts/" + file + ".ttf"))
         val p = FreeTypeFontParameter()
         p.size = size * FONT_RASTER_SCALE
-        p.characters = FreeTypeFontGenerator.DEFAULT_CHARS + "áéíóúüñÁÉÍÓÚÜÑ¿¡·×–−"
+        p.characters = FreeTypeFontGenerator.DEFAULT_CHARS + "áéíóúüñÁÉÍÓÚÜÑ¿¡·×–−…"
         p.minFilter = Texture.TextureFilter.Linear
         p.magFilter = p.minFilter
         val result = generator.generateFont(p)
