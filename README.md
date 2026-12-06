@@ -262,6 +262,12 @@ que quede confirmado el último cambio pendiente. Si una escritura falla, la
 colonia queda abierta en pausa para reintentar y se conserva el último estado
 confirmado.
 
+Cada partida admite una sesión de edición a la vez. El bloqueo también se
+aplica a `new` y `resume` en consola y se mantiene mientras el escritorio esté
+en pausa. `inspect` y el listado de partidas son de solo lectura. Si forzás el
+cierre, el sistema operativo libera el bloqueo y podés reabrir el último
+guardado confirmado. Los cambios que seguían en memoria pueden perderse.
+
 **Recuperar partida** muestra una entrada por partida, con la fecha y hora local
 del último guardado, incluidos los segundos. Las entradas aparecen de más
 reciente a más antigua. El juego abre partidas del esquema 24 y muestra solo

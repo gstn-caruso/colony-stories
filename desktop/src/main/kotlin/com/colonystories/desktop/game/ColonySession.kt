@@ -9,10 +9,10 @@ import com.colonystories.simulation.world.WorldSnapshot
 import com.colonystories.simulation.world.WorldState
 import com.colonystories.usecases.UseCases
 import com.colonystories.usecases.colonies.Colonies
+import com.colonystories.usecases.colonies.Colonies.ActiveColony
 import com.colonystories.usecases.economy.ReadEconomy
 import com.colonystories.usecases.playback.Playback
 import com.colonystories.usecases.saves.AutosaveInterval
-import java.nio.file.Path
 
 internal interface ColonyQueries {
     fun <Input, Output> query(key: UseCases.Key<Input, Output>, input: (WorldState) -> Input): Output
@@ -20,8 +20,7 @@ internal interface ColonyQueries {
 
 /** Ejecuta las órdenes, avanza el reloj y ofrece estados consistentes al escritor. */
 internal class ColonySession(
-    private val world: WorldState,
-    private val file: Path,
+    private val colony: ActiveColony,
     private val useCases: UseCases,
     fresh: Boolean,
     autosaveTicks: Long = AutosaveInterval.DEFAULT_TICKS,
@@ -35,6 +34,7 @@ internal class ColonySession(
     var view: View
         private set
 
+    private val world = colony.world
     private val saveWriter = ColonySaveWriter { useCases.execute(Colonies.SAVE, it) }
     private val playback = Playback()
     private val autosave = AutosaveInterval(autosaveTicks)
@@ -106,10 +106,10 @@ internal class ColonySession(
 
     private fun enqueueSave(snapshot: WorldSnapshot) {
         requestedRevision = revision
-        saveWriter.enqueue(revision, Colonies.SaveRequest(file, snapshot))
+        saveWriter.enqueue(revision, Colonies.SaveRequest(colony.edit, snapshot))
     }
 
-    private fun saveRequest(): Colonies.SaveRequest = Colonies.SaveRequest(file, view.snapshot)
+    private fun saveRequest(): Colonies.SaveRequest = Colonies.SaveRequest(colony.edit, view.snapshot)
 
     private fun captureState(): WorldSnapshot = useCases.execute(Colonies.SNAPSHOT, world)
 
@@ -117,6 +117,6 @@ internal class ColonySession(
         View(snapshot, useCases.execute(ReadEconomy.READ, snapshot), snapshot.calendar())
 
     override fun close() {
-        saveWriter.close()
+        colony.use { saveWriter.close() }
     }
 }

@@ -7,16 +7,24 @@ import com.colonystories.persistence.h2.world.WorldTables
 import com.colonystories.simulation.world.WorldSnapshot
 import com.colonystories.usecases.saves.SaveException
 import com.colonystories.usecases.saves.SaveRepository
+import com.colonystories.usecases.saves.SaveRepository.EditSession
 import com.colonystories.usecases.saves.SaveRepository.SavedColony
 import java.io.IOException
+import java.nio.channels.FileChannel
+import java.nio.channels.FileLock
+import java.nio.channels.OverlappingFileLockException
 import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
+import java.nio.file.StandardOpenOption.CREATE
+import java.nio.file.StandardOpenOption.WRITE
 import java.sql.Connection
 import java.sql.DriverManager
 import java.sql.SQLException
 import java.time.OffsetDateTime
 import java.util.List.copyOf as immutableList
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 /** Confirma cambios de la partida en H2 y reconstruye su estado para continuar. */
 class H2SaveRepository : SaveRepository {
@@ -24,47 +32,98 @@ class H2SaveRepository : SaveRepository {
 
     override fun exists(file: Path): Boolean = Files.exists(file)
 
-    override fun save(file: Path, snapshot: WorldSnapshot) {
-        snapshot.colony?.validate(snapshot.map, snapshot.nextEntityId, snapshot.tick, snapshot.catalog)
-        val target = validatePath(file)
+    override fun openForEditing(file: Path): EditSession {
+        val requested = validatePath(file)
         try {
-            Files.createDirectories(target.parent)
-            val writer = writerLocks[Math.floorMod(target.hashCode(), writerLocks.size)]
-            synchronized(writer) {
-                open(target, false).use { connection ->
-                    val existingSave = hasCommittedSave(connection)
+            val parent = requested.parent
+            if (!Files.isDirectory(parent)) Files.createDirectories(parent)
+            val candidate = validatePath(parent.toRealPath().resolve(requested.fileName))
+            val target = if (Files.notExists(candidate, NOFOLLOW_LINKS)) candidate else realSavePath(candidate)
+            // Reserve the path before opening a channel. Closing a second channel can release the first lock.
+            if (!activeEdits.add(target)) throw SaveException(OPEN_IN_ANOTHER_INSTANCE)
+            try {
+                val lockFile = target.resolveSibling(target.fileName.toString().removeSuffix(FILE_SUFFIX) + ".lock")
+                val channel = FileChannel.open(lockFile, CREATE, WRITE, NOFOLLOW_LINKS)
+                try {
+                    val lock = channel.tryLock() ?: throw SaveException(OPEN_IN_ANOTHER_INSTANCE)
+                    return H2EditSession(target, lock)
+                } catch (failure: Throwable) {
+                    channel.use { throw failure }
+                }
+            } catch (failure: Throwable) {
+                activeEdits.remove(target)
+                throw failure
+            }
+        } catch (failure: OverlappingFileLockException) {
+            throw SaveException(OPEN_IN_ANOTHER_INSTANCE, failure)
+        } catch (failure: IOException) {
+            throw SaveException("No se pudo abrir la partida para editar: $requested", failure)
+        }
+    }
+
+    private inner class H2EditSession(override val file: Path, private val lock: FileLock) : EditSession {
+        @Synchronized
+        override fun load(): WorldSnapshot {
+            check(lock.isValid) { "La sesión de edición está cerrada" }
+            return loadConfirmed(file)
+        }
+
+        @Synchronized
+        override fun save(snapshot: WorldSnapshot) {
+            check(lock.isValid) { "La sesión de edición está cerrada" }
+            saveConfirmed(file, snapshot)
+        }
+
+        @Synchronized
+        override fun close() {
+            val channel = lock.channel()
+            if (!channel.isOpen) return
+            try {
+                channel.close()
+            } catch (failure: IOException) {
+                throw SaveException("No se pudo cerrar la sesión de edición: $file", failure)
+            } finally {
+                activeEdits.remove(file)
+            }
+        }
+    }
+
+    private fun saveConfirmed(target: Path, snapshot: WorldSnapshot) {
+        snapshot.colony?.validate(snapshot.map, snapshot.nextEntityId, snapshot.tick, snapshot.catalog)
+        try {
+            open(target, false).use { connection ->
+                val existingSave = hasCommittedSave(connection)
+                if (!existingSave) {
+                    WorldTables.create(connection)
+                    CatalogTables.create(connection)
+                    ColonyTables.create(connection)
+                }
+                connection.autoCommit = false
+                try {
+                    if (existingSave && CatalogTables.read(connection) != snapshot.catalog) {
+                        throw SaveException("El catálogo de la instantánea difiere del catálogo de la partida")
+                    }
                     if (!existingSave) {
-                        WorldTables.create(connection)
-                        CatalogTables.create(connection)
-                        ColonyTables.create(connection)
+                        CatalogTables.clear(connection)
+                        CatalogTables.write(connection, snapshot.catalog)
                     }
-                    connection.autoCommit = false
+                    val changes = RowChanges()
+                    WorldTables.collect(changes, snapshot, SCHEMA_VERSION, CatalogTables.CONTENT_VERSION)
+                    ColonyTables.collect(changes, snapshot.colony, snapshot.map.width)
+                    changes.apply(connection, existingSave)
+                    if (snapshot.colony != null) {
+                        connection.createStatement().use { sql ->
+                            sql.executeUpdate("UPDATE colony SET saved_at = CURRENT_TIMESTAMP WHERE world_id = 1")
+                        }
+                    }
+                    connection.commit()
+                } catch (failure: Exception) {
                     try {
-                        if (existingSave && CatalogTables.read(connection) != snapshot.catalog) {
-                            throw SaveException("El catálogo de la instantánea difiere del catálogo de la partida")
-                        }
-                        if (!existingSave) {
-                            CatalogTables.clear(connection)
-                            CatalogTables.write(connection, snapshot.catalog)
-                        }
-                        val changes = RowChanges()
-                        WorldTables.collect(changes, snapshot, SCHEMA_VERSION, CatalogTables.CONTENT_VERSION)
-                        ColonyTables.collect(changes, snapshot.colony, snapshot.map.width)
-                        changes.apply(connection, existingSave)
-                        if (snapshot.colony != null) {
-                            connection.createStatement().use { sql ->
-                                sql.executeUpdate("UPDATE colony SET saved_at = CURRENT_TIMESTAMP WHERE world_id = 1")
-                            }
-                        }
-                        connection.commit()
-                    } catch (failure: Exception) {
-                        try {
-                            connection.rollback()
-                        } catch (rollbackFailure: SQLException) {
-                            failure.addSuppressed(rollbackFailure)
-                        }
-                        throw failure
+                        connection.rollback()
+                    } catch (rollbackFailure: SQLException) {
+                        failure.addSuppressed(rollbackFailure)
                     }
+                    throw failure
                 }
             }
         } catch (failure: SQLException) {
@@ -75,7 +134,18 @@ class H2SaveRepository : SaveRepository {
     }
 
     override fun load(file: Path): WorldSnapshot {
-        val target = validatePath(file)
+        val requested = validatePath(file)
+        if (!Files.isRegularFile(requested)) {
+            throw SaveException("La partida no existe: $requested")
+        }
+        try {
+            return loadConfirmed(realSavePath(requested))
+        } catch (failure: IOException) {
+            throw SaveException("La partida no se pudo cargar: $requested", failure)
+        }
+    }
+
+    private fun loadConfirmed(target: Path): WorldSnapshot {
         if (!Files.isRegularFile(target)) {
             throw SaveException("La partida no existe: $target")
         }
@@ -135,7 +205,7 @@ class H2SaveRepository : SaveRepository {
                 for (file in files) {
                     if (!Files.isRegularFile(file)) continue
                     try {
-                        open(validatePath(file), true).use { db ->
+                        open(realSavePath(file), true).use { db ->
                             db.prepareStatement(
                                     """
                                     SELECT world_name, saved_at FROM world_metadata JOIN colony ON singleton = world_id
@@ -160,6 +230,8 @@ class H2SaveRepository : SaveRepository {
                         }
                     } catch (_: SQLException) {
                         // Skip unreadable files and keep listing the other colonies.
+                    } catch (_: IOException) {
+                        // A save may have moved while listing the directory.
                     } catch (_: IllegalArgumentException) {}
                 }
             }
@@ -172,8 +244,9 @@ class H2SaveRepository : SaveRepository {
 
     companion object {
         private const val SCHEMA_VERSION = 24
-        private val writerLocks = Array(32) { Any() }
         private const val FILE_SUFFIX = ".mv.db"
+        private const val OPEN_IN_ANOTHER_INSTANCE = "Esta partida está abierta en otra instancia. Cerrala y volvé a intentar"
+        private val activeEdits = ConcurrentHashMap.newKeySet<Path>()
 
         @Throws(SQLException::class)
         private fun open(file: Path, mustExist: Boolean): Connection {
@@ -184,7 +257,7 @@ class H2SaveRepository : SaveRepository {
         }
 
         private fun validatePath(file: Path): Path {
-            val target = file.toAbsolutePath().normalize()
+            val target = file.toAbsolutePath()
             require(
                 !(target.getFileName() == null ||
                     !target.getFileName().toString().endsWith(FILE_SUFFIX) ||
@@ -195,6 +268,8 @@ class H2SaveRepository : SaveRepository {
             }
             return target
         }
+
+        private fun realSavePath(file: Path): Path = validatePath(file.toRealPath())
 
         @Throws(SQLException::class)
         private fun hasCommittedSave(connection: Connection): Boolean {

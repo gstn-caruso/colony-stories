@@ -13,9 +13,9 @@ import com.badlogic.gdx.utils.Align
 import com.colonystories.desktop.art.PixelArt
 import com.colonystories.desktop.ui.Theme
 import com.colonystories.simulation.world.WorldCalendar
-import com.colonystories.simulation.world.WorldState
 import com.colonystories.usecases.UseCases
 import com.colonystories.usecases.colonies.Colonies
+import com.colonystories.usecases.colonies.Colonies.ActiveColony
 import com.colonystories.usecases.colonies.Colonies.Founding
 import com.colonystories.usecases.colonies.Colonies.Scenario
 import com.colonystories.usecases.saves.SaveException
@@ -41,7 +41,7 @@ internal class ColonyMenus(
     private var displayOptions: DisplayOptions? = null
 
     fun home(
-        onEnter: (WorldState, Path, Boolean) -> Unit,
+        onEnter: (ActiveColony, Boolean) -> Unit,
         onNew: () -> Unit,
         onRecover: () -> Unit,
         displayMode: (Boolean) -> Unit,
@@ -50,7 +50,7 @@ internal class ColonyMenus(
         val saves = saves()
         menu.add(paragraph("Dos colonos y un claro del bosque donde levantar su primer refugio.")).padTop(12f).row()
         rule(menu)
-        saves.firstOrNull()?.let { entry -> button(menu, "Continuar", true) { open(entry, onEnter) } }
+        saves.firstOrNull()?.let { entry -> button(menu, "Continuar", true) { recover(entry, onEnter) } }
         button(menu, "Nueva partida", saves.isEmpty(), onNew)
         button(menu, "Recuperar partida", false, onRecover)
         button(menu, "Salir", false) { Gdx.app.exit() }
@@ -60,7 +60,7 @@ internal class ColonyMenus(
         message(menu)
     }
 
-    fun newColony(onEnter: (WorldState, Path, Boolean) -> Unit, onBack: () -> Unit) {
+    fun newColony(onEnter: (ActiveColony, Boolean) -> Unit, onBack: () -> Unit) {
         val menu = show("Nueva partida")
         menu.add(ui.label("Nombre de la colonia", ui.body, Theme.SOFT)).padTop(25f).padBottom(6f).row()
         val name = ui.field("Claro del Sur")
@@ -90,8 +90,9 @@ internal class ColonyMenus(
                 say("La semilla debe ser un entero de 64 bits.")
                 return
             }
-            val colony = useCases.execute(Colonies.CREATE, Founding(colonyName, value, directory, scenario))
-            onEnter(colony.world, colony.file, true)
+            open(onEnter, fresh = true) {
+                useCases.execute(Colonies.CREATE, Founding(colonyName, value, directory, scenario))
+            }
         }
 
         button(menu, "Fundar colonia", true, ::found)
@@ -101,7 +102,7 @@ internal class ColonyMenus(
         seed.setTextFieldListener { _, char -> if (char == '\r' || char == '\n') found() }
     }
 
-    fun recover(onEnter: (WorldState, Path, Boolean) -> Unit, onBack: () -> Unit) {
+    fun recover(onEnter: (ActiveColony, Boolean) -> Unit, onBack: () -> Unit) {
         val menu = show("Recuperar partida")
         val saves = saves()
         if (saves.isEmpty()) {
@@ -109,7 +110,7 @@ internal class ColonyMenus(
         } else {
             val entries = Table().top()
             for (entry in saves) {
-                val button = ui.button(entry.name + "\n" + SAVE_DATE.format(entry.savedAt), false) { open(entry, onEnter) }
+                val button = ui.button(entry.name + "\n" + SAVE_DATE.format(entry.savedAt), false) { recover(entry, onEnter) }
                 button.label.setEllipsis(true)
                 entries.add<TextButton?>(button).growX().height(62f).padBottom(6f).row()
             }
@@ -175,9 +176,14 @@ internal class ColonyMenus(
         emptyList()
     }
 
-    private fun open(entry: SavedColony, onEnter: (WorldState, Path, Boolean) -> Unit) {
-        val world = try {
+    private fun recover(entry: SavedColony, onEnter: (ActiveColony, Boolean) -> Unit) =
+        open(onEnter, fresh = false) {
             useCases.execute(Colonies.OPEN, entry.file)
+        }
+
+    private inline fun open(onEnter: (ActiveColony, Boolean) -> Unit, fresh: Boolean, acquire: () -> ActiveColony) {
+        val colony = try {
+            acquire()
         } catch (failure: SaveException) {
             say(failure.message.orEmpty())
             return
@@ -185,7 +191,7 @@ internal class ColonyMenus(
             say(failure.message.orEmpty())
             return
         }
-        onEnter(world, entry.file, false)
+        onEnter(colony, fresh)
     }
 
     private fun show(title: String, headline: Boolean = false, displayMode: ((Boolean) -> Unit)? = null): Table {

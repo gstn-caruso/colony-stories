@@ -21,6 +21,7 @@ import com.colonystories.usecases.economy.Designations
 import com.colonystories.usecases.inspection.Inspection
 import java.nio.file.Path
 import org.junit.jupiter.api.Assertions.*
+import org.junit.jupiter.api.AutoClose
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 
@@ -30,14 +31,22 @@ internal class MvpAcceptanceTest {
 
     private val useCases = desktopUseCases()
 
+    @AutoClose
+    private lateinit var founded: Colonies.ActiveColony
+
+    @AutoClose
+    private lateinit var reopened: Colonies.ActiveColony
+
     @Test
     fun buildsAndFeedsAColonyThroughDetoursCancellationDismantlingAndReload() {
         val founding = Colonies.Founding("Aceptación M6", 42, directory, Colonies.Scenario.EXPANDED)
-        val founded = useCases.execute(Colonies.CREATE, founding)
+        founded = useCases.execute(Colonies.CREATE, founding)
         val world = founded.world
         val initial = world.snapshot()
         val start = checkNotNull(initial.colony)
-        assertEquals(initial, useCases.execute(Colonies.CREATE, founding).world.snapshot())
+        useCases.execute(Colonies.CREATE, founding).use { duplicate ->
+            assertEquals(initial, duplicate.world.snapshot())
+        }
         assertEquals(128, initial.map.width)
         assertEquals(128, initial.map.height)
         assertEquals(12, start.colonists.size)
@@ -98,8 +107,10 @@ internal class MvpAcceptanceTest {
                 state.colonists.any { it.job.action == Action.DELIVER && it.cargo > 0 }
         }
         val checkpoint = world.snapshot()
-        useCases.execute(Colonies.SAVE, Colonies.SaveRequest(founded.file, checkpoint))
-        val resumed = useCases.execute(Colonies.OPEN, founded.file)
+        useCases.execute(Colonies.SAVE, Colonies.SaveRequest(founded.edit, checkpoint))
+        founded.close()
+        reopened = useCases.execute(Colonies.OPEN, founded.edit.file)
+        val resumed = reopened.world
         assertEquals(checkpoint, resumed.snapshot())
         world.advanceTicks(30)
         resumed.advanceTicks(30)
