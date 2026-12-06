@@ -1,81 +1,86 @@
 # Modelo de dominio y arquitectura
 
-Este documento describe la arquitectura objetivo. El circuito jugable usa los
-módulos `desktop`, `application`, `simulation` y `persistence`. El escenario técnico de M0
-también se puede ejecutar con `headless`. Para el alcance de la entrega y los
-comandos de ejecución, ver el [README](../README.md).
+Este documento describe los límites del código actual y el diseño de las
+funciones previstas. Los comandos y el alcance de la entrega están en el
+[README](../README.md).
 
 En el MVP, cada colono forma sus propias intenciones a partir de sus deseos,
 necesidades y oportunidades. El jugador influye con cupos, zonas y designaciones.
 Los animales actúan por instinto. Los colonos ya aplican las dos tópicas
-freudianas a la comida, el trabajo y el descanso. La memoria social general,
-las relaciones, el director narrativo, las crónicas y el LLM pertenecen a
-la segunda iteración post-MVP.
-El registro operativo permite inspeccionar decisiones, acciones y errores.
+freudianas a la comida, el trabajo y el descanso. Sus conversaciones y cesiones
+de comida cambian la confianza y dejan un registro en la crónica. El director
+narrativo y el LLM quedan para una iteración posterior.
 
 ## Límites y dependencias
 
-La aplicación será un monolito modular. El núcleo puede avanzar una partida sin
-abrir una ventana y sin consultar el reloj real.
+El juego es un monolito modular. El dominio avanza por ticks y puede ejecutar la
+misma partida en escritorio y en consola.
 
 ```text
-desktop ─────> application, simulation, persistence
-headless ────> application
-application ─> simulation, persistence
-persistence ─> simulation
+application ──> desktop, headless, persistence, usecases
+desktop ──────> usecases
+headless ─────> usecases
+persistence ──> usecases
+usecases ─────> simulation
+simulation
 ```
 
-- `simulation`: mundo, catálogo de definiciones, ciudadanos, animales, trabajos,
-  reglas, comandos técnicos, eventos operativos e instantáneas. No importa clases de libGDX ni hace I/O.
-- `application`: objetos que implementan la interfaz funcional
-  `UseCase<Input, Output>` y concentran cada interacción para coordinar simulación y persistencia.
-  Los paquetes siguen las funcionalidades de colonias, construcción, economía,
-  roles, inspección, reproducción y escenarios técnicos. La interfaz común vive en `com.colonystories`.
-- `headless`: interpreta argumentos, compone el repositorio y ejecuta los interactores
-  de escenarios técnicos para mostrar diagnósticos sin gráficos.
-- `desktop`: representación e interacción mediante libGDX; traduce entradas en llamadas a interactores.
-- `persistence`: guarda/carga instantáneas en H2 embebido mediante
-  `SaveRepository`; encapsula el acceso a la base y no decide reglas del juego.
-  El cargador de contenido declarativo se incorpora en M4.
+Las flechas muestran dependencias directas de producción. Los adaptadores
+reciben los tipos públicos de simulación a través de `usecases`.
 
-La presentación consulta una vista de lectura del estado y no modifica entidades
-directamente. El hilo de simulación es el único que aplica cambios inicialmente.
+| Módulo | Responsabilidad | Paquetes principales |
+| --- | --- | --- |
+| `simulation` | Reglas, estado y evolución de la partida. Usa Kotlin y tipos de la biblioteca del JDK. | `world`, `map`, `navigation`, `colony`, `colonists`, `construction`, `economy`, `animals`, `content` |
+| `usecases` | Coordina operaciones y define los contratos de guardado y contenido inicial. | `colonies`, `construction`, `colonists`, `economy`, `inspection`, `playback`, `scenarios`, `saves`, `content` |
+| `persistence` | Implementa los contratos con H2. Controla transacciones, versiones y traducción entre filas e instantáneas. | `h2`, `h2.world`, `h2.colony`, `h2.content`, `h2.jdbc` |
+| `desktop` | Traduce la interacción de libGDX a operaciones y dibuja vistas de lectura. | `game`, `window`, `map`, `hud`, `inspection`, `ui`, `art`, `saves` |
+| `headless` | Interpreta argumentos, ejecuta escenarios técnicos y presenta diagnósticos. | `headless`, `headless.benchmark`, `headless.scenarios` |
+| `application` | Ensambla las implementaciones concretas y los puntos de entrada ejecutables. | `application.desktop`, `application.headless` |
 
-Cada funcionalidad define sus claves tipadas, entradas y resultados, y registra
-sus operaciones en `UseCases`. La función `main` de `desktop`, definida en
-`Main.kt`, conecta el repositorio H2 con los casos de uso e inyecta el registro
-en la UI. El registro ejecuta la operación asociada a cada clave. Las decisiones
-pertenecen al paquete de la funcionalidad.
-Para conectar nuevas operaciones, agregá el paquete, registralas en `Main.kt` y
-usá sus claves tipadas desde la UI.
+`DesktopMain.kt` registra los casos de uso de escritorio y entrega el registro
+al lanzador de libGDX. `HeadlessMain.kt` inyecta las mismas implementaciones de
+`SaveRepository` e `InitialContent` en la consola. Cada punto de entrada tiene
+su propia distribución. La de consola se compila desde `src/headlessLauncher`
+de `application` y su classpath incluye persistencia y los casos de uso sin libGDX.
 
-Economía publica casos de uso para designar tareas y consultar su estado. El
-mapa, el inspector y el paisaje del menú consumen el resultado de `ReadEconomy`.
-La vista de lectura usa la instantánea inmutable ya capturada para consultar
-los recursos, cultivos y acopios.
+Las operaciones de escritorio declaran sus claves, entradas y resultados en
+el paquete de la funcionalidad. `UseCases` despacha cada clave a su operación
+registrada. Por ejemplo, `Designations` aplica órdenes sobre recursos y
+`ReadEconomy` consulta acopios y cultivos sobre una instantánea ya capturada.
+El hilo de juego modifica el mundo. En escritorio, `ColonySession` coordina
+la reproducción, las vistas capturadas y el guardado de la partida activa.
+El trabajador recibe la instantánea y devuelve el resultado al hilo de juego.
+El panel de habitantes prepara las listas, los cupos de oficio y la crónica
+a partir de una instantánea de la partida.
+`ColonyHeader` presenta los indicadores y emite las acciones de la barra superior.
+`MapSelectionDetails` prepara las descripciones de entidades y casillas.
+`TradeInspector` administra los controles y la reserva propuesta del trueque.
 
 ## Estado del mundo
 
-`WorldState` contiene:
+`WorldState` coordina el avance por ticks, las órdenes programadas y la captura
+de una partida. Delega las reglas que comparten varios habitantes o estructuras
+en `Colony`.
 
-| Parte | Estado principal |
+| Objeto | Responsabilidad |
 | --- | --- |
-| `SimulationClock` | Tick actual y frecuencias programadas |
-| `WorldMap` | Dimensiones, terreno, pisos, ocupación, regiones y habitaciones |
-| `AgentStore` | Ciudadanos y animales con sus estados y controladores respectivos |
-| `StructureStore` | Paredes, puertas, muebles, huellas y estado |
-| `NaturalResourceStore` | Árboles, rocas y plantas con cantidades finitas |
-| `ConstructionStore` | Planos, materiales entregados y progreso de obra |
-| `ZoneStore` | Áreas de acopio con filtros y prioridad |
-| `ItemStore` | Pilas de objetos y ubicaciones |
-| `JobBoard` | Trabajos disponibles, asignación y progreso |
-| `ReservationLedger` | Recursos, cantidades, lugares y propietarios de reservas |
-| `CommandQueue` | Comandos técnicos pendientes, en orden estable |
-| `RandomState` | Estado de los generadores aleatorios utilizados |
+| `WorldMap` | Terreno y desgaste de las casillas |
+| `Colony` | Designaciones, obras, habitantes y orden de ejecución de sus acciones |
+| `ColonyBuildings` | Edificios y pisos, índices de ocupación, puertas y habitaciones |
+| `ConstructionPlanning` | Valida la ocupación y el acceso para edificios, cuartos y trazados |
+| `Economy` | Recursos físicos, producción, pilas y espacio de acopio |
+| `ColonyTrade` | Votación comercial, carga y llegada del envío, y reacciones de los colonos |
+| `ProfessionAssignments` | Cupos de oficio y asignación de vacantes |
+| `WorkReservations` | Reservas que corresponden a los trabajos activos |
+| `ColonyNavigation` | Búsquedas por colono y caché de costos de viaje |
+| `ColonySocial` | Confianza, conversaciones y crónica acotada |
+| `Flock` | Instintos, movimiento y producción de las gallinas |
+| `HenNavigation` | Costos y consultas de rutas para las gallinas |
+| `WorldSnapshot` | Estado necesario para reconstruir la partida, incluida la colonia y su catálogo |
 
-También conserva el próximo ID, los oficios, las intenciones activas y pausadas
-por necesidades, y el estado de ejecución necesario para continuar.
-Los índices y cachés derivados se reconstruyen cuando sea posible.
+La instantánea conserva los próximos IDs, las tareas activas y suspendidas, las
+búsquedas en curso y el estado del generador aleatorio. Las búsquedas ya iniciadas
+se reanudan al cargar. Los índices y cachés derivados se reconstruyen.
 
 Los IDs son estables, únicos durante la partida y no se reutilizan. Una entidad
 que pierde su destino debe resolver esa ausencia explícitamente. Destruir un
@@ -83,17 +88,16 @@ edificio cancela o invalida sus trabajos y reservas mediante una operación del 
 
 ## Definiciones e instancias
 
-El catálogo mantiene definiciones inmutables por ID: `TerrainDefinition`,
-`FloorDefinition`, `StructureDefinition`, `NaturalResourceDefinition`,
-`ItemDefinition`, `RoleDefinition` y `SpeciesDefinition`.
-Los rasgos sociales y los incidentes narrativos se agregan post-MVP.
+`ContentCatalog` agrupa definiciones inmutables de terreno, edificios, recursos
+naturales, cultivos, materiales, oficios, gallinas y escenarios. Los IDs del
+catálogo corresponden a los nombres de los tipos del dominio.
 
-Una instancia almacena el ID de su definición y sus propios valores variables.
-Por ejemplo, una pila de pan tiene cantidad y ubicación; su nutrición
-base y límite de apilado se consultan en la definición compartida.
+Una pila registra su identidad, su material y su cantidad. El límite de apilado
+se consulta en la definición del material.
 
-El cargador valida IDs duplicados, referencias ausentes, cantidades y condiciones
-inválidas antes de iniciar una partida. La versión de contenido acompaña al guardado.
+`H2InitialContent` carga el SQL empaquetado para iniciar partidas. Al reabrir
+un guardado, H2 lee las definiciones de la propia partida.
+`ContentCatalog` valida las definiciones al construirlas.
 
 ## Agentes y composición
 
@@ -214,8 +218,10 @@ caza compleja, domesticación y entrenamiento quedan para una ampliación futura
 
 ## Reservas e invariantes de recursos
 
-`ReservationLedger` es la autoridad para reclamar una pila, una cantidad, una cama,
-una posición de trabajo o un trabajo. Cada reserva tiene propietario y token.
+`WorkReservations` asocia una reserva activa al ID de cada colono. La economía
+consulta las reservas para calcular las cantidades retirables y el espacio
+disponible. La colonia actualiza la reserva cuando cambia el trabajo del colono.
+Los accesos a camas y puestos de trabajo se validan al elegir o reanudar la tarea.
 
 - Cantidad disponible = cantidad existente menos reservas activas compatibles.
 - La adquisición de un conjunto necesario para una operación es atómica respecto
@@ -379,8 +385,9 @@ La simulación genera una instantánea en un límite consistente de tick, una ve
 cerradas las consecuencias. La instantánea copia los datos mutables necesarios
 para continuar, incluidos arrays del mapa y colecciones. Un único escritor de
 `persistence` guarda esa copia completa en H2 mediante sentencias preparadas y una
-transacción. El guardado se confirma después del commit. El adaptador inicial es
-síncrono; su ejecución mediante una cola acotada en segundo plano queda para M4.
+transacción. El guardado se confirma después del commit. En escritorio,
+`ColonySaveWriter` ejecuta el adaptador en segundo plano y devuelve el resultado
+al hilo de juego.
 
 Cada partida tiene su archivo H2 `.mv.db`. Al guardar se usa `WRITE_DELAY=0` y
 se cierra la conexión al terminar la operación. Un fallo previo
@@ -388,34 +395,23 @@ al commit conserva el último estado confirmado; la copia y exportación del arc
 se realizan una vez cerrado. La base es persistencia: la simulación activa permanece
 en memoria y no ejecuta consultas SQL por cada acción o tick.
 
-`SaveRepository` encapsula el esquema y el controlador. El adaptador usa JDBC
+`SaveRepository` define el contrato que implementa `H2SaveRepository`. El adaptador usa JDBC
 directo con `com.h2database:h2:2.5.252`, que contiene el motor embebido. Las clases
 de acceso a la base quedan dentro de `persistence`. El núcleo exporta y restaura
 instantáneas explícitas y no depende de JDBC, H2 ni bibliotecas gráficas.
 
-El esquema inicial usa `world_metadata`, `map_cells` y `pending_commands`.
-La versión 2 agrega `colony`, `colony_tiles`, `buildings` y `colonists`. Las
-reservas de origen, cantidad, destino y puesto se guardan con el trabajo de su
-propietario. El esquema 12 agrega `colonist_navigation` y `navigation_cells`
-para persistir la búsqueda A*, la ruta restante y el progreso del paso. Los
-guardados anteriores calculan su ruta al continuar el trabajo. Los escenarios
-del esquema 1 se pueden leer y se actualizan al guardar.
-La creación de tablas ocurre antes de la transacción de datos, porque H2 confirma
-DDL implícitamente. La [sección de persistencia del plan](../PLAN.md#persistencia-con-h2)
-fija el flujo y el alcance implementado.
+`WorldTables` guarda mapa, reloj, metadatos y órdenes programadas.
+`CatalogTables` guarda las reglas de la partida. `ColonyTables` coordina
+estructuras, recursos y habitantes junto con las tablas de navegación,
+memoria, relaciones, crónica y trueque. Las pilas tienen una sola tabla de
+origen y las reservas se vinculan a sus trabajos. La navegación conserva la
+búsqueda A*, el trayecto restante y el progreso del paso en curso.
 
-En el MVP se incluyen versión, contenido, reloj, próximo ID, estados aleatorios,
-entidades, oficios, intenciones activas y pausadas, planes, trabajos,
-reservas y estados de instinto. Se guarda el mapa modificado con terreno, pisos,
-estructuras, puertas, recursos, pilas, zonas y obras; la semilla sola no lo sustituye.
-Los índices derivados, habitaciones y resultados de búsqueda por origen se reconstruyen
-al cargar. La segunda iteración amplía el esquema con recuerdos, relaciones,
-arcos, director e incidentes narrativos.
-
-Antes de publicar el mundo cargado se verifican todas sus referencias e invariantes.
-El formato debe distinguir una versión incompatible de un archivo dañado y definir
-qué versiones anteriores pueden migrarse. La primera implementación puede rechazar
-versiones incompatibles con una explicación clara.
+El primer guardado crea las tablas antes de iniciar la transacción de datos,
+porque H2 confirma DDL implícitamente. Al cargar se validan las referencias e
+invariantes y se reconstruyen los índices derivados, las habitaciones y los
+resultados de búsqueda por origen. El adaptador acepta solo el esquema 23 y
+distingue un formato incompatible de una instantánea inconsistente.
 
 ## Rendimiento y evolución
 

@@ -140,34 +140,24 @@ se puede reintentar. **Volver al inicio** da la opción de guardar o descartar l
 cambios. **Recuperar partida** muestra un registro por archivo con la fecha y hora
 local del último guardado, con segundos. **Continuar** abre el más reciente en pausa.
 
-El adaptador inicial abre conexiones embebidas con `WRITE_DELAY=0` al guardar y
-las cierra al terminar cada operación. La copia o exportación se coordina después
-de cerrar el guardado; la simulación no depende de una base abierta permanentemente.
-H2 confirma instrucciones DDL implícitamente: la creación del esquema se realiza
-antes de la transacción de datos. Las futuras migraciones requieren tratamiento
-explícito; hoy se rechazan versiones de esquema o contenido incompatibles.
+El adaptador abre conexiones con `WRITE_DELAY=0` al guardar y las cierra al
+terminar cada operación. H2 confirma las instrucciones DDL por separado. El
+primer guardado crea las tablas y después confirma la versión, el catálogo y
+la instantánea en una sola transacción.
 
-Esquema objetivo del MVP; la implementación actual solo contiene las tres tablas
-indicadas en el punto de cierre:
-
-| Tablas | Estado |
+| Tablas de H2 v23 | Contenido |
 | --- | --- |
-| `world_metadata` | Versión de esquema y contenido, tick, próximo ID y estados aleatorios |
-| `map_cells` | Índice de casilla y terreno; pisos pendientes de M2 |
-| `pending_commands` | Órdenes técnicas programadas |
-| `structures`, `natural_resources` | Huellas, orientación, puertas y recursos restantes |
-| `item_stacks` | Tipo, cantidad y ubicación única |
-| `citizens`, `animals` | Estado de agentes, roles, necesidades, intenciones e instintos |
-| `action_plans` | Acción actual y estado necesario para continuar |
-| `jobs`, `reservations` | Asignaciones, cantidades y capacidad comprometida |
-| `construction_sites` | Planos, materiales entregados y progreso |
-| `stockpile_zones` y sus casillas y filtros | Acopios físicos y prioridades |
+| `world_metadata`, `map_cells`, `pending_commands` | Versiones, reloj, contadores, semilla, casillas y órdenes técnicas |
+| `catalog_*` | Definiciones que conserva la partida desde el primer guardado |
+| `item_stacks`, `stockpile_cells` | Identidad, cantidades, procedencia, ubicación, filtros y prioridades |
+| `work_assignments`, `action_plans`, `work_reservations` | Trabajos, pasos de ejecución y reservas activas |
+| `buildings`, `colonists`, `food_plots` y tablas asociadas | Obras, habitantes, producción, rutas, comercio y animales |
 
 Para el mapa inicial se usan filas por casilla. Los bloques binarios se evaluarán
 solo si las mediciones justifican cambiar esa representación. El esquema usa
 claves foráneas y restricciones `CHECK` de H2; esas reglas complementan la
 validación del dominio al guardar y cargar.
-Las migraciones de esquema se versionan y ejecutan de forma controlada.
+El repositorio admite un solo esquema de guardado.
 
 **Acceso mediante JDBC:** `com.h2database:h2:2.5.252` es la dependencia de producción
 del adaptador y contiene el motor embebido y su controlador JDBC. El acceso queda
@@ -222,8 +212,7 @@ experiencia por oficio.
       La reasignación manual libera el trabajo anterior. Cerrar un cupo deja
       continuar el trabajo vigente mientras siga siendo viable.
 - [x] Mostrar la actividad, su motivo y la osadía en el inspector.
-- [x] Guardar el ajuste de osadía y los motivos activo y pausado en H2. Al cargar
-      partidas anteriores, conservar los trabajos en curso y usar la osadía inicial.
+- [x] Guardar el ajuste de osadía y los motivos activo y pausado en H2.
 
 El escenario de elección usa dos colonos con el mismo oficio, los mismos
 intereses y las mismas oportunidades. El cauto tala y el osado elige cosechar
@@ -246,26 +235,24 @@ recuperada cuando el trabajo anterior sigue disponible o se cancela durante la p
 - [x] Aplicar la capacidad de abrir puertas al calcular el paso. Los colonos pueden
       abrirlas y los agentes sin esa capacidad solo cruzan puertas abiertas.
       Los animales individuales siguen en M5.
-- [x] Guardar la búsqueda pendiente, la ruta restante y el progreso del paso en
-      H2. Las partidas del esquema 11 conservan trabajos y reservas y calculan
-      sus rutas al continuar.
+- [x] Guardar la búsqueda pendiente, la ruta restante y el progreso del paso en H2.
 
 ### M2.2 — Objetos, extracción y acopios
 
-- [ ] Modelar pilas por tipo, cantidad, límite y ubicación única; dividir y combinar sin pérdidas.
-- [ ] Completar el transporte con reservas de origen y capacidad en destino.
-- [ ] Definir zonas de acopio por área, con filtros y prioridad; sin duplicar objetos en otro inventario.
-- [ ] Crear trabajos de recolección de árboles, rocas y plantas para el rol recolector.
-- [ ] Confirmar extracción y devolución solo cuando exista lugar para sus productos.
+- [x] Modelar pilas por tipo, cantidad, límite y ubicación única; dividir y combinar sin pérdidas.
+- [x] Completar el transporte con reservas de origen y capacidad en destino.
+- [x] Definir zonas de acopio por área, con filtros y prioridad; sin duplicar objetos en otro inventario.
+- [x] Crear trabajos de recolección de árboles, rocas y plantas para el rol recolector.
+- [x] Confirmar extracción y devolución solo cuando exista lugar para sus productos.
 
 ### M2.3 — Obras, estructuras y habitaciones
 
-- [ ] Separar asignación del trabajo, reservas y plan de acciones del agente.
-- [ ] Colocar planos validados por terreno, límites, huella y orientación.
-- [ ] Construir paredes, puertas, pisos y camas con entrega de materiales y trabajo.
-- [ ] Reservar puntos de interacción alcanzables; verificar que el cierre de obra no ocupe agentes ni objetos.
-- [ ] Cancelar obras y desmontar estructuras conservando los materiales correspondientes.
-- [ ] Identificar habitaciones delimitadas por paredes y puertas y distinguir el exterior.
+- [x] Separar asignación del trabajo, reservas y plan de acciones del agente.
+- [x] Colocar planos validados por terreno, límites, huella y orientación.
+- [x] Construir paredes, puertas, pisos y camas con entrega de materiales y trabajo.
+- [x] Reservar puntos de interacción alcanzables; verificar que el cierre de obra no ocupe agentes ni objetos.
+- [x] Cancelar obras y desmontar estructuras conservando los materiales correspondientes.
+- [x] Identificar habitaciones delimitadas por paredes y puertas y distinguir el exterior.
 
 ### M2.4 — Necesidades básicas
 
@@ -306,24 +293,29 @@ ventana alcanza el mismo estado lógico al llegar al mismo tick.
 - [x] Definir `SaveRepository` y el adaptador H2 embebido, con versión fijada.
 - [x] Definir instantáneas inmutables iniciales y metadatos de esquema y contenido.
 - [ ] Verificar los paquetes finales en las plataformas de escritorio objetivo.
+  - [x] Linux x64. Fundar una colonia, cerrar la ventana y recuperarla en pausa.
+  - [x] Ejecutar el lanzador de Windows x64 con Temurin para Windows bajo Wine 10.0
+        y completar el mismo recorrido.
+  - [ ] Repetir el recorrido en Windows x64 nativo.
 - [x] Capturar copias independientes en un límite de tick y guardarlas mediante
       un único escritor en segundo plano, sin consultar el mundo mutable durante la escritura.
 - [x] Guardar automáticamente al cerrar el juego y verificar el reintento tras un fallo.
 - [x] Ordenar las partidas por la fecha de su último guardado y restaurarlas en pausa.
-- [ ] Guardar reloj, IDs, entidades, roles, intenciones, trabajos, reservas, planes,
+- [x] Guardar reloj, IDs, entidades, roles, intenciones, trabajos, reservas, planes,
       necesidades y todos los estados aleatorios.
-- [ ] Guardar mapa modificado, dimensiones, semilla, pisos, estructuras, puertas,
+- [x] Guardar mapa modificado, dimensiones, semilla, pisos, estructuras, puertas,
       pilas, zonas y obras en curso; reconstruir y validar índices derivados.
 - [x] Guardar las órdenes técnicas pendientes y su secuencia.
-- [ ] Verificar que las intenciones y tareas de M1–M2 se retomen al cargar.
-- [ ] Cargar contenido declarativo con IDs y errores comprensibles.
+- [x] Verificar que las intenciones y tareas de M1–M2 se retomen al cargar.
+- [x] Cargar el catálogo versionado mediante SQL y señalar la tabla y el ID de las definiciones inválidas.
 - [x] Crear el esquema H2 inicial con claves foráneas y restricciones de terreno y metadatos.
-- [ ] Agregar restricciones de cantidades, ubicación y referencias de las nuevas entidades.
+- [x] Agregar restricciones de cantidades, ubicación y referencias de las nuevas entidades.
 - [x] Escribir instantáneas completas del estado inicial en una transacción, con sentencias preparadas
       y lotes; confirmar éxito después del commit y cerrar la conexión.
 - [x] Verificar que un fallo durante la escritura conserva el último guardado confirmado y su fecha.
 - [x] Rechazar versiones de esquema o contenido incompatibles antes de reemplazar datos.
-- [ ] Implementar migraciones cuando existan nuevas versiones compatibles y definir su política.
+- [x] Comprobar que los archivos con versiones anteriores se omiten de la lista
+      de partidas y conservan su contenido si se intenta guardar en ellos.
 
 Aceptación: avanzar hasta T, guardar/cargar y continuar hasta T+N equivale a
 avanzar sin interrupción hasta T+N. Verificar también una partida guardada durante
@@ -348,8 +340,8 @@ Cada gallinero terminado aloja dos ponedoras con forrajeo local y estado individ
       recoger y transportar los huevos mediante el circuito de Agricultura.
 - [x] Mostrar instinto, motivo y necesidades en el inspector. Revisar en
       escritorio la selección, el manejo manual de la puerta y el retorno al anochecer.
-- [x] Guardar las gallinas y el forraje en el esquema 17, verificar la continuidad
-      y migrar los gallineros anteriores conservando huevos, puesta y puertas.
+- [x] Guardar las gallinas y el forraje en H2 y verificar la continuidad de sus
+      instintos, sus rutas y la puesta.
 
 Un animal actúa según los estímulos y umbrales de su especie. Al detectar
 peligro, la huida tiene precedencia sobre alimentarse. Un destino inaccesible no bloquea su estado
@@ -449,7 +441,6 @@ propuestas, además de la revisión de la crónica.
 
 - Frecuencia base de ticks y frecuencias de cada sistema: medir en M0–M2.
 - Umbrales de hambre y cansancio, prioridades de roles e instintos: ajustar en M1–M5.
-- Formato del contenido declarativo y ampliaciones y migraciones del esquema H2: resolver en M4.
 - Validación de paquetes por plataforma: M4.
 - Tamaño de mapa, costos de terreno y presupuestos de búsqueda: medir en M2 y M6.
 - Estilo visual e interfaz definitiva: después de validar el circuito de M3.
