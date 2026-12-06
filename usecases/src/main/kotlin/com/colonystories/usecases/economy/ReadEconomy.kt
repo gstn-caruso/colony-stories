@@ -52,6 +52,7 @@ object ReadEconomy : UseCase<WorldSnapshot, ReadEconomy.View> {
     data class Plot(
         val kind: PlotKind,
         val units: Int,
+        val capacity: Int,
         val moisturePercent: Int,
         val status: String,
     )
@@ -96,7 +97,7 @@ object ReadEconomy : UseCase<WorldSnapshot, ReadEconomy.View> {
                         FoodPlot.Kind.ORCHARD -> PlotKind.ORCHARD
                         FoodPlot.Kind.COOP -> PlotKind.COOP
                     }
-                Plot(kind, it.units, it.moisturePercent(), it.status(season))
+                Plot(kind, it.units, it.definition.yield, it.moisturePercent(), it.status(season))
             }
 
         fun pileAt(cell: Cell): Pile? =

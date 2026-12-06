@@ -66,7 +66,7 @@ internal class MapSelectionDetails(private val useCases: UseCases) {
                 "\nRecuperación · " +
                 site.definition.salvage +
                 " de " +
-                site.type.material.label +
+                site.material().label +
                 (if (site.delivered == 0) ""
                 else
                     "\nMaterial de reparación · " + site.delivered + " de " + site.material().label) +
@@ -172,13 +172,13 @@ internal class MapSelectionDetails(private val useCases: UseCases) {
 
     private fun coopText(coop: Building, colony: ColonySnapshot, resources: ReadEconomy.View): String {
         val nest = coop.layout().inside.first()
-        val eggs = checkNotNull(resources.plotAt(nest)).units
+        val eggs = checkNotNull(resources.plotAt(nest))
         val waiting = resources.unitsAt(nest, Goods.FOOD)
         val residents = colony.hens.filter { it.homeId == coop.id }
         return buildString {
             append("${residents.size} ponedoras")
             for (hen in residents) append("\nGallina #${hen.id} · ${hen.instinct.label}")
-            append("\nHuevos en el nido · $eggs / 6")
+            append("\nHuevos en el nido · ${eggs.units} / ${eggs.capacity}")
             if (waiting > 0) append("\nRaciones por retirar · $waiting")
         }
     }

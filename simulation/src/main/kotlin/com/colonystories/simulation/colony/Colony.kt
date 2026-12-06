@@ -609,7 +609,7 @@ internal constructor(
             return person
         }
         val terrain = map.terrainAt(next.x, next.y)
-        val arrived = navigator.walk(terrain.movementTicks()) ?: return person
+        val arrived = navigator.walk(catalog.terrain.getValue(terrain)) ?: return person
         if (terrain.canWear() && !economy.hasPlot(arrived) && !economy.hasBush(arrived) &&
             buildingAt(arrived)?.complete != true && floorAt(arrived)?.complete != true
         ) {

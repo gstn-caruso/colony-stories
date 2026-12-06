@@ -48,7 +48,7 @@ data class FoodPlot(
 
     private fun growFruit(day: Day, water: Int): FoodPlot {
         if (day.season == Season.WINTER) return copy(growth = 0, moisture = water, units = 0)
-        if (growth == fruitSet) return FoodPlot(kind, growth, water, units)
+        if (growth == fruitSet) return copy(moisture = water)
         if (day.season == Season.AUTUMN) {
             return if (growth == definition.growth) copy(growth = fruitSet, moisture = water, units = definition.yield)
             else copy(moisture = water, units = 0)

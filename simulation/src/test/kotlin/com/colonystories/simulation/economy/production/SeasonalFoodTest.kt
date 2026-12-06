@@ -4,6 +4,7 @@ import com.colonystories.simulation.animals.Flock
 import com.colonystories.simulation.colony.ColonySnapshot
 import com.colonystories.simulation.colony.ColonySnapshot.*
 import com.colonystories.simulation.construction.BuildingType
+import com.colonystories.simulation.content.ContentCatalog
 import com.colonystories.simulation.economy.ItemStack
 import com.colonystories.simulation.economy.Resource
 import com.colonystories.simulation.economy.Stockpile
@@ -84,6 +85,19 @@ internal class SeasonalFoodTest {
         assertEquals(0, Flock.layingGain(winter, 4))
         assertEquals(0, Flock.layingGain(summer.copy(high = 35), 4))
         assertEquals(1, Flock.layingGain(summer.copy(low = -2, high = 15), 4))
+    }
+
+    @Test
+    fun ripenedOrchardKeepsItsCatalogDefinitionUntilHarvest() {
+        val kind = FoodPlot.Kind.ORCHARD
+        val definition = ContentCatalog.STANDARD.crops.getValue(kind).copy(growth = 12, yield = 5)
+        val autumn = day(Season.AUTUMN, 8, 18, 4, 690)
+        val ripe = FoodPlot(kind, definition.growth, 20, 0, definition).nextDay(autumn)
+
+        val waiting = ripe.nextDay(autumn)
+        assertEquals(definition, waiting.definition)
+        assertEquals(5, waiting.units)
+        assertEquals(0, waiting.afterHarvest().nextDay(autumn).units)
     }
 
     @Test

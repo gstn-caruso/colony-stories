@@ -1,8 +1,10 @@
 package com.colonystories.persistence.h2.colony.navigation
 
 import com.colonystories.persistence.h2.H2SaveRepository
+import com.colonystories.simulation.animals.HenSnapshot
 import com.colonystories.simulation.colony.ColonySnapshot
 import com.colonystories.simulation.colony.ColonySnapshot.*
+import com.colonystories.simulation.content.ContentCatalog
 import com.colonystories.simulation.economy.ItemStack
 import com.colonystories.simulation.economy.Resource
 import com.colonystories.simulation.economy.Stockpile
@@ -30,6 +32,44 @@ internal class NavigationPersistenceTest {
     @TempDir var directory: Path? = null
 
     private val repository: SaveRepository = H2SaveRepository()
+
+    @Test
+    fun resumesColonistsAndHensPartwayThroughACatalogDefinedStep() {
+        val standard = ContentCatalog.STANDARD
+        val slowGrass = ContentCatalog(
+            standard.terrain + (Terrain.GRASS to 4),
+            standard.buildings,
+            standard.deposits,
+            standard.crops,
+            standard.items,
+            standard.professions,
+            standard.hens,
+            standard.scenarios,
+        )
+        val storage = Cell(6, 1)
+        val courier = Colonist(1, "Alba", START, Role.HAUL, 4, Job(Action.DELIVER, 0, null, storage, 4))
+        val hen = HenSnapshot(
+            id = 3,
+            position = Cell(4, 1),
+            hunger = 0,
+            instinct = HenSnapshot.Instinct.WANDER,
+            reason = HenSnapshot.Reason.EXPLORING,
+            destination = Cell(5, 1),
+        )
+        val world = fixture(corridor(8), courier, emptyMap(), storage, catalog = slowGrass, hens = listOf(hen))
+        assertFalse(world.colony().walkable(null))
+        world.advanceTicks(2)
+        assertEquals(START, courier(world).position)
+        assertEquals(2, navigation(world).stepTicks)
+        val travellingHen = world.colony().snapshot().hens.single()
+        assertEquals(hen.position, travellingHen.position)
+        assertEquals(2, travellingHen.navigation!!.stepTicks)
+
+        val resumed = roundTrip(directory!!.resolve("terreno-lento.mv.db"), world)
+        verifyContinuation(world, resumed, 2)
+        assertEquals(START.plus(1, 0), courier(resumed).position)
+        assertEquals(hen.destination, resumed.colony().snapshot().hens.single().position)
+    }
 
     @Test
     fun resumesAnUnfinishedSearchWithTheSameBudgetAndReservations() {
@@ -187,6 +227,8 @@ internal class NavigationPersistenceTest {
             piles: Map<Cell, ItemStack>,
             storage: Cell,
             tick: Long = 0,
+            catalog: ContentCatalog = ContentCatalog.STANDARD,
+            hens: List<HenSnapshot> = emptyList(),
         ): WorldState {
             val other = Colonist(2, "Bruno", Cell(1, 3), ColonySnapshot.Role.FREE, 0, Job.IDLE)
             val colony =
@@ -197,18 +239,20 @@ internal class NavigationPersistenceTest {
                     mapOf(storage to Stockpile.WOOD),
                     mutableListOf<Building>(),
                     listOf(colonist, other),
+                    hens = hens,
                 )
             return restore(
                 WorldSnapshot(
                     "Navegación",
                     tick,
-                    3,
+                    maxOf(3L, (hens.maxOfOrNull { it.id } ?: 0L) + 1),
                     42,
                     42,
                     1,
                     map.snapshot(),
                     mutableListOf<ScheduledCommand>(),
                     colony,
+                    catalog,
                 )
             )
         }

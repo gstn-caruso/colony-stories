@@ -1184,8 +1184,15 @@ internal class ColonyGame(
                     if (roomDraft == null)
                         "Arrastrá entre dos esquinas. Dibujá al menos 3 × 4 para colocar una cama."
                     else "Hacé clic en un lado para ubicar la puerta."
-                return if (outline == null) instruction
-                else "$instruction\nCosto total · ${outline.perimeter().size + 1} de madera"
+                if (outline == null) return instruction
+                val wall = snapshot.catalog.buildings.getValue(BuildingType.WALL)
+                val door = snapshot.catalog.buildings.getValue(BuildingType.DOOR)
+                val costs = linkedMapOf(wall.material to (outline.perimeter().size - 1) * wall.units)
+                costs.merge(door.material, door.units, Int::plus)
+                val total = costs.entries.joinToString(" y ") { (material, units) ->
+                    "$units de ${snapshot.catalog.items.getValue(material).label}"
+                }
+                return "$instruction\nCosto total · $total"
             }
             val instruction =
                 when (blueprint) {
@@ -1206,7 +1213,7 @@ internal class ColonyGame(
                     BuildingType.BED -> "Colocá la cama de dos casillas dentro de un cuarto."
                     BuildingType.CABIN -> "Refugio de dos plazas."
                     BuildingType.DEPOT -> "Las casillas interiores guardan madera, piedra y comida."
-                    BuildingType.COOP -> "Aloja dos gallinas. Dejá pasto libre cerca de la entrada."
+                    BuildingType.COOP -> "Ponedoras iniciales · ${snapshot.catalog.hens.perCoop}. Dejá pasto libre cerca de la entrada."
                     BuildingType.TRADE_POST -> "Intercambia raciones del depósito por madera."
                 }
             val rule = snapshot.catalog.buildings.getValue(blueprint)
