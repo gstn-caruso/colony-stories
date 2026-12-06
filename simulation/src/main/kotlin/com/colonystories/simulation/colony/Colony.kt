@@ -16,6 +16,12 @@ import com.colonystories.simulation.colony.ColonySnapshot.Job
 import com.colonystories.simulation.colony.ColonySnapshot.JobReason
 import com.colonystories.simulation.colony.ColonySnapshot.PendingReturn
 import com.colonystories.simulation.colony.ColonySnapshot.Role
+import com.colonystories.simulation.colony.army.Army
+import com.colonystories.simulation.colony.army.ColonyArmy
+import com.colonystories.simulation.colony.education.ColonySchools
+import com.colonystories.simulation.colony.population.ColonyPopulation
+import com.colonystories.simulation.colony.population.Population
+import com.colonystories.simulation.colony.social.ChronicleEntry.Milestone
 import com.colonystories.simulation.colony.social.ColonySocial
 import com.colonystories.simulation.colony.social.Relationship.FoodGesture
 import com.colonystories.simulation.colony.work.WorkReservations
@@ -76,7 +82,10 @@ internal constructor(
     private val flock: Flock
     private val buildings = ColonyBuildings(state, map.width, map.height)
     private val people = TreeMap<Long, Colonist>()
-    private val professions = ProfessionAssignments(state.professionSlots, people, seed)
+    private val population: ColonyPopulation
+    private val army: ColonyArmy
+    private val schools: ColonySchools
+    private val professions = ProfessionAssignments(state.professionSlots, people, seed, ::canWork)
     private val pendingReturns: MutableList<PendingReturn> = ArrayList<PendingReturn>()
     private val henDangers = mutableListOf<Flock.Danger>()
     private val navigation = ColonyNavigation(
@@ -98,6 +107,12 @@ internal constructor(
                 reservations,
                 ::allocateStackId,
             )
+        population = ColonyPopulation(
+            state.population, currentTick, people, navigation, economy, ::borderCells, ::restPlaces,
+            social::trust, ::allocateStackId, ::addResident, ::recordMilestone, ::familyDecision,
+        )
+        army = ColonyArmy(state.army, people, buildings, economy, navigation, seed)
+        schools = ColonySchools(people, buildings, navigation, economy, population::schoolAge, population::recordLesson)
         val raid = ColonyRaid(map.width, map.height, { movementTicks(it, canOpenDoors = false) >= 0 }, buildings)
         trade = ColonyTrade(state, buildings, economy, navigation, reservations, raid, catalog.items.getValue(Resource.WOOD).stackLimit)
         workSelection = WorkSelection(seed, economy, trade)
@@ -145,6 +160,8 @@ internal constructor(
             trade.politics,
             resources.stockPriorities,
             trade.relations,
+            population.snapshot(),
+            army.snapshot(),
         )
     }
 
@@ -164,6 +181,9 @@ internal constructor(
         val postDisabled: Boolean,
         val terms: TradeTerms,
         val largeCargoUnlocked: Boolean,
+        val postCondition: Int?,
+        val garrisonAssigned: Boolean = false,
+        val defendersInPosition: Int = 0,
     ) {
         val canVote: Boolean get() = blocker == null
     }
@@ -172,10 +192,13 @@ internal constructor(
         postId: Long,
         partner: TradePartner = TradePartner.VALLE_DEL_SAUCE,
         load: TradeLoad = TradeLoad.STANDARD,
-    ): TradeOffer = trade.offer(postId, partner, people.values, currentTick, load)
+    ): TradeOffer = trade.offer(postId, partner, people.values, currentTick, load).copy(
+        garrisonAssigned = army.assignedTo(postId),
+        defendersInPosition = army.inPosition(postId),
+    )
 
     internal fun voteOnTrade(postId: Long, reserve: Int, partner: TradePartner, tick: Long, load: TradeLoad): TradePolitics.Vote? =
-        trade.vote(postId, reserve, partner, tick, people.values, seed, load)
+        trade.vote(postId, reserve, partner, tick, people.values.filter { population.adult(it.id) }, seed, load)
 
     fun assignTradeRoute(postId: Long, partner: TradePartner): Boolean = trade.assignRoute(postId, partner)
 
@@ -253,17 +276,131 @@ internal constructor(
 
     fun assign(id: Long, role: Role): Boolean {
         val person = people.get(id)
-        if (professions.usesQuotas || person == null || person.role == role) return false
+        if (professions.usesQuotas || person == null || person.role == role || !canWork(id)) return false
         people.put(id, updateJob(person, person.changeRole(role)))
         return true
     }
 
     fun setProfessionSlots(role: Role, slots: Int): Boolean =
-        professions.setSlots(role, slots) { person, profession ->
-            val access = navigation.routesFrom(person.position)
-            val work = availableWork(person, profession, access)
-            if (work == null) Int.MAX_VALUE else access.distance(work.nextGoal())
+        professions.setSlots(role, slots, ::distanceToWork)
+
+    private fun distanceToWork(person: Colonist, profession: Role): Int {
+        if (profession == Role.TEACH) return schools.distanceToClassroom(person)
+        val access = navigation.routesFrom(person.position)
+        val work = availableWork(person, profession, access)
+        return if (work == null) Int.MAX_VALUE else access.distance(work.nextGoal())
+    }
+
+    private fun canWork(id: Long): Boolean = population.adult(id) && !army.enlisted(id)
+
+    fun immigration(): Population.Immigration = population.immigration()
+
+    fun acceptImmigrants(): Boolean {
+        if (!population.acceptImmigrants(currentTick)) return false
+        professions.fillProfessionVacancies(::distanceToWork)
+        return true
+    }
+
+    fun canFormHousehold(first: Long, second: Long): Boolean = population.canFormHousehold(first, second)
+
+    fun formHousehold(first: Long, second: Long): Boolean = population.formHousehold(first, second, currentTick)
+
+    fun garrisonSize(): Int = army.assignedPost()?.let(army::inPosition) ?: 0
+
+    fun armyDuties(): Map<Long, Army.Duty> = army.duties(trade.relations.conflict.raid)
+
+    fun designateTrainingYard(cell: Cell): Boolean = army.designateYard(cell)
+
+    fun assignDefensePost(id: Long): Boolean = army.defend(id)
+
+    fun enlist(id: Long): Boolean {
+        val person = people[id] ?: return false
+        if (!population.adult(id) || !army.enlist(id)) return false
+        val roleReleased = person.changeRole(Role.FREE)
+        val next = if (person.cargo > 0) {
+            returnResidentCargo(person)
+            roleReleased.carry(null, 0, roleReleased.job)
+        } else roleReleased
+        applyJob(person, next)
+        professions.fillProfessionVacancies(::distanceToWork)
+        return true
+    }
+
+    fun discharge(id: Long): Boolean {
+        if (!army.discharge(id)) return false
+        val person = people.getValue(id)
+        val next = person.changeRole(Role.FREE)
+        val mind = next.mind.withTrace(Decision.ARMY, null)
+        applyJob(person, next.withMind(mind))
+        professions.fillProfessionVacancies(::distanceToWork)
+        return true
+    }
+
+    private fun returnResidentCargo(person: Colonist) {
+        val pending = PendingReturn(
+            person.position, checkNotNull(person.cargoType), person.cargo, person.importedWood, person.cargoId,
+        )
+        returnTradeCargo(pending)
+    }
+
+    private fun applyJob(previous: Colonist, proposed: Colonist) {
+        people[previous.id] = updateJob(previous, proposed)
+    }
+
+    private fun addResident(person: Colonist) {
+        people[person.id] = person
+        navigation.restore(person.id, null)
+    }
+
+    private fun recordMilestone(tick: Long, kind: Milestone.Kind, id: Long) {
+        social.recordChronicle(Milestone(tick, kind, id))
+    }
+
+    private fun familyDecision(personId: Long, partnerId: Long, motive: String, outcome: String, tick: Long) {
+        if (tick == 0L) return
+        val person = people.getValue(personId)
+        val partner = people.getValue(partnerId)
+        if (person.mind.family?.outcome == outcome) return
+        val trace = MindState.Trace(
+            tick, motive, "Proyecto compartido con ${partner.name}", "Deseo de cuidar a su familia",
+            "Confianza mutua ${social.trust(personId, partnerId)} y ${social.trust(partnerId, personId)}", outcome,
+        )
+        people[personId] = person.withMind(person.mind.withTrace(Decision.FAMILY, trace))
+    }
+
+    private fun borderCells(): Sequence<Cell> = sequence {
+        for (x in 0 until map.width) {
+            yield(Cell(x, 0))
+            if (map.height > 1) yield(Cell(x, map.height - 1))
         }
+        for (y in 1 until map.height - 1) {
+            yield(Cell(0, y))
+            if (map.width > 1) yield(Cell(map.width - 1, y))
+        }
+    }
+
+    private fun restPlaces(): List<ColonyPopulation.RestPlace> = buildList {
+        for (site in buildings.all) {
+            if (!site.complete || buildings.isDismantling(site)) continue
+            val layout = buildings.layout(site.id)
+            when (site.type) {
+                BuildingType.CABIN, BuildingType.FAMILY_HOME -> {
+                    val privateHome = site.id.takeIf { site.type == BuildingType.FAMILY_HOME }
+                    val cells = if (privateHome == null) layout.inside else layout.inside.take(Population.FAMILY_PLACES)
+                    cells.filter { navigation.passable(it) && !buildings.dismantlingAt(it) }.forEach {
+                        add(ColonyPopulation.RestPlace(it, listOf(it), 0, privateHome))
+                    }
+                }
+                BuildingType.BED -> {
+                    val foot = layout.footprint.first()
+                    if (roomSize(foot) > 0 && terrainWalkable(map.terrainAt(foot.x, foot.y))) {
+                        add(ColonyPopulation.RestPlace(foot, layout.bedEntrances(), site.ownerId))
+                    }
+                }
+                else -> Unit
+            }
+        }
+    }
 
     fun markTree(cell: Cell, marked: Boolean): Boolean {
         if (!economy.markTree(cell, marked)) return false
@@ -502,6 +639,8 @@ internal constructor(
         val id = site.id
         val layout = buildings.remove(site)
         trade.postRemoved(site)
+        army.postRemoved(id)
+        population.releaseHome(id)
         if (site.complete) {
             if (site.type == BuildingType.COOP) {
                 economy.removeCoop(layout.inside.first())
@@ -581,6 +720,7 @@ internal constructor(
             if (pact.arrivalTick == null) cancelTrade(id)
         }
         buildings.setDismantlingProgress(id, 0)
+        if (site.type == BuildingType.FAMILY_HOME) population.releaseHome(id)
         val layout: BuildingType.Layout = buildings.layout(id)
         val nest: Cell? = if (site.type == BuildingType.COOP) layout.inside.first() else null
         cancelJobs({ job: Job ->
@@ -809,20 +949,25 @@ internal constructor(
 
     fun tick(tick: Long) {
         currentTick = tick
+        if (population.advanceDate(tick, ::endInfantCare, ::finishEducation)) professions.fillProfessionVacancies(::distanceToWork)
         buildings.clearDoorUse()
         henDangers.clear()
         pendingReturns.removeIf { pending: PendingReturn -> this.tryReturn(pending) }
         wearOccupiedBuildings()
         people.replaceAll { id: Long, person: Colonist ->
-            observeFood(person.updateNeeds(tick, seed), tick)
+            val updated = person.updateNeeds(tick, seed)
+            if (population.infant(id)) updated else observeFood(updated, tick)
         }
-        for (person in people.values) seekFood(person, tick)
+        for (person in people.values) if (!population.infant(person.id)) seekFood(person, tick)
         people.replaceAll { id: Long, person: Colonist ->
-            updateJob(person, stepAside(seekRest(person, tick)))
+            updateJob(person, stepAside(if (population.infant(id)) person else seekRest(person, tick)))
         }
+        seekInfantCare(tick)
+        army.plan(tick, trade.relations.conflict.raid, ::applyJob)
+        schools.plan(tick, ::applyJob)
         for (role in Role.PROFESSIONS) claimWork(role, tick)
         claimWork(Role.FREE, tick)
-        for (person in people.values) seekForage(person)
+        for (person in people.values) if (!population.infant(person.id)) seekForage(person)
         people.replaceAll { id: Long, person: Colonist -> updateJob(person, execute(person, tick)) }
         if (!flock.isEmpty()) {
             val closingFootprints = buildings.all
@@ -836,8 +981,16 @@ internal constructor(
         buildings.closeUnusedDoors(::doorOccupied) { door ->
             doorPassageChanged(door, false, null)
         }
-        trade.advance(tick, ::allocateStackId, ::returnTradeCargo)
-        social.converse(tick, people)
+        val battlePost = trade.relations.conflict.raid?.postId
+        trade.advance(tick, ::allocateStackId, ::returnTradeCargo) { raid, strikeInterval ->
+            army.intercept(raid, tick, strikeInterval, ::applyJob)
+        }
+        if (trade.relations.conflict.history.takeLast(2).any {
+                it.tick == tick && it.kind == TradeConflict.Event.Kind.MILITARY_VICTORY
+            }) {
+            battlePost?.let { recordMilestone(tick, Milestone.Kind.MILITARY_VICTORY, it) }
+        }
+        social.converse(tick, people) { !population.infant(it) }
     }
 
     private fun henClosingCells(site: Building): List<Cell> {
@@ -870,7 +1023,7 @@ internal constructor(
     private fun claimWork(role: Role, tick: Long) {
         for (person in people.values) {
             val current = person.job.action
-            if (person.role != role || (current != Action.IDLE && current != Action.SHELTER))
+            if (!canWork(person.id) || person.job.reason == JobReason.TEACHING || person.role != role || (current != Action.IDLE && current != Action.SHELTER))
                 continue
             val next = chooseWork(person, tick)
             if (next !== person) people.put(person.id, updateJob(person, next))
@@ -910,6 +1063,68 @@ internal constructor(
             includeUnmarkedBushes = true,
         ) ?: return
         people[person.id] = updateJob(person, person.assign(harvest.withReason(JobReason.FOOD_SHORTAGE)))
+    }
+
+    private fun finishEducation(id: Long, lessons: Int) {
+        val person = people.getValue(id)
+        val points = (lessons / ColonySchools.TICKS_PER_LEARNING_POINT).coerceAtMost(ColonySchools.MAX_LEARNING_POINTS)
+        if (points > 0) {
+            people[id] = Role.PROFESSIONS.fold(person) { student, profession -> student.gainExperience(profession, points) }
+        }
+    }
+
+    private fun endInfantCare(childId: Long) {
+        for (person in people.values) {
+            val care = listOf(person.job, person.pausedJob).firstOrNull {
+                it.reason == JobReason.INFANT_CARE && it.buildingId == childId
+            } ?: continue
+            val cleared = if (person.job == care) person.assign(Job.IDLE) else person.clearPausedJob()
+            if (care.action == Action.DELIVER && cleared.cargo > 0) {
+                returnResidentCargo(cleared)
+                applyJob(person, cleared.carry(null, 0, cleared.job))
+            } else applyJob(person, cleared)
+        }
+    }
+
+    private fun seekInfantCare(tick: Long) {
+        for ((family, child) in population.householdsWithInfants()) {
+            if (child.hunger < ColonySnapshot.HUNGER_CRITICAL) continue
+            val adults = family.adults.map(people::getValue)
+            if (adults.any { person ->
+                    listOf(person.job, person.pausedJob).any { it.reason == JobReason.INFANT_CARE && it.buildingId == child.id }
+                }) continue
+            val carers = adults.filter {
+                !it.job.action.interruptsWork() && it.job.reason != JobReason.INFANT_CARE &&
+                    (it.job.action != Action.MOVE || it.job.reason == JobReason.MILITARY_DEFENSE) &&
+                    it.cargo == 0 && it.hunger < ColonySnapshot.HUNGER_CRITICAL && it.health > 0
+            }.sortedWith(compareByDescending<Colonist> { social.trust(it.id, child.id) }
+                .thenBy { army.enlisted(it.id) }.thenBy { it.position.distanceTo(child.position) })
+            for (carer in carers) {
+                val access = navigation.routesFrom(carer.position)
+                if (access.distance(child.position) < 0) continue
+                val meal = economy.meal(carer, access::distance) ?: continue
+                val job = Job(Action.PICK_UP, child.id, meal, child.position, 1, Resource.FOOD, JobReason.INFANT_CARE)
+                val trace = MindState.Trace(
+                    tick, "Su hijo necesita comer", "Recuerda dónde hay raciones", "Deseo de cuidar a su familia",
+                    "Puede ir al acopio y volver al alojamiento.", "Reservó una ración para ${child.name}.",
+                )
+                applyJob(carer, carer.assign(job).withMind(carer.mind.withTrace(Decision.FAMILY, trace)))
+                break
+            }
+        }
+    }
+
+    private fun feedInfant(person: Colonist, childId: Long, tick: Long): Colonist {
+        val child = people.getValue(childId)
+        val trace = MindState.Trace(
+            tick, "Recibió alimento", "", "Alivio del hambre", "", "${person.name} le llevó una ración.",
+        )
+        people[childId] = child.finishMeal().withMind(child.mind.withTrace(Decision.FAMILY, trace))
+        if (social.trust(childId, person.id) < 2) {
+            social.recordCare(childId, person.id)
+        }
+        return person.carry(null, 0, Job.IDLE)
+            .withMind(person.mind.note(Decision.FAMILY, "Entregó la ración a ${child.name}."))
     }
 
     private fun seekFood(person: Colonist, tick: Long) {
@@ -1035,7 +1250,7 @@ internal constructor(
         if (hasFoodPickup(person) || hasPendingShare(person)) return null
         for (other in people.tailMap(person.id, false).values) {
             if (
-                needsMeal(other) &&
+                !population.infant(other.id) && needsMeal(other) &&
                     !hasFoodPickup(other) &&
                     !hasPendingShare(other) &&
                     !hasEmergencyHarvest(other) &&
@@ -1148,7 +1363,7 @@ internal constructor(
                     availableStand(
                         person,
                         access,
-                        layout.inside.filter { cell: Cell -> !buildings.dismantlingAt(cell) }.toList(),
+                        restCells(site, person),
                     )
             if (bed == null || economy.reservedStand(person, bed)) continue
             var distance = access.distance(bed)
@@ -1170,6 +1385,7 @@ internal constructor(
     private fun canRestAt(person: Colonist, site: Building?): Boolean {
         if (site == null || !site.complete || buildings.isDismantling(site)) return false
         if (site.type == BuildingType.CABIN) return true
+        if (site.type == BuildingType.FAMILY_HOME) return population.familyCanUse(person.id, site.id)
         if (site.type != BuildingType.BED || (site.ownerId != 0L && site.ownerId != person.id))
             return false
         val foot: Cell = buildings.layout(site.id).footprint.first()
@@ -1238,6 +1454,7 @@ internal constructor(
         access: Routes,
         reaction: TradePolitics.Reaction.Kind? = null,
     ): Job? {
+        if (profession == Role.TEACH) return null
         if (person.cargo > 0 && profession != Role.HAUL && profession != Role.BUILD) return null
         var best =
             when (profession) {
@@ -1278,6 +1495,7 @@ internal constructor(
                 }
 
                 Role.BUILD,
+                Role.TEACH,
                 Role.FREE -> null
             }
         var siteWork: Job? = null
@@ -1340,19 +1558,25 @@ internal constructor(
             return if (drop.action == Action.IDLE) drop else drop.withReason(JobReason.SECURE_CARGO)
         }
         for (site in buildings.all) {
-            if (!site.complete || site.type != BuildingType.CABIN || buildings.isDismantling(site)) continue
+            if ((site.type != BuildingType.CABIN && site.type != BuildingType.FAMILY_HOME) || !canRestAt(person, site)) continue
             val stand =
                 availableStand(
                     person,
                     access,
-                    buildings.layout(site.id)
-                        .inside
-                        .filter { cell: Cell -> !buildings.dismantlingAt(cell) }
-                        .toList(),
+                    restCells(site, person),
                 )
             if (stand != null) return Job(Action.SHELTER, site.id, null, stand, 0)
         }
         return Job.IDLE
+    }
+
+    private fun restCells(site: Building, person: Colonist): List<Cell> {
+        val inside = buildings.layout(site.id).inside
+        val cells = if (site.type == BuildingType.FAMILY_HOME) inside.take(Population.FAMILY_PLACES) else inside
+        return cells.filter { cell ->
+            !buildings.dismantlingAt(cell) &&
+                people.values.none { it.id != person.id && it.position == cell && population.infant(it.id) }
+        }
     }
 
     private fun constructionExit(
@@ -1579,6 +1803,7 @@ internal constructor(
                     )
                 )
         }
+        if (population.infant(person.id) && job.action == Action.IDLE) return person
         val start = person.position
         val leavingBed = buildings.isBedFoot(start)
         val navigator = navigation.navigator(person.id)
@@ -1682,7 +1907,8 @@ internal constructor(
                 } else if (units > 0) {
                     person = person.withMind(person.mind.finishSubstitution(job.destinationCell))
                 }
-                person.assign(Job.IDLE).gainExperience(profession, units).learnFrom(job, seed, 1)
+                val finished = person.assign(Job.IDLE)
+                if (canWork(person.id)) finished.gainExperience(profession, units).learnFrom(job, seed, 1) else finished
             }
 
             Action.PICK_UP -> {
@@ -1709,6 +1935,7 @@ internal constructor(
                 val importedWood = min(person.importedWood, job.units)
                 if (!hasDeliverySpace(person, job, buildings[job.buildingId])) return person.assign(Job.IDLE)
                 val stackId = if (person.cargo == job.units) person.cargoId else allocateStackId()
+                if (job.reason == JobReason.INFANT_CARE) return feedInfant(person, job.buildingId, tick)
                 if (trade.isTradeTransfer(job)) {
                     trade.stageRations(job, stackId, person.id)
                 } else if (job.buildingId == 0L) {
@@ -1740,7 +1967,7 @@ internal constructor(
 
             Action.WORK -> work(person, tick)
             Action.DISMANTLE -> dismantle(person)
-            Action.MOVE,
+            Action.MOVE -> if (job.reason == JobReason.MILITARY_DEFENSE) person else person.assign(Job.IDLE)
             Action.IDLE -> person.assign(Job.IDLE)
         }
     }
@@ -1762,6 +1989,10 @@ internal constructor(
                 )
         }
         if (job.action.interruptsWork()) return resumePausedJob(person)
+        if (job.reason == JobReason.INFANT_CARE && person.cargo > 0) {
+            returnResidentCargo(person)
+            return person.carry(null, 0, Job.IDLE)
+        }
         return person.assign(Job.IDLE).learnFrom(job, seed, -1)
     }
 
@@ -1834,7 +2065,7 @@ internal constructor(
 
     private fun canReserveAgain(person: Colonist, job: Job): Boolean {
         val site = buildings[job.buildingId]
-        if (job.buildingId != 0L && site == null) return false
+        if (job.buildingId != 0L && site == null && job.reason != JobReason.INFANT_CARE) return false
         return when (job.action) {
             Action.CHOP ->
                 economy.canFell(person, job.sourceCell, job.buildingId) &&
@@ -1907,6 +2138,9 @@ internal constructor(
     }
 
     private fun hasDeliverySpace(person: Colonist, job: Job, site: Building?): Boolean {
+        if (job.reason == JobReason.INFANT_CARE) {
+            return population.infant(job.buildingId) && people[job.buildingId]?.position == job.destination
+        }
         if (trade.isTradeTransfer(job)) return trade.canCarryRations(person, job)
         if (site == null)
             return economy.deliverySpace(job.destinationCell, job.resource, person.id) >= job.units
@@ -2049,11 +2283,19 @@ internal constructor(
                 Action.WORK -> (if (site!!.complete) "Reparando " else "Construyendo ") + target
                 Action.DISMANTLE -> "Desmontando " + target
                 Action.MOVE -> "Despejando la obra"
-                Action.SHELTER ->
-                    if (person.position == job.destination) "En la cabaña · " + waiting(person)
-                    else "Volviendo a la cabaña"
+                Action.SHELTER -> when (job.reason) {
+                    JobReason.STUDYING -> if (person.position == job.destination) "En clase" else "Yendo a la escuela"
+                    JobReason.TEACHING -> if (person.position == job.destination) "Enseñando" else "Yendo a enseñar"
+                    else -> if (person.position == job.destination) "En la cabaña · " + waiting(person)
+                    else "Yendo al refugio"
+                }
 
-                Action.IDLE -> waiting(person)
+                Action.IDLE -> when {
+                    population.infant(person.id) -> "Recibe cuidados de su familia"
+                    population.schoolAge(person.id) -> "Fuera de clase"
+                    !population.adult(person.id) -> "Menor a cargo de su familia"
+                    else -> waiting(person)
+                }
             }
         val lacksFood =
             person.hunger >= ColonySnapshot.HUNGER_CRITICAL &&
@@ -2095,6 +2337,11 @@ internal constructor(
             JobReason.SECURE_CARGO -> "Busca un lugar donde dejar su carga"
             JobReason.EMERGENCY_HARVEST -> "Cedió la última ración y busca otra fuente de comida"
             JobReason.FOOD_SHORTAGE -> "Busca comida porque se agotaron las raciones accesibles"
+            JobReason.INFANT_CARE -> "Lleva una ración a su hijo"
+            JobReason.MILITARY_TRAINING -> "Se dirige al patio de instrucción"
+            JobReason.MILITARY_DEFENSE -> "Ocupa su posición en la guarnición"
+            JobReason.STUDYING -> "Asiste a clase en la escuela"
+            JobReason.TEACHING -> "Da clase en la escuela"
         }
     }
 

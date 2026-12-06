@@ -848,6 +848,8 @@ internal class TradeAcceptanceTest {
         assertTrue(entrants.all { it.position.y == 0 || it.position.x == 17 })
         world.advanceTicks(1)
         assertTrue(checkNotNull(conflict(world).raid).soldiers.all { !it.route.isNullOrEmpty() })
+        val fromVersion31 = migrateLegacyTrade(world, "Incursión en v31", 31)
+        assertEquals(world.snapshot(), fromVersion31.snapshot())
         val marchSave = roundTrip(world, "Soldados con rutas en marcha")
         advanceUntil(world, marchSave) { checkNotNull(conflict(world).raid).soldiers.all { it.attacking } }
         val marchFile = directory.resolve("Soldados con rutas en marcha.mv.db")
@@ -929,7 +931,7 @@ internal class TradeAcceptanceTest {
         assertTrue(checkNotNull(blocked.colony().buildingAt(post)).condition > 0)
         blocked.advanceTicks(1)
         assertNull(conflict(blocked).raid)
-        assertEquals(Kind.TROOPS_WITHDREW, conflict(blocked).history.last().kind)
+        assertEquals(Kind.ACCESS_BLOCKED, conflict(blocked).history.last().kind)
 
         assertTrue(dismantling.colony().assign(2, Role.BUILD))
         assertTrue(useCases.execute(Blueprints.SET_DISMANTLING, Blueprints.DismantlingRequest(dismantling, 4, true)))
@@ -1146,8 +1148,13 @@ internal class TradeAcceptanceTest {
         saves.save(file, world.snapshot())
         DriverManager.getConnection("jdbc:h2:file:$base", "sa", "").use { connection ->
             connection.createStatement().use { sql ->
+                sql.execute("DROP TABLE army_recruits, resident_dates, households, settlement_population, colony_milestones")
+                sql.execute("ALTER TABLE colonists DROP COLUMN gender_name")
+                sql.execute("DELETE FROM catalog_buildings WHERE id IN ('FAMILY_HOME', 'SCHOOL')")
+                sql.execute("DELETE FROM catalog_professions WHERE id = 'TEACH'")
+                if (schema >= 28) sql.execute("ALTER TABLE raid_soldiers DROP COLUMN interceptions")
                 if (schema < 30) sql.execute("DROP TABLE trade_loaders")
-                if (schema >= 28) sql.execute("ALTER TABLE trade_conflict DROP COLUMN junco_dispatches")
+                if (schema in 28..30) sql.execute("ALTER TABLE trade_conflict DROP COLUMN junco_dispatches")
                 if (schema < 29) sql.execute("DROP TABLE trade_routes")
                 if (schema < 28) {
                     sql.execute("DROP TABLE raid_route, raid_soldiers, trade_conflict_history, trade_conflict")

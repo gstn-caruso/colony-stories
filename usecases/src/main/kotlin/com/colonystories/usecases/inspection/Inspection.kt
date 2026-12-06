@@ -43,6 +43,9 @@ object Inspection {
         val ration: Trace?,
         val work: Trace?,
         val rest: Trace?,
+        val family: Trace? = null,
+        val army: Trace? = null,
+        val school: Trace? = null,
     )
 
     data class Selection(val personId: Long, val buildingId: Long, val cell: Cell?, val henId: Long = 0)
@@ -77,6 +80,9 @@ object Inspection {
             state.ration,
             state.work,
             state.rest,
+            state.family,
+            state.army,
+            state.school,
         )
     }
 

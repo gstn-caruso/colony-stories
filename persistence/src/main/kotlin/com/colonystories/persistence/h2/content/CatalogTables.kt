@@ -83,7 +83,27 @@ internal object CatalogTables {
         }
     }
 
-    fun read(db: Connection): ContentCatalog = try {
+    fun addPopulationDefinitions(db: Connection) {
+        val insertBuilding = "INSERT INTO catalog_buildings SELECT ?, ?, ?, ?, ?, ?, ? " +
+            "WHERE NOT EXISTS (SELECT 1 FROM catalog_buildings WHERE id = ?)"
+        db.prepareStatement(insertBuilding).use { sql ->
+            for (type in listOf(BuildingType.FAMILY_HOME, BuildingType.SCHOOL)) {
+                listOf(type.name, type.label, type.width, type.height, type.material.name, type.materialUnits, type.work, type.name)
+                    .forEachIndexed { index, value -> sql.setObject(index + 1, value) }
+                sql.addBatch()
+            }
+            sql.executeBatch()
+        }
+        db.prepareStatement("INSERT INTO catalog_professions SELECT ?, ? " +
+            "WHERE NOT EXISTS (SELECT 1 FROM catalog_professions WHERE id = ?)").use { sql ->
+            sql.setString(1, Role.TEACH.name)
+            sql.setString(2, Role.TEACH.label)
+            sql.setString(3, Role.TEACH.name)
+            sql.executeUpdate()
+        }
+    }
+
+    fun read(db: Connection, allowLegacyDefinitions: Boolean = false): ContentCatalog = try {
         ContentCatalog(
             readRows(db, "terrain", Terrain::valueOf) { it.getInt("movement") },
             readRows(db, "buildings", BuildingType::valueOf) {
@@ -91,6 +111,12 @@ internal object CatalogTables {
                     it.getString("label"), it.getInt("width"), it.getInt("height"),
                     Resource.valueOf(it.getString("material")), it.getInt("units"), it.getInt("work"),
                 )
+            }.let {
+                if (allowLegacyDefinitions) {
+                    val additions = listOf(BuildingType.FAMILY_HOME, BuildingType.SCHOOL)
+                        .filterNot(it::containsKey).associateWith(BuildingType::definition)
+                    it + additions
+                } else it
             },
             readRows(db, "resources", Deposit::valueOf) { DepositDefinition(it.getInt("work"), it.getInt("yield_units")) },
             readRows(db, "crops", FoodPlot.Kind::valueOf) {
@@ -99,7 +125,9 @@ internal object CatalogTables {
             readRows(db, "items", Resource::valueOf) {
                 ItemDefinition(it.getString("label"), it.getInt("stack_limit"), it.getInt("carry_limit"))
             },
-            readRows(db, "professions", Role::valueOf) { it.getString("label") },
+            readRows(db, "professions", Role::valueOf) { it.getString("label") }.let {
+                if (allowLegacyDefinitions && Role.TEACH !in it) it + (Role.TEACH to Role.TEACH.label) else it
+            },
             readRows(db, "species", { id -> require(id == "HEN"); id }) {
                 HenDefinition(it.getInt("per_coop"), it.getInt("start_hunger"))
             }["HEN"] ?: throw SaveException("Falta la definición en catalog_species, ID HEN"),

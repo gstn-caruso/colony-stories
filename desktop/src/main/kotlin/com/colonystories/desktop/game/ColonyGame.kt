@@ -28,6 +28,7 @@ import com.colonystories.desktop.art.PixelArt
 import com.colonystories.desktop.art.PixelArt.CommandIcon
 import com.colonystories.desktop.hud.description
 import com.colonystories.desktop.hud.ColonyHeader
+import com.colonystories.desktop.hud.ArmyPanel
 import com.colonystories.desktop.hud.CommercePanel
 import com.colonystories.desktop.hud.HudPanelPosition
 import com.colonystories.desktop.hud.ResidentsPanel
@@ -109,7 +110,7 @@ internal class ColonyGame(
     }
 
     private enum class BuildCategory(val label: String, vararg val types: BuildingType) {
-        SHELTER("Refugio", BuildingType.CABIN, BuildingType.BED),
+        SHELTER("Refugio", BuildingType.CABIN, BuildingType.FAMILY_HOME, BuildingType.BED),
         STRUCTURE(
             "Estructura",
             BuildingType.WALL,
@@ -117,7 +118,7 @@ internal class ColonyGame(
             BuildingType.WOOD_FLOOR,
             BuildingType.STONE_FLOOR,
         ),
-        SERVICES("Servicios", BuildingType.DEPOT, BuildingType.COOP, BuildingType.TRADE_POST),
+        SERVICES("Servicios", BuildingType.DEPOT, BuildingType.COOP, BuildingType.TRADE_POST, BuildingType.SCHOOL),
     }
 
     private enum class Tool(val label: String, val icon: CommandIcon, val key: Int) {
@@ -203,6 +204,8 @@ internal class ColonyGame(
     private var rightScroll: ScrollPane? = null
     private var bar: Table? = null
     private var residentsPanel: ResidentsPanel? = null
+    private var armyPanel: ArmyPanel? = null
+    private var choosingTrainingYard = false
     private var commercePanel: CommercePanel? = null
     private var minimapPanel: Table? = null
     private var minimapExpanded = true
@@ -381,6 +384,7 @@ internal class ColonyGame(
         buildHeader()
         buildToolbar()
         residentsPanel = null
+        armyPanel = null
         commercePanel = null
         rightPanel = null
         rightScroll = null
@@ -474,15 +478,46 @@ internal class ColonyGame(
         val content = ResidentsPanel(ui, art, RIGHT_CONTENT_WIDTH, SCROLL_GUTTER)
         residentsPanel = content
         panel.add(content.tabs(view) {
+            choosingTrainingYard = false
             residentsView = it
             hud()
         }).padBottom(10f).row()
         val scroll = when (view) {
-            ResidentsView.LIST -> content.colonists(colonyView, ::inspectPerson)
+            ResidentsView.LIST -> content.colonists(::inspectPerson, ::acceptImmigrants, ::marryResidents)
             ResidentsView.PROFESSIONS -> content.professions(colonyView, snapshot.catalog, ::setProfessionSlots)
             ResidentsView.CHRONICLE -> content.chronicle()
+            ResidentsView.ARMY -> ArmyPanel(
+                ui, SCROLL_GUTTER, ::chooseTrainingYard, ::assignDefense,
+                { changeMilitaryService(it, enlist = true) }, { changeMilitaryService(it, enlist = false) }, ::inspectPerson,
+            ).also { armyPanel = it }.scroll
         }
         addRightScroll(panel, scroll)
+    }
+
+    private fun acceptImmigrants() {
+        if (session.order(Colonists.ACCEPT_IMMIGRANTS) { it }) refreshMap()
+        updateHud()
+    }
+
+    private fun marryResidents(first: Long, second: Long) {
+        session.order(Colonists.MARRY) { Colonists.Marriage(it, first, second) }
+        updateHud()
+    }
+
+    private fun chooseTrainingYard() {
+        choosingTrainingYard = !choosingTrainingYard
+        updateHud()
+    }
+
+    private fun assignDefense(postId: Long) {
+        session.order(Colonists.ASSIGN_DEFENSE) { Colonists.DefensePost(it, postId) }
+        updateHud()
+    }
+
+    private fun changeMilitaryService(personId: Long, enlist: Boolean) {
+        val order = if (enlist) Colonists.ENLIST else Colonists.DISCHARGE
+        session.order(order) { Colonists.Resident(it, personId) }
+        updateHud()
     }
 
     private fun setProfessionSlots(role: ColonySnapshot.Role, slots: Int) {
@@ -992,8 +1027,11 @@ internal class ColonyGame(
     private fun updateHud() {
         header.update(reading, resources, session.playbackStatus(), colonyView.colonists.size)
 
-        residentsPanel?.update(snapshot)
-        commercePanel?.update(snapshot)
+        residentsPanel?.update(
+            snapshot, if (residentsView == ResidentsView.LIST) session.query(Colonists.IMMIGRATION) { it } else null,
+        )
+        armyPanel?.update(snapshot, session.query(Colonists.DUTIES) { it }, choosingTrainingYard)
+        commercePanel?.update(snapshot, session.query(Colonists.ON_GUARD) { it })
         updateInspector()
         layoutRightPanel()
         val blocked = if (embargoFeedbackTime <= 0f && tool == Tool.BUILD)
@@ -1086,8 +1124,10 @@ internal class ColonyGame(
                     BuildingType.DOOR -> "Hacé clic para colocar la puerta. Usá R para girarla."
                     BuildingType.BED -> "Colocá la cama de dos casillas dentro de un cuarto."
                     BuildingType.CABIN -> "Refugio de dos plazas."
+                    BuildingType.FAMILY_HOME -> "Cinco plazas reservadas para un matrimonio y sus hijos."
                     BuildingType.DEPOT -> "Las casillas interiores guardan madera, piedra y comida."
                     BuildingType.COOP -> "Ponedoras iniciales · ${snapshot.catalog.hens.perCoop}. Dejá pasto libre cerca de la entrada."
+                    BuildingType.SCHOOL -> "Cinco plazas para menores de 6 a 17 años. Asigná un puesto de Docencia en Oficios."
                     BuildingType.TRADE_POST -> "Intercambia raciones del depósito por madera."
                 }
             val rule = snapshot.catalog.buildings.getValue(blueprint)
@@ -1179,6 +1219,7 @@ internal class ColonyGame(
 
     private fun inspectPerson(id: Long) {
         tool = Tool.INSPECT
+        choosingTrainingYard = false
         personId = id
         henId = 0
         buildingId = 0
@@ -1192,6 +1233,7 @@ internal class ColonyGame(
 
     private fun setTool(next: Tool, rebuildHud: Boolean = true) {
         tool = next
+        choosingTrainingYard = false
         if (next.isGathering()) gatheringTool = next
         residentsView = null
         commerceOpen = false
@@ -1344,6 +1386,18 @@ internal class ColonyGame(
 
     private fun mapAction(from: Cell, to: Cell) {
         if (!tool.selectsArea() && !snapshot.map.contains(to.x, to.y)) return
+        if (residentsView == ResidentsView.ARMY && choosingTrainingYard) {
+            val placed = session.order(Colonists.SET_YARD) { Colonists.TrainingYard(it, to) }
+            if (placed) {
+                choosingTrainingYard = false
+                refreshMap()
+            } else {
+                feedback = "Elegí una casilla libre y accesible para el patio."
+                feedbackTime = 3f
+            }
+            updateHud()
+            return
+        }
         when (tool) {
             Tool.INSPECT -> {
                 residentsView = null

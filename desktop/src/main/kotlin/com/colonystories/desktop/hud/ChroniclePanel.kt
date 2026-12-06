@@ -50,13 +50,15 @@ internal class ChroniclePanel(private val ui: Theme) {
                 add(Entry(embargo.startedAt, embargo.startDescription(), EMBARGO_REASON))
             }
         }
-        val history = embargoHistory + conflict.asReversed().map { Entry(it.tick, it.description()) } + entries.asReversed().map { entry ->
-            val actor = names.getValue(entry.actorId)
+        val history = embargoHistory + conflict.asReversed().filter { it.kind != TradeConflict.Event.Kind.MILITARY_VICTORY }.map { Entry(it.tick, it.description()) } + entries.asReversed().map { entry ->
+            val actor = names[entry.actorId].orEmpty()
+            if (entry is ChronicleEntry.Milestone) return@map Entry(entry.tick, description(entry, actor, ""))
             val other = names.getValue(entry.otherId)
             val otherTrust = "$other en $actor ${signed(entry.otherTrustChange)}"
             val trust = when (entry) {
                 is ChronicleEntry.Talk -> "$actor en $other ${signed(entry.actorTrustChange)} · $otherTrust"
                 is ChronicleEntry.Food -> otherTrust
+                is ChronicleEntry.Milestone -> error("Hito sin cambios de confianza")
             }
             Entry(entry.tick, description(entry, actor, other), "Confianza · $trust")
         } + politics.reactions.asReversed().map { reaction ->
@@ -99,6 +101,12 @@ internal class ChroniclePanel(private val ui: Theme) {
     }
 
     private fun description(entry: ChronicleEntry, actor: String, other: String): String = when (entry) {
+        is ChronicleEntry.Milestone -> when (entry.kind) {
+            ChronicleEntry.Milestone.Kind.ARRIVAL -> "$actor llegó a la colonia."
+            ChronicleEntry.Milestone.Kind.BIRTH -> "Nació $actor en la colonia."
+            ChronicleEntry.Milestone.Kind.ADULTHOOD -> "$actor cumplió 18 años."
+            ChronicleEntry.Milestone.Kind.MILITARY_VICTORY -> "Victoria militar · la guarnición repelió la incursión del Valle."
+        }
         is ChronicleEntry.Talk -> {
             val topic = entry.topic.label.lowercase()
             val outcome = if (entry.agreed) "estuvieron de acuerdo" else "no estuvieron de acuerdo"

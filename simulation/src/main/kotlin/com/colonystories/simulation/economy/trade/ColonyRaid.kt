@@ -25,11 +25,18 @@ internal class ColonyRaid(
         return conflict.copy(raid = raid.copy(soldiers = immutableList(raid.soldiers.map { it.copy(route = null) })))
     }
 
-    fun advance(conflict: TradeConflict, tick: Long, allocateId: () -> Long): TradeConflict {
+    fun advance(
+        conflict: TradeConflict,
+        tick: Long,
+        allocateId: () -> Long,
+        intercept: (TradeConflict.Raid, Long) -> Boolean,
+    ): TradeConflict {
         val raid = conflict.raid ?: return conflict
         val post = buildings[raid.postId] ?: return end(conflict, tick, Kind.POST_REMOVED)
         if (post.condition == 0) return end(conflict, tick, Kind.POST_DISABLED)
-        if (raid.endsAt?.let { tick >= it } == true) return end(conflict, tick, Kind.TROOPS_WITHDREW)
+        if (raid.endsAt?.let { tick >= it } == true) {
+            return end(conflict, tick, if (raid.blocked) Kind.ACCESS_BLOCKED else Kind.TROOPS_WITHDREW)
+        }
         if (tick < raid.entersAt) return conflict
 
         val stands = post.origin.neighbors().filter(passable)
@@ -38,26 +45,33 @@ internal class ColonyRaid(
             val border = borderCells().filter(passable)
                 .sortedWith(compareBy({ it.distanceTo(post.origin) }, { it }))
                 .take(2).toList()
-            if (border.isEmpty()) return conflict
-            listOf(Soldier(allocateId(), border.first()), Soldier(allocateId(), border.last()))
+            if (border.isEmpty()) {
+                return if (tick < raid.entersAt + RAID_DURATION) conflict else end(conflict, tick, Kind.ACCESS_BLOCKED)
+            }
+            border.map { Soldier(allocateId(), it) }
         } else raid.soldiers
 
         var hits = 0
-        val updated = soldiers.map { soldier ->
+        val updated = soldiers.mapNotNull { soldier ->
             val next = if (entered) soldier else march(soldier, stands)
             if (next.position !in stands) next.copy(nextStrikeAt = null)
             else {
                 val strikeAt = next.nextStrikeAt ?: (tick + STRIKE_TICKS)
                 if (tick < strikeAt) next.copy(nextStrikeAt = strikeAt)
-                else {
+                else if (intercept(raid, STRIKE_TICKS)) {
+                    val interceptions = next.interceptions + 1
+                    if (interceptions == TradeConflict.INTERCEPTIONS_TO_RETREAT) null
+                    else next.copy(nextStrikeAt = tick + STRIKE_TICKS, interceptions = interceptions)
+                } else {
                     hits++
                     next.copy(nextStrikeAt = tick + STRIKE_TICKS)
                 }
             }
         }
+        if (updated.isEmpty()) return end(conflict, tick, Kind.MILITARY_VICTORY)
         val active = raid.copy(
             enteredAt = raid.enteredAt ?: tick,
-            endsAt = raid.endsAt ?: (tick + 2L * WorldCalendar.TICKS_PER_DAY),
+            endsAt = raid.endsAt ?: (tick + RAID_DURATION),
             soldiers = immutableList(updated),
         )
         var result = conflict.copy(raid = active)
@@ -105,6 +119,7 @@ internal class ColonyRaid(
         ).record(tick, kind)
 
     private companion object {
+        const val RAID_DURATION = 2L * WorldCalendar.TICKS_PER_DAY
         const val STRIKE_TICKS = 12L
     }
 }

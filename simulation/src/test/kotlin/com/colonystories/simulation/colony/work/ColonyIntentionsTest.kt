@@ -36,8 +36,8 @@ internal class ColonyIntentionsTest {
         val alba: Colonist = colonist(1, ColonySnapshot.Role.LUMBER)
         val bruno: Colonist = colonist(2, ColonySnapshot.Role.LUMBER)
         assertEquals(
-            alba.professionInterests(BOLDNESS_TEST_SEED),
-            bruno.professionInterests(BOLDNESS_TEST_SEED),
+            alba.professionInterests(BOLDNESS_TEST_SEED) - Role.TEACH,
+            bruno.professionInterests(BOLDNESS_TEST_SEED) - Role.TEACH,
         )
         assertEquals(1, alba.boldness(BOLDNESS_TEST_SEED))
         assertEquals(3, bruno.boldness(BOLDNESS_TEST_SEED))

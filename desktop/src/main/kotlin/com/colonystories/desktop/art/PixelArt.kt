@@ -92,7 +92,14 @@ internal class PixelArt : Disposable {
         door = entrance()
         closedDoor = closedDoor()
         berth = bed()
-        for (type in BuildingType.ROOFED) buildings.put(type, loadBuilding(type))
+        for (type in BuildingType.ROOFED) {
+                        val sprite = when (type) {
+                BuildingType.FAMILY_HOME -> BuildingType.CABIN
+                BuildingType.SCHOOL -> BuildingType.DEPOT
+                else -> type
+            }
+            buildings[type] = if (sprite in buildings) buildings.getValue(sprite) else loadBuilding(sprite)
+        }
         lettuces = arrayOf(lettuce(false), lettuce(true))
         appleTree = appleTree(false, false, false)
         floweringTree = appleTree(true, false, false)
@@ -124,7 +131,7 @@ internal class PixelArt : Disposable {
     }
 
     fun blueprintSprite(type: BuildingType): TextureRegion = when (type) {
-        BuildingType.CABIN, BuildingType.DEPOT, BuildingType.COOP -> building(type, 0)
+        BuildingType.CABIN, BuildingType.DEPOT, BuildingType.COOP, BuildingType.FAMILY_HOME, BuildingType.SCHOOL -> building(type, 0)
         BuildingType.WALL -> wall
         BuildingType.DOOR -> closedDoor
         BuildingType.BED -> berth

@@ -23,7 +23,9 @@ enum class BuildingType(
     BED("Cama", 1, 2, 3, 12),
     WOOD_FLOOR("Piso de madera", 1, 1, 1, 4, Resource.WOOD),
     STONE_FLOOR("Piso de piedra", 1, 1, 1, 4, Resource.STONE),
-    TRADE_POST("Puesto comercial", 1, 1, 4, 16);
+    TRADE_POST("Puesto comercial", 1, 1, 4, 16),
+    FAMILY_HOME("Vivienda familiar", 5, 4, 14, 56),
+    SCHOOL("Escuela", 5, 4, 16, 64);
 
     fun definition() = ContentCatalog.BuildingDefinition(label, width, height, material, materialUnits, work)
 
@@ -172,6 +174,6 @@ enum class BuildingType(
     }
 
     companion object {
-        val ROOFED: List<BuildingType> = listOf(CABIN, DEPOT, COOP)
+        val ROOFED: List<BuildingType> = listOf(CABIN, DEPOT, COOP, FAMILY_HOME, SCHOOL)
     }
 }

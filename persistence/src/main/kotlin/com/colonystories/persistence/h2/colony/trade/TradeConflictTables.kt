@@ -41,6 +41,10 @@ internal object TradeConflictTables {
                 "DEFAULT 0 NOT NULL CHECK (junco_dispatches >= 0)",
         )
         sql.execute(
+            "ALTER TABLE raid_soldiers ADD COLUMN IF NOT EXISTS interceptions INTEGER DEFAULT 0 NOT NULL " +
+                "CHECK (interceptions BETWEEN 0 AND 3)",
+        )
+        sql.execute(
             """
             CREATE TABLE IF NOT EXISTS raid_route (
                 soldier_id BIGINT NOT NULL REFERENCES raid_soldiers(id) ON DELETE CASCADE,
@@ -65,7 +69,7 @@ internal object TradeConflictTables {
             "tension, cools_tick, suspended_until, relief_post, valley_offered_relief, " +
                 "raid_post, mobilized_tick, enters_tick, entered_tick, raid_ends_tick, junco_dispatches",
         )
-        val soldiers = changes.table("raid_soldiers", "id", "world_id, position_cell, route_known, next_strike_tick")
+        val soldiers = changes.table("raid_soldiers", "id", "world_id, position_cell, route_known, next_strike_tick, interceptions")
         val route = changes.table("raid_route", "soldier_id, step_order", "cell")
         val history = changes.table("trade_conflict_history", "world_id, event_order", "event_tick, kind")
         val raid = conflict.raid
@@ -76,13 +80,13 @@ internal object TradeConflictTables {
             conflict.juncoDispatches,
         )
         for (soldier in raid?.soldiers.orEmpty()) {
-            soldiers.add(soldier.id, 1, Columns.index(soldier.position, width), soldier.route != null, soldier.nextStrikeAt)
+            soldiers.add(soldier.id, 1, Columns.index(soldier.position, width), soldier.route != null, soldier.nextStrikeAt, soldier.interceptions)
             soldier.route?.forEachIndexed { order, cell -> route.add(soldier.id, order, Columns.index(cell, width)) }
         }
         conflict.history.forEachIndexed { order, event -> history.add(1, order, event.tick, event.kind.name) }
     }
 
-    fun read(db: Connection, width: Int, height: Int, hasTradePrecedents: Boolean): TradeConflict = db.createStatement().use { sql ->
+    fun read(db: Connection, width: Int, height: Int, hasTradePrecedents: Boolean, hasPopulation: Boolean): TradeConflict = db.createStatement().use { sql ->
         val paths = mutableMapOf<Long, MutableList<Cell>>()
         sql.executeQuery("SELECT * FROM raid_route ORDER BY soldier_id, step_order").use { rows ->
             while (rows.next()) {
@@ -101,6 +105,7 @@ internal object TradeConflictTables {
                     add(Soldier(
                         id, Columns.requiredCell(rows, "position_cell", width, height),
                         if (known) path.orEmpty().toList() else null, rows.optionalLong("next_strike_tick"),
+                        if (hasPopulation) rows.getInt("interceptions") else 0,
                     ))
                 }
             }
@@ -146,7 +151,8 @@ internal object TradeConflictTables {
                 Event.Kind.PROTEST -> Tension.PROTEST
                 Event.Kind.WARNING, Event.Kind.AGREEMENT -> Tension.WARNING
                 Event.Kind.MOBILIZED, Event.Kind.TROOPS_ENTERED, Event.Kind.POST_DISABLED,
-                Event.Kind.POST_REMOVED, Event.Kind.TROOPS_WITHDREW, Event.Kind.DISPATCH_DURING_RAID -> Tension.MOBILIZED
+                Event.Kind.POST_REMOVED, Event.Kind.TROOPS_WITHDREW, Event.Kind.DISPATCH_DURING_RAID,
+                Event.Kind.MILITARY_VICTORY, Event.Kind.ACCESS_BLOCKED -> Tension.MOBILIZED
                 Event.Kind.RELIEF_REQUESTED, Event.Kind.RELIEF_OFFERED -> Tension.CALM
             }
         } ?: Tension.CALM

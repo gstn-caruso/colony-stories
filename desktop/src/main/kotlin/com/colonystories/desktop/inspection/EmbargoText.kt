@@ -68,6 +68,8 @@ internal fun Event.description(): String = when (kind) {
     Event.Kind.POST_DISABLED -> "La incursión dejó el puesto comercial fuera de servicio."
     Event.Kind.POST_REMOVED -> "Valle del Sauce se retiró tras el desmontaje del puesto."
     Event.Kind.TROOPS_WITHDREW -> "Los soldados de Valle del Sauce se retiraron al cabo de dos días."
+    Event.Kind.ACCESS_BLOCKED -> "Los soldados del Valle se retiraron tras encontrar el acceso bloqueado."
+    Event.Kind.MILITARY_VICTORY -> "La guarnición obligó a los atacantes del Valle a retirarse."
     Event.Kind.DISPATCH_DURING_RAID -> "La colonia despachó otro cargamento a Paso del Junco durante la incursión."
 }
 
@@ -75,4 +77,13 @@ internal fun TradeConflict.precedentsDescription(): String? = when (juncoDispatc
     0L -> null
     1L -> "Antecedentes con el Valle · 1 despacho al Junco"
     else -> "Antecedentes con el Valle · $juncoDispatches despachos al Junco"
+}
+
+internal fun TradeConflict.nextDispatchRisk(): String = when (nextJuncoDispatchTension) {
+    TradeConflict.Tension.PROTEST -> "Próximo despacho al Junco · protesta del Valle."
+    TradeConflict.Tension.WARNING -> "Próximo despacho al Junco · advertencia del Valle."
+    TradeConflict.Tension.MOBILIZED -> if (raid == null)
+        "Próximo despacho al Junco · nueva incursión, $nextDispatchDamagePercent % de daño por golpe."
+    else "Próximo despacho al Junco · la incursión seguirá con $nextDispatchDamagePercent % de daño por golpe."
+    TradeConflict.Tension.CALM -> error("El despacho debe tener una consecuencia comercial")
 }

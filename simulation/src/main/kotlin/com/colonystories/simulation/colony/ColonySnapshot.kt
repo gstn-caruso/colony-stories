@@ -4,6 +4,9 @@ import com.colonystories.simulation.animals.HenSnapshot
 import com.colonystories.simulation.colonists.food.RationDecision
 import com.colonystories.simulation.colonists.food.ScarcityMemory
 import com.colonystories.simulation.colonists.mind.MindState
+import com.colonystories.simulation.colony.army.Army
+import com.colonystories.simulation.colony.population.Population
+import com.colonystories.simulation.world.WorldCalendar
 import com.colonystories.simulation.colony.social.ChronicleEntry
 import com.colonystories.simulation.colony.social.Conversation
 import com.colonystories.simulation.colony.social.Relationship
@@ -66,6 +69,8 @@ private constructor(
     val tradePolitics: TradePolitics,
     val stockPriorities: Map<Cell, StockPriority>,
     val tradeRelations: TradeRelations,
+    val population: Population,
+    val army: Army,
 ) {
     internal fun withRocks(rocks: Map<Cell, Rock>): ColonySnapshot =
         copy(rocks = sortedSnapshot(rocks))
@@ -301,7 +306,8 @@ private constructor(
                 require(job.units <= catalog.items.getValue(it).carryLimit) { "Reserva de cantidad inválida, ID ${person.id}" }
             }
             // Storage jobs can share a destination. A bed needs an exclusive reservation.
-            if (job.action != Action.IDLE && job.action != Action.EAT) {
+            if (job.action != Action.IDLE && job.action != Action.EAT && job.reason != JobReason.INFANT_CARE &&
+                job.reason != JobReason.MILITARY_TRAINING && job.reason != JobReason.MILITARY_DEFENSE) {
                 val other = reservedStands.putIfAbsent(job.destinationCell, job.action)
                 require(!(other != null && (other == Action.REST || job.action == Action.REST))) {
                     "Plaza de descanso reservada dos veces"
@@ -315,7 +321,9 @@ private constructor(
                     person.cargoType == Resource.FOOD && person.cargo >= paused.units
                 ) { "Carga comercial pausada inválida" }
             }
-            if (job.transfers() && job.buildingId == tradePact?.postId && job.resource == Resource.FOOD) {
+            if (job.reason == JobReason.INFANT_CARE) {
+                require(validInfantCare(person.id, job, WorldCalendar.date(tick))) { "Cuidado infantil inválido" }
+            } else if (job.transfers() && job.buildingId == tradePact?.postId && job.resource == Resource.FOOD) {
                 require(job.destination == sites.getValue(job.buildingId).origin) {
                     "Destino comercial inválido"
                 }
@@ -461,6 +469,7 @@ private constructor(
         require(tradeIncoming <= (tradePact?.let { it.terms.rations - it.stagedRations } ?: 0)) {
             "Reserva comercial duplicada"
         }
+        validatePopulationAndArmy(peopleById, sites, ids, map, nextId, tick)
         tradePolitics.validate(peopleById.keys, tick, map)
         tradeRelations.embargo?.let { embargo ->
             require(embargo.startedAt <= tick && (embargo.outcome?.tick ?: 0) <= tick &&
@@ -494,7 +503,13 @@ private constructor(
         }
         var previousEntryTick = 1L
         for (entry in chronicle) {
-            require(entry.actorId in peopleById && entry.otherId in peopleById && entry.actorId != entry.otherId) {
+            val validActors = when (entry) {
+                is ChronicleEntry.Milestone ->
+                    if (entry.kind == ChronicleEntry.Milestone.Kind.MILITARY_VICTORY) entry.actorId in 1 until nextId
+                    else entry.actorId in peopleById
+                else -> entry.actorId in peopleById && entry.otherId in peopleById && entry.actorId != entry.otherId
+            }
+            require(validActors) {
                 "Participantes de la crónica inválidos"
             }
             require(entry.tick in previousEntryTick..tick) { "Tick de la crónica fuera de orden o de rango" }
@@ -510,6 +525,65 @@ private constructor(
                 "Dueño de cama desconocido"
             }
         }
+    }
+
+    private fun validInfantCare(carerId: Long, job: Job, date: java.time.LocalDate): Boolean {
+        val child = population.residents[job.buildingId] ?: return false
+        val household = population.households[child.householdId] ?: return false
+        return child.infantOn(date) && carerId in household.adults
+    }
+
+    private fun validatePopulationAndArmy(
+        people: Map<Long, Colonist>,
+        sites: Map<Long, Building>,
+        ids: MutableSet<Long>,
+        map: MapSnapshot,
+        nextId: Long,
+        tick: Long,
+    ) {
+        val date = WorldCalendar.date(tick)
+        require(population.lastImmigrationWeek in 0..(WorldCalendar.dayIndex(tick) / Population.DAYS_PER_ARRIVAL))
+        require(people.keys.containsAll(population.residents.keys) && people.keys.containsAll(army.recruits.keys))
+        val partners = mutableSetOf<Long>()
+        val homes = mutableSetOf<Long>()
+        for ((id, household) in population.households) {
+            checkId(ids, id, nextId)
+            require(household.adults.all { it in people && population.adult(it, date) && partners.add(it) })
+            household.homeId?.let { homeId ->
+                require(homes.add(homeId) && homeId !in dismantling &&
+                    sites[homeId]?.let { it.type == BuildingType.FAMILY_HOME && it.complete } == true)
+            }
+            val minors = population.residents.values.count { it.householdId == id && !it.adultOn(date) }
+            require(minors <= 1 && (minors == 0 || household.dueOn == null))
+            require(household.dueOn?.isAfter(date) != false)
+        }
+        for ((id, resident) in population.residents) {
+            require(resident.bornOn <= date && (resident.householdId != null || resident.lessonTicks == 0))
+            val arrived = resident.arrivedOn
+            val householdId = resident.householdId
+            if (arrived != null) require(householdId == null && arrived <= date && resident.adultOn(arrived))
+            if (householdId != null) {
+                val household = population.households.getValue(householdId)
+                require(id > householdId && household.adults.all { it < householdId })
+            }
+        }
+        for (person in people.values) {
+            val recruit = army.recruits[person.id]
+            if (recruit != null || !population.adult(person.id, date)) require(person.role == Role.FREE)
+            if (recruit != null) {
+                require(population.adult(person.id, date) && (recruit.lastInterceptAt ?: 0) <= tick)
+            }
+            for (job in listOf(person.job, person.pausedJob)) {
+                if (job.reason == JobReason.INFANT_CARE) require(validInfantCare(person.id, job, date))
+                if (job.reason == JobReason.MILITARY_TRAINING) require(recruit != null && !recruit.trained)
+                if (job.reason == JobReason.MILITARY_DEFENSE) require(recruit?.trained == true)
+                if (job.reason == JobReason.STUDYING || job.reason == JobReason.TEACHING) {
+                    require(sites[job.buildingId]?.let { it.type == BuildingType.SCHOOL && it.complete } == true)
+                }
+            }
+        }
+        army.yard?.let { checkCell(map, it) }
+        army.postId?.let { require(sites[it]?.let { post -> post.complete && post.type == BuildingType.TRADE_POST } == true) }
     }
 
     private fun validateTradeConflict(
@@ -573,10 +647,24 @@ private constructor(
         HAUL("Transporte"),
         LUMBER("Tala"),
         FARM("Agricultura"),
-        BUILD("Construcción");
+        BUILD("Construcción"),
+        TEACH("Docencia");
 
         companion object {
-            val PROFESSIONS: List<Role> = listOf(GATHER, LUMBER, FARM, HAUL, BUILD)
+            val PROFESSIONS: List<Role> = listOf(GATHER, LUMBER, FARM, HAUL, BUILD, TEACH)
+        }
+    }
+
+    enum class Gender(val label: String) {
+        FEMININE("Femenino"), MASCULINE("Masculino"), NON_BINARY("No binario");
+
+        companion object {
+            fun forFounder(id: Long): Gender = if (id % 2 == 1L) FEMININE else MASCULINE
+
+            internal fun forNewResident(id: Long): Gender = when (id % 7) {
+                0L -> NON_BINARY
+                else -> forFounder(id)
+            }
         }
     }
 
@@ -628,7 +716,12 @@ private constructor(
         SHELTER,
         SECURE_CARGO,
         EMERGENCY_HARVEST,
-        FOOD_SHORTAGE;
+        FOOD_SHORTAGE,
+        INFANT_CARE,
+        MILITARY_TRAINING,
+        MILITARY_DEFENSE,
+        TEACHING,
+        STUDYING;
 
         internal fun isEmergencyHarvest(): Boolean {
             return this == EMERGENCY_HARVEST || this == FOOD_SHORTAGE
@@ -697,7 +790,8 @@ private constructor(
                 else -> null
             }
             val storage = if (transfers() && buildingId == 0L) destination else null
-            Reservation(pickup, sourceStackId, storage, if (action == Action.EAT) null else destination, buildingId, units, resource)
+            val stand = destination.takeUnless { action == Action.EAT || reason == JobReason.INFANT_CARE }
+            Reservation(pickup, sourceStackId, storage, stand, buildingId, units, resource)
         }
 
         fun reservation(): Reservation? = claim
@@ -747,6 +841,9 @@ private constructor(
                         action == Action.QUARRY) != (source != null)) ||
                     buildingId < 0 || sourceStackId < 0 || (sourceStackId != 0L && action != Action.PICK_UP && action != Action.EAT) ||
                     (!usesBuilding && buildingId != 0L) ||
+                    ((reason == JobReason.STUDYING || reason == JobReason.TEACHING) && (action != Action.SHELTER || buildingId == 0L)) ||
+                    (reason == JobReason.INFANT_CARE && (!transfers() || buildingId == 0L || resource != Resource.FOOD || units != 1)) ||
+                    ((reason == JobReason.MILITARY_TRAINING || reason == JobReason.MILITARY_DEFENSE) && action != Action.MOVE) ||
                     ((action == Action.REST || action == Action.DISMANTLE) && buildingId == 0L) ||
                     units < 0 ||
                     units > Economy.CARRY_LIMIT ||
@@ -783,6 +880,7 @@ private constructor(
         val mind: MindState = MindState.EMPTY,
         val importedWood: Int = 0,
         val cargoId: Long = 0,
+        val gender: Gender = Gender.forFounder(id),
     ) {
         constructor(
             id: Long,
@@ -1008,6 +1106,7 @@ private constructor(
                 mind: MindState = MindState.EMPTY,
                 importedWood: Int = 0,
                 cargoId: Long = 0,
+                gender: Gender = Gender.forFounder(id),
             ): Colonist =
                 Colonist(
                     id,
@@ -1027,6 +1126,7 @@ private constructor(
                     mind,
                     importedWood,
                     cargoId,
+                    gender,
                 )
         }
     }
@@ -1194,6 +1294,8 @@ private constructor(
             tradePolitics: TradePolitics = TradePolitics.EMPTY,
             stockPriorities: Map<Cell, StockPriority> = emptyMap(),
             tradeRelations: TradeRelations = TradeRelations(),
+            population: Population = Population(),
+            army: Army = Army(),
         ): ColonySnapshot =
             ColonySnapshot(
                 sortedSnapshot(trees),
@@ -1218,6 +1320,8 @@ private constructor(
                 tradePolitics,
                 sortedSnapshot(stockPriorities.filterValues { it != StockPriority.NORMAL }),
                 tradeRelations.copy(routes = immutableMap(tradeRelations.routes)),
+                population.copy(residents = sortedSnapshot(population.residents), households = sortedSnapshot(population.households)),
+                army.copy(recruits = sortedSnapshot(army.recruits)),
             )
 
         private fun <K : Comparable<K>, V> sortedSnapshot(entries: Map<K, V>): Map<K, V> =
@@ -1320,6 +1424,7 @@ private constructor(
         ): Boolean {
             return when (bed.type) {
                 BuildingType.CABIN -> bed.layout().inside.contains(destination)
+                BuildingType.FAMILY_HOME -> destination in bed.layout().inside.take(Population.FAMILY_PLACES)
                 BuildingType.BED ->
                     (bed.ownerId == 0L || bed.ownerId == person.id) &&
                         bed.layout().footprint.first() == destination
@@ -1398,6 +1503,9 @@ private constructor(
                     after(mind.ration, tick) ||
                     after(mind.work, tick) ||
                     after(mind.rest, tick) ||
+                    after(mind.family, tick) ||
+                    after(mind.army, tick) ||
+                    after(mind.school, tick) ||
                     (mind.keptMealTick != 0L &&
                         (meal == null ||
                             meal.status != RationDecision.Status.KEPT ||

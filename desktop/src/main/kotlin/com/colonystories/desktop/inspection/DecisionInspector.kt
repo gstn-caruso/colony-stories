@@ -41,7 +41,12 @@ internal class DecisionInspector(
     init {
         val topics = Table()
         topics.defaults().uniformX().growX().height(31f).padRight(4f)
-        for ((decision, label) in listOf(Decision.RATION to "Comida", Decision.WORK to "Trabajo", Decision.REST to "Descanso")) {
+        val categories = listOf(
+            Decision.RATION to "Comida", Decision.WORK to "Trabajo", Decision.REST to "Descanso",
+            Decision.FAMILY to "Familia", Decision.ARMY to "Ejército", Decision.SCHOOL to "Escuela",
+        )
+        for ((index, option) in categories.withIndex()) {
+            val (decision, label) = option
             val tab = ui.compactOption(label) {
                 topic = decision
                 tabs.forEach { (item, button) -> button.isChecked = item == topic }
@@ -51,6 +56,7 @@ internal class DecisionInspector(
             tab.isChecked = decision == topic
             tabs[decision] = tab
             topics.add(tab)
+            if (index == 2) topics.row()
         }
         panel.add(topics).width(width).padBottom(8f).row()
 
@@ -91,6 +97,9 @@ internal class DecisionInspector(
             Decision.RATION -> if (meal == null) report.ration else meal.trace
             Decision.WORK -> report.work
             Decision.REST -> report.rest
+            Decision.FAMILY -> report.family
+            Decision.ARMY -> report.army
+            Decision.SCHOOL -> report.school
         }
         val story = DecisionStory.read(topic, trace, meal)
         headline.setText(story.headline)

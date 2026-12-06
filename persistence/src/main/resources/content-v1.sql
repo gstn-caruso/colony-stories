@@ -1,6 +1,8 @@
 INSERT INTO catalog_terrain VALUES ('SOIL', 1), ('GRASS', 1), ('SAND', 2), ('STONE', 2), ('WATER', -1);
 INSERT INTO catalog_items VALUES ('WOOD', 'madera', 16, 4), ('FOOD', 'comida', 16, 4), ('STONE', 'piedra', 16, 4);
 INSERT INTO catalog_buildings VALUES
+    ('SCHOOL', 'Escuela', 5, 4, 'WOOD', 16, 64),
+    ('FAMILY_HOME', 'Vivienda familiar', 5, 4, 'WOOD', 14, 56),
     ('CABIN', 'Cabaña', 4, 3, 'WOOD', 8, 32),
     ('DEPOT', 'Depósito', 5, 4, 'WOOD', 12, 48),
     ('COOP', 'Gallinero', 4, 3, 'WOOD', 6, 24),
@@ -17,7 +19,7 @@ INSERT INTO catalog_crops VALUES
     ('COOP', 'Gallinero', 4, 32, 6);
 INSERT INTO catalog_professions VALUES
     ('FREE', 'Sin oficio fijo'), ('GATHER', 'Recolección'), ('HAUL', 'Transporte'),
-    ('LUMBER', 'Tala'), ('FARM', 'Agricultura'), ('BUILD', 'Construcción');
+    ('LUMBER', 'Tala'), ('FARM', 'Agricultura'), ('BUILD', 'Construcción'), ('TEACH', 'Docencia');
 INSERT INTO catalog_species VALUES ('HEN', 2, 26);
 INSERT INTO catalog_scenarios VALUES ('TECHNICAL', 16, 16, 0, 0, 0), ('CLEARING', 64, 64, 2, 2, 0),
     ('EXPANDED', 128, 128, 12, 12, 4);

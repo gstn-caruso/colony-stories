@@ -5,12 +5,17 @@ import com.badlogic.gdx.scenes.scene2d.ui.Cell
 import com.badlogic.gdx.scenes.scene2d.ui.Label
 import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane
 import com.badlogic.gdx.scenes.scene2d.ui.Table
+import com.badlogic.gdx.scenes.scene2d.ui.TextButton
 import com.colonystories.desktop.art.PixelArt
 import com.colonystories.desktop.ui.Theme
 import com.colonystories.simulation.colony.ColonySnapshot
 import com.colonystories.simulation.colony.ColonySnapshot.Role
+import com.colonystories.simulation.colony.population.Population
 import com.colonystories.simulation.content.ContentCatalog
+import com.colonystories.simulation.world.WorldCalendar
 import com.colonystories.simulation.world.WorldSnapshot
+import java.time.Period
+import java.time.format.DateTimeFormatter
 
 /** Construye y actualiza las vistas de colonos, cupos de oficio y crónica del panel de habitantes. */
 internal class ResidentsPanel(
@@ -23,7 +28,22 @@ internal class ResidentsPanel(
         LIST("Colonos"),
         PROFESSIONS("Oficios"),
         CHRONICLE("Crónica"),
+        ARMY("Ejército"),
     }
+
+    private var residentRows: Table? = null
+    private var familyRows: Table? = null
+    private var newArrival: Label? = null
+    private var acceptArrival: TextButton? = null
+    private var knownResidents = emptyList<Long>()
+    private var knownFamilies: FamilyView? = null
+    private var inspectResident: (Long) -> Unit = {}
+    private var marry: (Long, Long) -> Unit = { _, _ -> }
+
+    private data class FamilyView(
+        val summaries: List<String>,
+        val couples: List<Pair<Long, Long>>,
+    )
 
     private var residentConversation: Label? = null
     private var residentConversationRow: Cell<Label>? = null
@@ -42,25 +62,129 @@ internal class ResidentsPanel(
 
     fun chronicle(): ScrollPane = ChroniclePanel(ui).also { chronicle = it }.scroll
 
-    fun colonists(colony: ColonySnapshot, inspectPerson: (Long) -> Unit): ScrollPane {
+    fun colonists(
+        inspectPerson: (Long) -> Unit,
+        acceptImmigrants: () -> Unit,
+        marryResidents: (Long, Long) -> Unit,
+    ): ScrollPane {
+        inspectResident = inspectPerson
+        marry = marryResidents
         val list = Table().top().padRight(scrollGutter)
         list.defaults().growX()
-        for (person in colony.colonists) {
-            val needs = ui.label("", ui.small, Theme.SOFT)
-            residentNeeds[person.id] = needs
-            val row = ui.illustratedChoice(person.name, needs, art.settlerPortrait(person.id), false) {
-                inspectPerson(person.id)
-            }
-            list.add(row).height(52f).padBottom(5f).row()
-        }
+        val invitation = ui.panel(Theme.ROW).pad(7f)
+        val arrival = ui.label("", ui.small, Theme.SOFT).apply { setWrap(true) }
+        newArrival = arrival
+        invitation.add(arrival).growX().row()
+        val accept = ui.compactButton("Recibir inmigrantes", false, acceptImmigrants)
+        acceptArrival = accept
+        invitation.add(accept).growX().height(31f).padTop(4f).row()
+        list.add(invitation).padBottom(7f).row()
+        val residents = Table().top()
+        residentRows = residents
+        list.add(residents).row()
+        val families = Table().top()
+        familyRows = families
+        list.add(families).padTop(5f).row()
         residentConversation = ui.label("", ui.small, Theme.SOFT).apply {
             setWrap(true)
             setWidth(width - scrollGutter - 6f)
         }
         residentConversationRow = list.add<Label>(null).pad(0f, 3f, 0f, 3f)
         residentConversationRow!!.row()
-        updateConversation(colony)
         return ui.verticalScroll(list)
+    }
+
+    private fun updateResidents(snapshot: WorldSnapshot, immigration: Population.Immigration?) {
+        val roster = residentRows ?: return
+        val colony = checkNotNull(snapshot.colony)
+        val date = WorldCalendar.date(snapshot.tick)
+        val ids = colony.colonists.map { it.id }
+        if (ids != knownResidents) {
+            knownResidents = ids
+            roster.clear()
+            residentNeeds.clear()
+            for (person in colony.colonists) {
+                val needs = ui.label("", ui.small, Theme.SOFT)
+                residentNeeds[person.id] = needs
+                val row = ui.illustratedChoice(person.name, needs, art.settlerPortrait(person.id), false) {
+                    inspectResident(person.id)
+                }
+                roster.add(row).growX().height(52f).padBottom(5f).row()
+            }
+        }
+        if (immigration != null) {
+            val arrival = checkNotNull(newArrival)
+            val accept = checkNotNull(acceptArrival)
+            if (!immigration.label.contentEquals(arrival.text)) arrival.setText(immigration.label)
+            accept.isDisabled = immigration != Population.Immigration.READY
+            accept.color.a = if (accept.isDisabled) .6f else 1f
+        }
+        for (person in colony.colonists) {
+            val label = residentNeeds.getValue(person.id)
+            val concern = when {
+                person.hunger >= ColonySnapshot.HUNGER_CRITICAL -> "Hambre crítica"
+                person.health < ColonySnapshot.MAX_HEALTH -> "Salud ${person.health} %"
+                person.fatigue >= ColonySnapshot.FATIGUE_REST_THRESHOLD -> "Cansancio alto"
+                else -> ""
+            }
+            val resident = colony.population.residents[person.id]
+            val occupation = when {
+                resident?.infantOn(date) == true -> "Lactante"
+                resident != null && !resident.adultOn(date) -> "${Period.between(resident.bornOn, date).years} años"
+                person.id in colony.army.recruits -> "Ejército"
+                else -> person.role.label
+            }
+            val description = "${person.gender.label} · $occupation"
+            val text = if (concern.isEmpty()) description else "$concern · $description"
+            if (!text.contentEquals(label.text)) {
+                label.setText(text)
+                label.style.fontColor = Color.valueOf(if (concern.isEmpty()) Theme.SOFT else Theme.ALERT)
+            }
+        }
+        updateFamilies(snapshot)
+        updateConversation(colony)
+    }
+
+    private fun updateFamilies(snapshot: WorldSnapshot) {
+        val colony = checkNotNull(snapshot.colony)
+        val date = WorldCalendar.date(snapshot.tick)
+        val population = colony.population
+        val names = colony.colonists.associate { it.id to it.name }
+        val adults = names.keys.filter { population.adult(it, date) }
+        val couples = buildList {
+            for ((order, first) in adults.withIndex()) {
+                for (second in adults.drop(order + 1)) {
+                    if (colony.relationship(first, second).trust >= 2 && colony.relationship(second, first).trust >= 2 &&
+                        population.eligiblePartners(first, second)) add(first to second)
+                }
+            }
+        }
+        val summaries = population.households.map { (id, family) ->
+            val couple = family.adults.joinToString(" y ") { names.getValue(it) }
+            val children = population.residents.filterValues { it.householdId == id }.keys
+            val members = if (children.isEmpty()) couple else "$couple · Hijos: ${children.joinToString { names.getValue(it) }}"
+            val home = if (family.homeId == null) "Buscan vivienda familiar" else "Vivienda familiar asignada"
+            val pregnancy = family.dueOn?.let { "\nNacimiento previsto · ${DATE.format(it)}" }.orEmpty()
+            "$members\n$home$pregnancy"
+        }
+        val view = FamilyView(summaries, couples)
+        if (view == knownFamilies) return
+        knownFamilies = view
+        val rows = checkNotNull(familyRows)
+        rows.clear()
+        rows.add(ui.label("Matrimonios", ui.button, Theme.WHITE)).growX().padBottom(5f).row()
+        for (summary in summaries) {
+            rows.add(ui.label(summary, ui.small, Theme.SOFT).apply { setWrap(true) }).growX().padBottom(4f).row()
+        }
+        if (couples.isEmpty() && summaries.isEmpty()) {
+            rows.add(ui.label("Un matrimonio necesita 2 puntos de confianza mutua.", ui.small, Theme.SOFT)
+                .apply { setWrap(true) }).growX().row()
+        }
+        for ((first, second) in couples) {
+            rows.add(ui.compactButton("Casar a ${names.getValue(first)} y ${names.getValue(second)}", false) {
+                marry(first, second)
+            }).growX().height(32f).padBottom(4f).row()
+        }
     }
 
     fun professions(
@@ -112,25 +236,10 @@ internal class ResidentsPanel(
         row.padTop(if (text.isEmpty()) 0f else 4f)
     }
 
-    fun update(snapshot: WorldSnapshot) {
+    fun update(snapshot: WorldSnapshot, immigration: Population.Immigration? = null) {
         chronicle?.update(snapshot)
         val colony = checkNotNull(snapshot.colony)
-        if (residentNeeds.isNotEmpty()) {
-            for (person in colony.colonists) {
-                val label = residentNeeds.getValue(person.id)
-                val concern = when {
-                    person.hunger >= ColonySnapshot.HUNGER_CRITICAL -> "Hambre crítica"
-                    person.health < ColonySnapshot.MAX_HEALTH -> "Salud ${person.health} %"
-                    person.fatigue >= ColonySnapshot.FATIGUE_REST_THRESHOLD -> "Cansancio alto"
-                    else -> ""
-                }
-                val text = if (concern.isEmpty()) person.role.label else "$concern · ${person.role.label}"
-                if (!text.contentEquals(label.text)) {
-                    label.setText(text)
-                    label.style.fontColor = Color.valueOf(if (concern.isEmpty()) Theme.SOFT else Theme.ALERT)
-                }
-            }
-        }
+        updateResidents(snapshot, immigration)
         professionOccupancy.forEach { (role, label) ->
             val occupied = colony.occupiedSlots(role)
             val slots = colony.slots(role)
@@ -140,5 +249,9 @@ internal class ResidentsPanel(
                 label.style.fontColor = Color.valueOf(if (occupied < slots) Theme.GOLD else Theme.SOFT)
             }
         }
+    }
+
+    private companion object {
+        val DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/uuuu")
     }
 }

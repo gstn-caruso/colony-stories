@@ -25,13 +25,13 @@ internal class ColonySocial(
 
     fun trust(fromId: Long, toId: Long): Int = relationships[Direction(fromId, toId)]?.trust ?: 0
 
-    fun converse(tick: Long, people: NavigableMap<Long, Colonist>) {
+    fun converse(tick: Long, people: NavigableMap<Long, Colonist>, canTalk: (Long) -> Boolean) {
         val previous = lastConversation
         if (previous != null && tick - previous.tick < CONVERSATION_INTERVAL) return
         for (first in people.values) {
-            if (!availableToTalk(first)) continue
+            if (!canTalk(first.id) || !availableToTalk(first)) continue
             val second = people.tailMap(first.id, false).values.firstOrNull {
-                availableToTalk(it) && withinTwoWalkableSteps(first.position, it.position)
+                canTalk(it.id) && availableToTalk(it) && withinTwoWalkableSteps(first.position, it.position)
             } ?: continue
             recordConversation(first, second, tick, previous)
             return
@@ -43,7 +43,7 @@ internal class ColonySocial(
         val reverse = Direction(second.id, first.id)
         val firstTrust = relationships[forward] ?: Relationship.NEUTRAL
         val secondTrust = relationships[reverse] ?: Relationship.NEUTRAL
-        val lastTieStarter = previous?.lastTieStarterId
+        val lastTieStarter = previous?.lastTieStarterId?.takeIf { it == first.id || it == second.id }
         val tied = firstTrust.trust == secondTrust.trust
         val firstStarts = when {
             tied -> lastTieStarter != first.id
@@ -105,7 +105,12 @@ internal class ColonySocial(
         recordChronicle(ChronicleEntry.Food(tick, toId, fromId, kind, updated.trust - previous.trust))
     }
 
-    private fun recordChronicle(entry: ChronicleEntry) {
+    fun recordCare(child: Long, carer: Long) {
+        val direction = Direction(child, carer)
+        relationships[direction] = (relationships[direction] ?: Relationship.NEUTRAL).adjust(2)
+    }
+
+    fun recordChronicle(entry: ChronicleEntry) {
         if (chronicle.size == ColonySnapshot.CHRONICLE_LIMIT) chronicle.removeFirst()
         chronicle.addLast(entry)
     }
