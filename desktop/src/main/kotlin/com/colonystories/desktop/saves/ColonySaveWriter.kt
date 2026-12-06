@@ -63,6 +63,6 @@ internal class ColonySaveWriter(private val write: (SaveRequest) -> Unit) : Auto
     }
 
     override fun close() {
-        executor.shutdown()
+        executor.close()
     }
 }

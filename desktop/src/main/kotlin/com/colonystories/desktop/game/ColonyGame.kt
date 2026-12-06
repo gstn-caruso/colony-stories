@@ -55,6 +55,7 @@ import com.colonystories.simulation.world.WorldSnapshot
 import com.colonystories.simulation.world.WorldState
 import com.colonystories.usecases.UseCases
 import com.colonystories.usecases.colonies.Colonies
+import com.colonystories.usecases.colonies.Colonies.ActiveColony
 import com.colonystories.usecases.colonists.Colonists
 import com.colonystories.usecases.colonists.Colonists.ProfessionSlots
 import com.colonystories.usecases.construction.Blueprints
@@ -313,8 +314,18 @@ internal class ColonyGame(
         layoutScreen()
     }
 
-    private fun enter(colony: WorldState, file: Path, fresh: Boolean) {
-        activeSession = ColonySession(colony, file, useCases, fresh, autosaveTicks)
+    private fun enter(colony: ActiveColony, fresh: Boolean) {
+        try {
+            activeSession = ColonySession(colony, useCases, fresh, autosaveTicks)
+            showColony(fresh)
+        } catch (failure: Throwable) {
+            val opened = activeSession ?: colony
+            activeSession = null
+            opened.use { throw failure }
+        }
+    }
+
+    private fun showColony(fresh: Boolean) {
         tool = Tool.INSPECT
         gatheringTool = Tool.HARVEST
         blueprint = BuildingType.CABIN

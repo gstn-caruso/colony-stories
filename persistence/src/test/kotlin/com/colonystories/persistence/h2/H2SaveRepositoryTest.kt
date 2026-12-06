@@ -40,6 +40,29 @@ internal class H2SaveRepositoryTest {
     private val repository: SaveRepository = H2SaveRepository()
 
     @Test
+    fun aDuplicateEditorLeavesTheFirstSessionOpenAcrossRepositoryInstances() {
+        val saves = directory!!
+        val file = saves.resolve("colonia.mv.db")
+        val alias = Files.createDirectory(saves.resolve("subcarpeta")).resolve("../colonia.mv.db")
+        val otherRepository = H2SaveRepository()
+        val world = newColony("Bosque", 42)
+
+        repository.openForEditing(file).use { edit ->
+            val saved = world.snapshot()
+            edit.save(saved)
+            val failure = assertThrows(SaveException::class.java) { otherRepository.openForEditing(alias).close() }
+            assertEquals("Esta partida está abierta en otra instancia. Cerrala y volvé a intentar", failure.message)
+            assertThrows(SaveException::class.java) { otherRepository.save(file, saved) }
+            assertEquals(saved, otherRepository.load(alias))
+            assertEquals(file, otherRepository.colonies(saves).single().file)
+
+            world.advanceTicks(1)
+            edit.save(world.snapshot())
+        }
+        otherRepository.openForEditing(alias).use { assertEquals(world.snapshot(), it.load()) }
+    }
+
+    @Test
     @Throws(Exception::class)
     fun roundTripPersistsTheCompleteInitialStateToDisk() {
         val file = directory!!.resolve("una colonia/partida.mv.db")

@@ -20,24 +20,26 @@ object TechnicalScenarios {
         private val repository: SaveRepository,
         private val content: InitialContent,
     ) : UseCase<CreateRequest, WorldSnapshot> {
-        override fun execute(input: CreateRequest): WorldSnapshot {
-            require(!repository.exists(input.file)) {
-                "La partida ya existe; usar resume o elegir otro archivo"
+        override fun execute(input: CreateRequest): WorldSnapshot =
+            repository.openForEditing(input.file).use { edit ->
+                require(!repository.exists(edit.file)) {
+                    "La partida ya existe; usar resume o elegir otro archivo"
+                }
+                val snapshot = newWorld(input.seed.toLong(), input.ticks.toLong(), content.load()).snapshot()
+                edit.save(snapshot)
+                snapshot
             }
-            val snapshot = newWorld(input.seed.toLong(), input.ticks.toLong(), content.load()).snapshot()
-            repository.save(input.file, snapshot)
-            return snapshot
-        }
     }
 
     class Resume(private val repository: SaveRepository) : UseCase<ResumeRequest, WorldSnapshot> {
-        override fun execute(input: ResumeRequest): WorldSnapshot {
-            val world = WorldState.restore(repository.load(input.file))
-            world.advanceTicks(input.ticks.toLong())
-            val snapshot = world.snapshot()
-            repository.save(input.file, snapshot)
-            return snapshot
-        }
+        override fun execute(input: ResumeRequest): WorldSnapshot =
+            repository.openForEditing(input.file).use { edit ->
+                val world = WorldState.restore(edit.load())
+                world.advanceTicks(input.ticks.toLong())
+                val snapshot = world.snapshot()
+                edit.save(snapshot)
+                snapshot
+            }
     }
 
     class Inspect(private val repository: SaveRepository) : UseCase<Path, WorldSnapshot> {
@@ -48,18 +50,19 @@ object TechnicalScenarios {
         private val repository: SaveRepository,
         private val content: InitialContent,
     ) : UseCase<Path, WorldSnapshot> {
-        override fun execute(input: Path): WorldSnapshot {
-            val world = newWorld(seed = 42, ticks = 100, catalog = content.load())
-            val captured = world.snapshot()
-            repository.save(input, captured)
-            val restored = WorldState.restore(repository.load(input))
-            world.advanceTicks(10)
-            restored.advanceTicks(10)
-            check(world.snapshot() == restored.snapshot()) {
-                "La continuación difiere después de cargar"
+        override fun execute(input: Path): WorldSnapshot =
+            repository.openForEditing(input).use { edit ->
+                val world = newWorld(seed = 42, ticks = 100, catalog = content.load())
+                val captured = world.snapshot()
+                edit.save(captured)
+                val restored = WorldState.restore(edit.load())
+                world.advanceTicks(10)
+                restored.advanceTicks(10)
+                check(world.snapshot() == restored.snapshot()) {
+                    "La continuación difiere después de cargar"
+                }
+                captured
             }
-            return captured
-        }
     }
 
     private fun newWorld(seed: Long, ticks: Long, catalog: ContentCatalog): WorldState {
