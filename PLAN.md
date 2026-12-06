@@ -166,7 +166,7 @@ la instantánea en una sola transacción.
 | `trade_neighbor_inventory` | Existencias de ambos socios y registro del primer despacho a Valle del Sauce |
 | `trade_pact`, `trade_votes`, `trade_ballots` | Destino, condiciones acordadas, votos por socio y temor al embargo |
 | `trade_embargo` | Inicio, reapertura prevista y anticipada, primer desenlace y estado de la ruta |
-| `trade_conflict`, `trade_conflict_history` | Tensión, tregua, oferta excepcional, plazos y hechos de la incursión |
+| `trade_conflict`, `trade_conflict_history` | Tensión, antecedentes, tregua, oferta excepcional, plazos y hechos de la incursión |
 | `trade_routes` | Socio y entregas completadas de cada puesto comercial |
 | `trade_loaders`, `trade_reactions` | Personas que cargaron el envío en preparación al Junco y reacciones de los colonos |
 | `raid_soldiers`, `raid_route` | Identidad, posición, próximo golpe y pasos pendientes de cada soldado |
@@ -175,7 +175,7 @@ Para el mapa inicial se usan filas por casilla. Los bloques binarios se evaluar�
 solo si las mediciones justifican cambiar esa representación. El esquema usa
 claves foráneas y restricciones `CHECK` de H2; esas reglas complementan la
 validación del dominio al guardar y cargar.
-El repositorio lista y abre partidas v24 a v30. Al cargar v24 o v25, atribuye el comercio
+El repositorio lista y abre partidas v24 a v31. Al cargar v24 o v25, atribuye el comercio
 previo a Valle del Sauce, registra la relación si consta un despacho e incorpora
 Paso del Junco con sus existencias iniciales. Conserva el inventario del valle
 en v25. En v24 reconstruye sus existencias iniciales y aplica el envío
@@ -183,8 +183,9 @@ despachado que siga pendiente según su tick de llegada. En v26 recupera el
 plazo original de cinco días para los embargos ya iniciados y en v27 conserva
 la fecha guardada. Las partidas v24 a v27 empiezan con tensión cero. Las
 partidas anteriores a v30 empiezan a registrar quién carga a partir de la
-próxima entrega de raciones al puesto. El siguiente guardado exitoso confirma
-la versión v30 junto con la instantánea. Si falla la
+próxima entrega de raciones al puesto. En v28 a v30, los antecedentes comerciales
+se reconstruyen con la crónica del conflicto y la tensión guardada. El siguiente
+guardado exitoso confirma la versión v31 junto con la instantánea. Si falla la
 transacción, la partida anterior se puede recuperar con su versión confirmada.
 
 **Acceso mediante JDBC:** `com.h2database:h2:2.5.252` es la dependencia de producción

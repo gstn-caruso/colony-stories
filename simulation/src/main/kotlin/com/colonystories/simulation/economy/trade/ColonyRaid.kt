@@ -63,7 +63,8 @@ internal class ColonyRaid(
         var result = conflict.copy(raid = active)
         if (entered) result = result.record(tick, Kind.TROOPS_ENTERED)
         if (hits > 0) {
-            val damaged = post.wear(hits * STRIKE_DAMAGE)
+            val strikeDamage = ColonySnapshot.FULL_CONDITION * conflict.strikeDamagePercent / 100
+            val damaged = post.wear(hits * strikeDamage)
             buildings.update(damaged)
             if (damaged.condition == 0) return end(result, tick, Kind.POST_DISABLED)
         }
@@ -105,6 +106,5 @@ internal class ColonyRaid(
 
     private companion object {
         const val STRIKE_TICKS = 12L
-        const val STRIKE_DAMAGE = ColonySnapshot.FULL_CONDITION * 5 / 100
     }
 }

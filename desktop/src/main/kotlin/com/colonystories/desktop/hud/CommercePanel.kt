@@ -4,14 +4,16 @@ import com.badlogic.gdx.graphics.Color
 import com.badlogic.gdx.scenes.scene2d.ui.Cell as TableCell
 import com.badlogic.gdx.scenes.scene2d.ui.Label
 import com.badlogic.gdx.scenes.scene2d.ui.Table
+import com.colonystories.desktop.inspection.JUNCO_RAID_RISK
 import com.colonystories.desktop.inspection.JUNCO_WARNING
 import com.colonystories.desktop.inspection.description
+import com.colonystories.desktop.inspection.precedentsDescription
 import com.colonystories.desktop.inspection.tradeDateAndTime
 import com.colonystories.desktop.inspection.tradeTravelTime
 import com.colonystories.desktop.ui.Theme
 import com.colonystories.simulation.colony.ColonySnapshot
 import com.colonystories.simulation.construction.BuildingType
-import com.colonystories.simulation.economy.trade.TradeConflict
+import com.colonystories.simulation.economy.trade.TradeConflict.Tension
 import com.colonystories.simulation.economy.trade.TradeLoad
 import com.colonystories.simulation.economy.trade.TradePartner
 import com.colonystories.simulation.economy.trade.TradePartner.VALLE_DEL_SAUCE
@@ -142,15 +144,21 @@ internal class CommercePanel(
             raid?.soldiers?.any { it.attacking } == true -> "Incursión · los soldados atacan el puesto"
             raid?.blocked == true -> "Incursión · los soldados tienen el paso bloqueado"
             raid != null -> "Incursión · los soldados marchan hacia el puesto"
-            conflict.tension == TradeConflict.Tension.WARNING -> JUNCO_WARNING
-            conflict.tension == TradeConflict.Tension.PROTEST -> "Valle del Sauce protestó por los envíos a Paso del Junco."
+            conflict.tension == Tension.WARNING -> JUNCO_WARNING
+            conflict.tension == Tension.PROTEST -> "Valle del Sauce protestó por los envíos a Paso del Junco."
             else -> ""
         }
         val concerned = if (event.isEmpty()) emptyList() else colony.colonists.filter { person ->
             colony.tradePolitics.activeReaction(person.id, snapshot.tick, conflict.tension)?.kind == JUNCO_CONCERN
         }
-        val text = if (concerned.isEmpty()) event
-            else "$event\nPreocupación en el puesto del Junco · ${concerned.joinToString { it.name }}"
+        val text = buildList {
+            conflict.precedentsDescription()?.let(::add)
+            if (event.isNotEmpty()) add(event)
+            if (raid == null && conflict.tension != Tension.WARNING && conflict.nextJuncoDispatchTension == Tension.MOBILIZED) {
+                add(JUNCO_RAID_RISK)
+            }
+            if (concerned.isNotEmpty()) add("Preocupación en el puesto del Junco · ${concerned.joinToString { it.name }}")
+        }.joinToString("\n")
         if (text.contentEquals(diplomacy.text)) return
         diplomacy.setText(text)
         diplomacyRow.setActor(diplomacy.takeIf { text.isNotEmpty() })

@@ -779,6 +779,32 @@ internal class TradeAcceptanceTest {
         assertEquals(Tension.PROTEST, conflict(world).tension)
         world.advanceTicks(5 * day)
         assertEquals(Tension.CALM, conflict(world).tension)
+        assertEquals(2L, conflict(world).juncoDispatches)
+    }
+
+    @Test
+    fun dispatchesEscalateAcrossQuietDaysAndAReopenedSave() {
+        val world = fixture(existingPost = true, food = 32, fortified = true)
+        advanceTo(world, dispatch(world))
+        dispatch(world, PASO_DEL_JUNCO)
+        advanceTo(world, checkNotNull(conflict(world).coolsAt))
+        assertEquals(Tension.CALM, conflict(world).tension)
+        assertEquals(1L, conflict(world).juncoDispatches)
+
+        val resumed = migrateLegacyTrade(world, "Antecedentes con el Valle en v30", 30)
+        assertEquals(world.snapshot(), resumed.snapshot())
+        dispatch(resumed, PASO_DEL_JUNCO)
+        assertEquals(Tension.WARNING, conflict(resumed).tension)
+        advanceTo(resumed, checkNotNull(conflict(resumed).coolsAt))
+        resumed.advanceTicks(5 * day)
+        assertEquals(Tension.CALM, conflict(resumed).tension)
+
+        val reloaded = roundTrip(resumed, "Ruta reabierta tras dos despachos al Junco")
+        assertTrue(checkNotNull(reloaded.colony().snapshot().tradeRelations.embargo).reopened)
+        assertEquals(2L, conflict(reloaded).juncoDispatches)
+        dispatch(reloaded, PASO_DEL_JUNCO)
+        assertEquals(Tension.MOBILIZED, conflict(reloaded).tension)
+        assertEquals(listOf(Kind.PROTEST, Kind.WARNING, Kind.MOBILIZED), conflict(reloaded).history.map { it.kind }.filter { it in escalation })
     }
 
     @Test
@@ -835,6 +861,7 @@ internal class TradeAcceptanceTest {
         val deadline = checkNotNull(conflict(agreement).juncoSuspendedUntil)
         assertEquals(5 * day, deadline - agreement.snapshot().tick)
         assertEquals(Tension.CALM, conflict(agreement).tension)
+        assertEquals(3L, conflict(agreement).juncoDispatches)
         assertNull(conflict(agreement).raid)
         assertEquals(world.colony().snapshot().tradeRelations.embargo, agreement.colony().snapshot().tradeRelations.embargo)
         val suspensionSave = roundTrip(agreement, "Cinco días sin despachos al Junco")
@@ -848,6 +875,7 @@ internal class TradeAcceptanceTest {
         verifyContinuation(agreement, suspensionSave, 1)
         assertNull(conflict(agreement).juncoSuspendedUntil)
         assertNull(offer(agreement, PASO_DEL_JUNCO).restriction)
+        assertEquals(3L, conflict(agreement).juncoDispatches)
 
         advanceTo(world, hitTick - 1, attackSave)
         repeat(13) {
@@ -874,6 +902,20 @@ internal class TradeAcceptanceTest {
         }
         advanceUntil(world, attackSave) { checkNotNull(world.colony().snapshot().tradePact).received }
         assertEquals(ColonySnapshot.FULL_CONDITION, checkNotNull(world.colony().buildingAt(post)).condition)
+
+        advanceUntil(world) { offer(world, PASO_DEL_JUNCO).canVote }
+        dispatch(world, PASO_DEL_JUNCO)
+        assertEquals(4L, conflict(world).juncoDispatches)
+        assertEquals(Tension.MOBILIZED, conflict(world).tension)
+        val strongerRaid = roundTrip(world, "Incursión agravada por los antecedentes")
+        advanceUntil(world, strongerRaid) { checkNotNull(conflict(world).raid).soldiers.any { it.attacking } }
+        val strongerHit = checkNotNull(conflict(world).raid).soldiers.mapNotNull { it.nextStrikeAt }.min()
+        advanceTo(world, strongerHit - 1, strongerRaid)
+        val beforeHit = checkNotNull(world.colony().buildingAt(post)).condition
+        val wear = world.colony().snapshot().colonists.count { it.position == post }
+        val hits = checkNotNull(conflict(world).raid).soldiers.count { it.nextStrikeAt == strongerHit }
+        verifyContinuation(world, strongerRaid, 1)
+        assertEquals(beforeHit - wear - 600 * hits, checkNotNull(world.colony().buildingAt(post)).condition)
 
         advanceTo(blocked, raid.entersAt + 10)
         assertTrue(checkNotNull(conflict(blocked).raid).blocked)
@@ -1104,7 +1146,8 @@ internal class TradeAcceptanceTest {
         saves.save(file, world.snapshot())
         DriverManager.getConnection("jdbc:h2:file:$base", "sa", "").use { connection ->
             connection.createStatement().use { sql ->
-                sql.execute("DROP TABLE trade_loaders")
+                if (schema < 30) sql.execute("DROP TABLE trade_loaders")
+                if (schema >= 28) sql.execute("ALTER TABLE trade_conflict DROP COLUMN junco_dispatches")
                 if (schema < 29) sql.execute("DROP TABLE trade_routes")
                 if (schema < 28) {
                     sql.execute("DROP TABLE raid_route, raid_soldiers, trade_conflict_history, trade_conflict")

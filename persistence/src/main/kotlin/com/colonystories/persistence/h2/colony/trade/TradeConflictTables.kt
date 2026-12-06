@@ -6,6 +6,7 @@ import com.colonystories.simulation.economy.trade.TradeConflict
 import com.colonystories.simulation.economy.trade.TradeConflict.Event
 import com.colonystories.simulation.economy.trade.TradeConflict.Raid
 import com.colonystories.simulation.economy.trade.TradeConflict.Soldier
+import com.colonystories.simulation.economy.trade.TradeConflict.Tension
 import com.colonystories.simulation.map.Cell
 import java.sql.Connection
 import java.sql.ResultSet
@@ -36,6 +37,10 @@ internal object TradeConflictTables {
             """.trimIndent(),
         )
         sql.execute(
+            "ALTER TABLE trade_conflict ADD COLUMN IF NOT EXISTS junco_dispatches BIGINT " +
+                "DEFAULT 0 NOT NULL CHECK (junco_dispatches >= 0)",
+        )
+        sql.execute(
             """
             CREATE TABLE IF NOT EXISTS raid_route (
                 soldier_id BIGINT NOT NULL REFERENCES raid_soldiers(id) ON DELETE CASCADE,
@@ -58,7 +63,7 @@ internal object TradeConflictTables {
         val state = changes.table(
             "trade_conflict", "world_id",
             "tension, cools_tick, suspended_until, relief_post, valley_offered_relief, " +
-                "raid_post, mobilized_tick, enters_tick, entered_tick, raid_ends_tick",
+                "raid_post, mobilized_tick, enters_tick, entered_tick, raid_ends_tick, junco_dispatches",
         )
         val soldiers = changes.table("raid_soldiers", "id", "world_id, position_cell, route_known, next_strike_tick")
         val route = changes.table("raid_route", "soldier_id, step_order", "cell")
@@ -68,6 +73,7 @@ internal object TradeConflictTables {
             1, conflict.tension.name, conflict.coolsAt, conflict.juncoSuspendedUntil,
             conflict.reliefPostId, conflict.valleyOfferedRelief,
             raid?.postId, raid?.mobilizedAt, raid?.entersAt, raid?.enteredAt, raid?.endsAt,
+            conflict.juncoDispatches,
         )
         for (soldier in raid?.soldiers.orEmpty()) {
             soldiers.add(soldier.id, 1, Columns.index(soldier.position, width), soldier.route != null, soldier.nextStrikeAt)
@@ -76,7 +82,7 @@ internal object TradeConflictTables {
         conflict.history.forEachIndexed { order, event -> history.add(1, order, event.tick, event.kind.name) }
     }
 
-    fun read(db: Connection, width: Int, height: Int): TradeConflict = db.createStatement().use { sql ->
+    fun read(db: Connection, width: Int, height: Int, hasTradePrecedents: Boolean): TradeConflict = db.createStatement().use { sql ->
         val paths = mutableMapOf<Long, MutableList<Cell>>()
         sql.executeQuery("SELECT * FROM raid_route ORDER BY soldier_id, step_order").use { rows ->
             while (rows.next()) {
@@ -111,8 +117,9 @@ internal object TradeConflictTables {
             require(row.next()) { "Falta el estado del conflicto comercial" }
             val target = row.optionalLong("raid_post")
             require(target != null || soldiers.isEmpty()) { "Soldados sin incursión" }
+            val tension = Tension.valueOf(row.getString("tension"))
             TradeConflict(
-                tension = TradeConflict.Tension.valueOf(row.getString("tension")),
+                tension = tension,
                 coolsAt = row.optionalLong("cools_tick"),
                 juncoSuspendedUntil = row.optionalLong("suspended_until"),
                 reliefPostId = row.optionalLong("relief_post"),
@@ -124,8 +131,26 @@ internal object TradeConflictTables {
                     )
                 },
                 history = history,
+                juncoDispatches = if (hasTradePrecedents) row.getLong("junco_dispatches") else legacyDispatches(tension, history),
             )
         }
+    }
+
+    private fun legacyDispatches(tension: Tension, history: List<Event>): Long {
+        // Cada escalada registrada en las versiones anteriores correspondía a un despacho.
+        val recorded = history.count {
+            it.kind == Event.Kind.PROTEST || it.kind == Event.Kind.WARNING || it.kind == Event.Kind.MOBILIZED
+        }
+        val historicalMinimum = history.maxOfOrNull { event ->
+            when (event.kind) {
+                Event.Kind.PROTEST -> Tension.PROTEST
+                Event.Kind.WARNING, Event.Kind.AGREEMENT -> Tension.WARNING
+                Event.Kind.MOBILIZED, Event.Kind.TROOPS_ENTERED, Event.Kind.POST_DISABLED,
+                Event.Kind.POST_REMOVED, Event.Kind.TROOPS_WITHDREW, Event.Kind.DISPATCH_DURING_RAID -> Tension.MOBILIZED
+                Event.Kind.RELIEF_REQUESTED, Event.Kind.RELIEF_OFFERED -> Tension.CALM
+            }
+        } ?: Tension.CALM
+        return maxOf(recorded, tension.ordinal, historicalMinimum.ordinal).toLong()
     }
 
     private fun ResultSet.optionalLong(column: String): Long? = getLong(column).takeUnless { wasNull() }

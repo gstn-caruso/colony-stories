@@ -205,7 +205,7 @@ internal class ColonyIntentionsTest {
         val sites = listOf(depot, post)
         val concern = Reaction(tick = 10, colonistId = 1, kind = Reaction.Kind.JUNCO_CONCERN)
         val partner = TradePartner.PASO_DEL_JUNCO
-        val protest = TradeConflict(tension = TradeConflict.Tension.PROTEST, coolsAt = 610)
+        val protest = TradeConflict(tension = TradeConflict.Tension.PROTEST, coolsAt = 610, juncoDispatches = 1)
         val control = tradingWork(sites, null, 11, partner, protest)
         val concerned = tradingWork(sites, concern, 11, partner, protest)
         val afterProtest = tradingWork(sites, concern, 11, partner)

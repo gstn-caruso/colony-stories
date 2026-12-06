@@ -190,6 +190,7 @@ class H2SaveRepository : SaveRepository {
                                         hasTradeConflict = schema >= TRADE_CONFLICT_SCHEMA_VERSION,
                                         hasTradeRoutes = schema >= TRADE_ROUTES_SCHEMA_VERSION,
                                         hasLoadingCrew = schema >= TRADE_CREW_SCHEMA_VERSION,
+                                        hasTradePrecedents = schema >= TRADE_PRECEDENTS_SCHEMA_VERSION,
                                     ),
                                     catalog,
                                     identifyStacks = false,
@@ -261,7 +262,8 @@ class H2SaveRepository : SaveRepository {
         private const val TRADE_CONFLICT_SCHEMA_VERSION = 28
         private const val TRADE_ROUTES_SCHEMA_VERSION = 29
         private const val TRADE_CREW_SCHEMA_VERSION = 30
-        private const val SCHEMA_VERSION = TRADE_CREW_SCHEMA_VERSION
+        private const val TRADE_PRECEDENTS_SCHEMA_VERSION = 31
+        private const val SCHEMA_VERSION = TRADE_PRECEDENTS_SCHEMA_VERSION
         private const val TRADE_PARTNERS_SCHEMA_VERSION = 26
         private const val VALLEY_INVENTORY_SCHEMA_VERSION = 25
         private const val OLDEST_SCHEMA_VERSION = 24

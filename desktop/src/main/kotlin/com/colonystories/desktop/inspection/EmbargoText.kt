@@ -1,5 +1,6 @@
 package com.colonystories.desktop.inspection
 
+import com.colonystories.simulation.economy.trade.TradeConflict
 import com.colonystories.simulation.economy.trade.TradeConflict.Event
 import com.colonystories.simulation.economy.trade.TradeEmbargo
 import com.colonystories.simulation.economy.trade.TradeEmbargo.Response
@@ -11,7 +12,8 @@ import java.time.format.DateTimeFormatter
 internal const val EMBARGO_REASON = "Valle del Sauce teme perder las raciones que alimentan a sus leñadores."
 internal const val EMBARGO_REOPENED = "Valle del Sauce volvió a comerciar."
 internal const val EMBARGO_REOPENED_EARLY = "Las raciones llegaron a tiempo y Valle del Sauce reabrió el comercio."
-internal const val JUNCO_WARNING = "Advertencia de Valle del Sauce. Si sale otro cargamento a Paso del Junco, el Valle enviará soldados contra el puesto."
+internal const val JUNCO_RAID_RISK = "Si sale otro cargamento a Paso del Junco, el Valle enviará soldados contra el puesto."
+internal const val JUNCO_WARNING = "Advertencia de Valle del Sauce. $JUNCO_RAID_RISK"
 
 private val tradeDate = DateTimeFormatter.ofPattern("dd/MM/uuuu")
 
@@ -66,4 +68,11 @@ internal fun Event.description(): String = when (kind) {
     Event.Kind.POST_DISABLED -> "La incursión dejó el puesto comercial fuera de servicio."
     Event.Kind.POST_REMOVED -> "Valle del Sauce se retiró tras el desmontaje del puesto."
     Event.Kind.TROOPS_WITHDREW -> "Los soldados de Valle del Sauce se retiraron al cabo de dos días."
+    Event.Kind.DISPATCH_DURING_RAID -> "La colonia despachó otro cargamento a Paso del Junco durante la incursión."
+}
+
+internal fun TradeConflict.precedentsDescription(): String? = when (juncoDispatches) {
+    0L -> null
+    1L -> "Antecedentes con el Valle · 1 despacho al Junco"
+    else -> "Antecedentes con el Valle · $juncoDispatches despachos al Junco"
 }
