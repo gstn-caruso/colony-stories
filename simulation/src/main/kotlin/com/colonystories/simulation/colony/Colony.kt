@@ -32,6 +32,7 @@ import com.colonystories.simulation.economy.StockPriority
 import com.colonystories.simulation.economy.Stockpile
 import com.colonystories.simulation.economy.production.FoodPlot
 import com.colonystories.simulation.economy.trade.ColonyTrade
+import com.colonystories.simulation.economy.trade.NeighborInventory
 import com.colonystories.simulation.economy.trade.TradePact
 import com.colonystories.simulation.economy.trade.TradePolitics
 import com.colonystories.simulation.map.Cell
@@ -133,10 +134,16 @@ internal constructor(
             trade.pact,
             trade.politics,
             resources.stockPriorities,
+            trade.neighborInventory,
         )
     }
 
-    data class TradeOffer(val freeRations: Int, val pact: TradePact?, val canVote: Boolean)
+    data class TradeOffer(
+        val freeRations: Int,
+        val pact: TradePact?,
+        val canVote: Boolean,
+        val neighborInventory: NeighborInventory,
+    )
 
     fun tradeOffer(postId: Long): TradeOffer = trade.offer(postId, people.values)
 
@@ -745,6 +752,7 @@ internal constructor(
 
     fun finishDay(day: Day) {
         flock.finishDay(day)
+        trade.finishDay()
         economy.finishDay(
             day,
             { cell: Cell -> this.fertile(cell) },

@@ -18,6 +18,7 @@ import com.colonystories.simulation.economy.production.Bush
 import com.colonystories.simulation.economy.production.FoodPlot
 import com.colonystories.simulation.economy.production.Rock
 import com.colonystories.simulation.economy.production.Tree
+import com.colonystories.simulation.economy.trade.NeighborInventory
 import com.colonystories.simulation.economy.trade.TradePact
 import com.colonystories.simulation.economy.trade.TradePolitics
 import com.colonystories.simulation.map.Cell
@@ -61,6 +62,7 @@ private constructor(
     val tradePact: TradePact?,
     val tradePolitics: TradePolitics,
     val stockPriorities: Map<Cell, StockPriority>,
+    val neighborInventory: NeighborInventory,
 ) {
     internal fun withRocks(rocks: Map<Cell, Rock>): ColonySnapshot =
         copy(rocks = sortedSnapshot(rocks))
@@ -1112,6 +1114,7 @@ private constructor(
             tradePact: TradePact? = null,
             tradePolitics: TradePolitics = TradePolitics.EMPTY,
             stockPriorities: Map<Cell, StockPriority> = emptyMap(),
+            neighborInventory: NeighborInventory = NeighborInventory.INITIAL,
         ): ColonySnapshot =
             ColonySnapshot(
                 sortedSnapshot(trees),
@@ -1135,6 +1138,7 @@ private constructor(
                 tradePact,
                 tradePolitics,
                 sortedSnapshot(stockPriorities.filterValues { it != StockPriority.NORMAL }),
+                neighborInventory,
             )
 
         private fun <K : Comparable<K>, V> sortedSnapshot(entries: Map<K, V>): Map<K, V> =

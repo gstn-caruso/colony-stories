@@ -186,6 +186,69 @@ internal class H2SaveRepositoryTest {
     }
 
     @Test
+    fun version24StaysListedAndReadableIfTheFirstVersion25SaveFails() {
+        val file = directory!!.resolve("migracion.mv.db")
+        val world = newColony("Anterior", 42)
+        val original = world.snapshot()
+        repository.save(file, original)
+        rawConnection(file).use { connection ->
+            connection.createStatement().use { sql ->
+                sql.execute("DROP TABLE trade_neighbor_inventory")
+                sql.executeUpdate("UPDATE world_metadata SET schema_version = 24")
+                // The timestamp is written after the inventory and the rest of the snapshot.
+                sql.execute("CREATE TRIGGER reject_save BEFORE UPDATE ON colony FOR EACH ROW " +
+                    "CALL \"${RejectSave::class.java.name}\"")
+            }
+        }
+
+        val entries = repository.colonies(directory!!)
+        assertEquals(file, entries.single().file)
+        val changed = repository.openForEditing(file).use { edit ->
+            val legacy = edit.load()
+            assertEquals(original, legacy)
+            val resumed = restore(legacy)
+            resumed.advanceTicks(1)
+            assertTrue(resumed.colony().markTree(original.colony!!.trees.keys.first(), true))
+            val snapshot = resumed.snapshot()
+            assertThrows(SaveException::class.java) { edit.save(snapshot) }
+            assertEquals(original, edit.load())
+            snapshot
+        }
+        assertEquals(entries, repository.colonies(directory!!))
+
+        rawConnection(file).use { connection ->
+            connection.createStatement().use { sql ->
+                sql.executeQuery("SELECT schema_version, (SELECT COUNT(*) FROM trade_neighbor_inventory) FROM world_metadata")
+                    .use { rows ->
+                        assertTrue(rows.next())
+                        assertEquals(24, rows.getInt(1))
+                        assertEquals(0, rows.getInt(2))
+                    }
+                sql.execute("DROP TRIGGER reject_save")
+            }
+        }
+        repository.save(file, changed)
+        assertEquals(changed, repository.load(file))
+        rawConnection(file).use { connection ->
+            connection.createStatement().use { sql ->
+                sql.executeQuery("SELECT schema_version, wood, rations FROM world_metadata JOIN trade_neighbor_inventory " +
+                    "ON singleton = world_id").use { row ->
+                    assertTrue(row.next())
+                    assertEquals(25, row.getInt("schema_version"))
+                    assertEquals(16, row.getInt("wood"))
+                    assertEquals(0, row.getInt("rations"))
+                }
+            }
+        }
+    }
+
+    class RejectSave : Trigger {
+        override fun fire(connection: Connection, before: Array<Any?>?, after: Array<Any?>?) {
+            throw SQLException("Fallo simulado antes de confirmar la migración")
+        }
+    }
+
+    @Test
     @Throws(Exception::class)
     fun incompatibleSchemasAreRejectedBeforeOverwritingTheSave() {
         val file = directory!!.resolve("version.mv.db")

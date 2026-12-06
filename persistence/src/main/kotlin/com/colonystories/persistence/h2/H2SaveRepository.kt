@@ -1,6 +1,7 @@
 package com.colonystories.persistence.h2
 
 import com.colonystories.persistence.h2.colony.ColonyTables
+import com.colonystories.persistence.h2.colony.trade.NeighborInventoryTable
 import com.colonystories.persistence.h2.content.CatalogTables
 import com.colonystories.persistence.h2.jdbc.RowChanges
 import com.colonystories.persistence.h2.world.WorldTables
@@ -92,11 +93,15 @@ class H2SaveRepository : SaveRepository {
         snapshot.colony?.validate(snapshot.map, snapshot.nextEntityId, snapshot.tick, snapshot.catalog)
         try {
             open(target, false).use { connection ->
-                val existingSave = hasCommittedSave(connection)
+                val schema = committedSchema(connection)
+                val existingSave = schema != null
                 if (!existingSave) {
                     WorldTables.create(connection)
                     CatalogTables.create(connection)
                     ColonyTables.create(connection)
+                } else if (schema == LEGACY_SCHEMA_VERSION) {
+                    // H2 commits DDL separately. The version and all save data still commit together below.
+                    NeighborInventoryTable.create(connection)
                 }
                 connection.autoCommit = false
                 try {
@@ -166,18 +171,19 @@ class H2SaveRepository : SaveRepository {
                             val catalog = CatalogTables.read(connection)
                             val width = row.getInt("map_width")
                             val height = row.getInt("map_height")
+                            val tick = row.getLong("world_tick")
                             val map = WorldTables.readMap(connection, width, height)
                             val snapshot =
                                 WorldSnapshot(
                                     row.getString("world_name"),
-                                    row.getLong("world_tick"),
+                                    tick,
                                     row.getLong("next_entity_id"),
                                     row.getLong("generation_seed"),
                                     row.getLong("random_state"),
                                     row.getLong("next_command_sequence"),
                                     map,
                                     WorldTables.readCommands(connection),
-                                    ColonyTables.read(connection, width, height, catalog),
+                                    ColonyTables.read(connection, width, height, catalog, tick, schema == SCHEMA_VERSION),
                                     catalog,
                                     identifyStacks = false,
                                 )
@@ -209,12 +215,13 @@ class H2SaveRepository : SaveRepository {
                             db.prepareStatement(
                                     """
                                     SELECT world_name, saved_at FROM world_metadata JOIN colony ON singleton = world_id
-                                    WHERE schema_version = ? AND content_version = ?
+                                    WHERE schema_version IN (?, ?) AND content_version = ?
                                     """.trimIndent()
                                 )
                                 .use { sql ->
                                     sql.setInt(1, SCHEMA_VERSION)
-                                    sql.setInt(2, CatalogTables.CONTENT_VERSION)
+                                    sql.setInt(2, LEGACY_SCHEMA_VERSION)
+                                    sql.setInt(3, CatalogTables.CONTENT_VERSION)
                                     sql.executeQuery().use { row ->
                                         if (row.next())
                                             result.add(
@@ -243,7 +250,8 @@ class H2SaveRepository : SaveRepository {
     }
 
     companion object {
-        private const val SCHEMA_VERSION = 24
+        private const val SCHEMA_VERSION = 25
+        private const val LEGACY_SCHEMA_VERSION = 24
         private const val FILE_SUFFIX = ".mv.db"
         private const val OPEN_IN_ANOTHER_INSTANCE = "Esta partida está abierta en otra instancia. Cerrala y volvé a intentar"
         private val activeEdits = ConcurrentHashMap.newKeySet<Path>()
@@ -272,9 +280,9 @@ class H2SaveRepository : SaveRepository {
         private fun realSavePath(file: Path): Path = validatePath(file.toRealPath())
 
         @Throws(SQLException::class)
-        private fun hasCommittedSave(connection: Connection): Boolean {
+        private fun committedSchema(connection: Connection): Int? {
             connection.metaData.getTables(null, "PUBLIC", "WORLD_METADATA", null).use { tables ->
-                if (!tables.next()) return false
+                if (!tables.next()) return null
             }
             connection.createStatement().use { statement ->
                 statement
@@ -282,19 +290,20 @@ class H2SaveRepository : SaveRepository {
                         "SELECT schema_version, content_version FROM world_metadata WHERE singleton = 1"
                     )
                     .use { row ->
-                        if (!row.next()) return false
-                        verifyVersions(row.getInt(1), row.getInt(2))
-                        return true
+                        if (!row.next()) return null
+                        val schema = row.getInt(1)
+                        verifyVersions(schema, row.getInt(2))
+                        return schema
                     }
             }
         }
 
         private fun verifyVersions(schema: Int, content: Int) {
             val expectedContent = CatalogTables.CONTENT_VERSION
-            if (schema != SCHEMA_VERSION || content != expectedContent) {
+            if ((schema != SCHEMA_VERSION && schema != LEGACY_SCHEMA_VERSION) || content != expectedContent) {
                 throw SaveException(
                     "Versión incompatible de partida: esquema $schema, contenido $content. " +
-                        "Se esperaba esquema $SCHEMA_VERSION y contenido $expectedContent."
+                        "Se esperaba esquema $SCHEMA_VERSION o $LEGACY_SCHEMA_VERSION y contenido $expectedContent."
                 )
             }
         }

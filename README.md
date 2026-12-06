@@ -96,6 +96,13 @@ Los transportistas cargan por lotes y esperan si falta comida para respetar la
 reserva. Podés cancelar hasta la salida y recuperar lo cargado. La madera llega
 un día de juego después y queda disponible para transportar o construir.
 
+Valle del Sauce empieza con 16 de madera y 0 raciones. Puede almacenar hasta
+16 de madera y 12 raciones. Al cambiar el día, convierte hasta dos raciones en
+la misma cantidad de madera, según sus existencias y el espacio libre. El
+inspector muestra ambos recursos y avisa si al valle le falta madera o espacio
+para aceptar el trueque. El valle aparta la madera al despachar y recibe las
+raciones un día después, aunque el puesto local esté bloqueado.
+
 Un colono puede enojarse si queda con hambre y sin una ración accesible en los
 tres días siguientes a la salida, o alegrarse cuando termina una obra que usó
 madera importada. Su última reacción pesa en las votaciones durante doce días.
