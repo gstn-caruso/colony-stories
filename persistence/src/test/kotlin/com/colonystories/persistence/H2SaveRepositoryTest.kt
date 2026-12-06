@@ -14,6 +14,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.sql.Connection
 import java.sql.DriverManager
+import java.time.Instant
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.function.Executable
@@ -79,27 +80,30 @@ internal class H2SaveRepositoryTest {
     @Throws(Exception::class)
     fun aFailureAfterDeletingTheOldRowsRollsBackTheWholeSave() {
         val file = directory!!.resolve("atomica.mv.db")
-        val original: WorldSnapshot = soilFixture()
+        val repository = H2SaveRepository()
+        val world = newColony("Anterior", 42)
+        val original = world.snapshot()
         repository.save(file, original)
+        val entries = repository.colonies(directory!!)
+        assertEquals(file, entries.single().file)
         rawConnection(file).use { connection ->
             connection.createStatement().use { statement ->
-                // Fuerza un fallo real de inserción después del borrado y de escribir los metadatos
-                // nuevos.
+                // Fail after writing the replacement colony row and its timestamp.
                 statement.execute(
-                    "ALTER TABLE map_cells ADD CONSTRAINT no_water CHECK (terrain_type <> 'WATER')"
+                    "ALTER TABLE colony_tiles ADD CONSTRAINT no_marks CHECK (marked IS NOT TRUE)"
                 )
             }
         }
-        val changed = restore(original)
-        changed.schedule(8, SetTerrain(0, 0, Terrain.WATER))
-        changed.advanceTicks(1)
+        world.advanceTicks(1)
+        assertTrue(world.colony().markTree(original.colony!!.trees.keys.first(), true))
 
         assertThrows<SaveException>(
             SaveException::class.java,
-            Executable { repository.save(file, changed.snapshot()) },
+            Executable { repository.save(file, world.snapshot()) },
         )
 
         assertEquals(original, repository.load(file))
+        assertEquals(entries, repository.colonies(directory!!))
     }
 
     @Test
@@ -561,13 +565,24 @@ internal class H2SaveRepositoryTest {
         val repository = H2SaveRepository()
         val initial = newColony("Bosque", 19).snapshot()
         repository.save(first, initial)
+        rawConnection(first).use { db ->
+            db.createStatement().use { sql ->
+                sql.executeUpdate(
+                    "UPDATE colony SET saved_at = TIMESTAMP WITH TIME ZONE '2020-03-05 06:07:08-03:00'"
+                )
+            }
+        }
         repository.save(second, initial)
         val entries = repository.colonies(directory!!)
         assertEquals(listOf(second, first), entries.map(SavedColony::file))
+        assertEquals(Instant.parse("2020-03-05T09:07:08Z"), entries.last().savedAt)
         repository.load(first)
         assertEquals(entries, repository.colonies(directory!!))
         repository.save(first, initial)
-        assertEquals(first, repository.colonies(directory!!).first().file)
+        val updated = repository.colonies(directory!!)
+        assertEquals(listOf(first, second), updated.map(SavedColony::file))
+        assertTrue(updated.first().savedAt.isAfter(entries.last().savedAt))
+        assertEquals(entries.first(), updated.last())
     }
 
     companion object {

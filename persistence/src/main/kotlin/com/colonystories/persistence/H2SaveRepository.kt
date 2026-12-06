@@ -14,6 +14,7 @@ import java.sql.Connection
 import java.sql.DriverManager
 import java.sql.SQLException
 import java.time.Instant
+import java.time.OffsetDateTime
 import java.util.List.copyOf as immutableList
 
 /** Adaptador JDBC sin servidor, ORM ni conexiones compartidas con el mundo activo. */
@@ -148,7 +149,8 @@ class H2SaveRepository : SaveRepository {
                                                 SavedColony(
                                                     file,
                                                     row.getString(1),
-                                                    row.getTimestamp(2).toInstant(),
+                                                    row.getObject(2, OffsetDateTime::class.java)
+                                                        .toInstant(),
                                                 )
                                             )
                                     }

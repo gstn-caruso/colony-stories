@@ -45,6 +45,7 @@ import com.colonystories.construction.Blueprints.PlacementRequest
 import com.colonystories.construction.Blueprints.RoomProbe
 import com.colonystories.construction.Blueprints.RoomRequest
 import com.colonystories.construction.Blueprints.TraceRequest
+import com.colonystories.desktop.ColonySaveWriter.Destination
 import com.colonystories.desktop.PixelArt.CommandIcon
 import com.colonystories.economy.Designations
 import com.colonystories.economy.Designations.AreaRequest
@@ -105,6 +106,7 @@ internal class ColonyGame(
         COLONY,
         SAVE,
         LEAVE,
+        SAVING,
     }
 
     private enum class ResidentsView(val label: String) {
@@ -145,8 +147,9 @@ internal class ColonyGame(
     private val controls = Controls()
     private val viewport = ScreenViewport()
     private val statusMeasure = GlyphLayout()
+    private val saveWriter = ColonySaveWriter { useCases.execute(Colonies.SAVE, it) }
     private val date: DateTimeFormatter =
-        DateTimeFormatter.ofPattern("dd/MM/yyyy  HH:mm").withZone(ZoneId.systemDefault())
+        DateTimeFormatter.ofPattern("dd/MM/uuuu  HH:mm:ss").withZone(ZoneId.systemDefault())
     private val colonyDate: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/uuuu")
     private lateinit var stage: Stage
     private lateinit var ui: Theme
@@ -180,7 +183,6 @@ internal class ColonyGame(
     private var saveFile: Path? = null
     private var dirty = false
     private var grid = false
-    private var closingApp = false
     private var showRoofs = false
     private var showInterior = false
     private var residentsView: ResidentsView? = null
@@ -418,6 +420,7 @@ internal class ColonyGame(
 
     private fun requestDisplayMode(fullscreen: Boolean) {
         Gdx.app.postRunnable {
+            if (screen == Screen.SAVING) return@postRunnable
             val graphics = Gdx.graphics
             if (fullscreen != graphics.isFullscreen()) {
                 val switched: Boolean
@@ -443,6 +446,7 @@ internal class ColonyGame(
 
     private fun home() {
         activeWorld = null
+        saveFile = null
         view = null
         economy = null
         dirty = false
@@ -1892,14 +1896,7 @@ internal class ColonyGame(
             .padTop(12f)
             .row()
         rule(panel)
-        menuButton(
-            panel,
-            "Guardar partida",
-            true,
-            {
-                if (save()) saveScreen("Partida guardada.")
-            },
-        )
+        menuButton(panel, "Guardar partida", true) { requestSave(Destination.PAUSE_MENU) }
         menuButton(
             panel,
             "Seguir jugando",
@@ -1909,48 +1906,23 @@ internal class ColonyGame(
                 hud()
             },
         )
-        menuButton(panel, "Volver al inicio", false) { leave(false) }
-        menuButton(panel, "Salir del juego", false) { leave(true) }
+        menuButton(panel, "Volver al inicio", false) {
+            if (dirty) leaveScreen("") else returnHome()
+        }
+        menuButton(panel, "Salir del juego", false) { closeWindow() }
         message(panel)
     }
 
-    private fun save(): Boolean {
-        try {
-            useCases.execute(Colonies.SAVE, SaveRequest(checkNotNull(saveFile), snapshot))
-            dirty = false
-            return true
-        } catch (error: SaveException) {
-            say(error.message!!)
-            return false
-        } catch (error: IllegalArgumentException) {
-            say(error.message!!)
-            return false
-        }
-    }
-
-    private fun leave(quit: Boolean) {
-        if (!dirty) {
-            finishExit(quit)
-            return
-        }
-        useCases.execute(Playback.PAUSE, Unit)
-        closingApp = quit
-        feedback = ""
+    private fun leaveScreen(text: String) {
+        feedback = text
         val panel = menuPanel(Screen.LEAVE, "Guardar cambios")
         panel
             .add<Label?>(paragraph("Hay avances pendientes en " + snapshot.name + "."))
             .padTop(12f)
             .row()
         rule(panel)
-        menuButton(
-            panel,
-            "Guardar y salir",
-            true,
-            {
-                if (save()) finishExit(closingApp)
-            },
-        )
-        menuButton(panel, "Descartar y salir", false) { finishExit(closingApp) }
+        menuButton(panel, "Guardar y salir", true) { requestSave(Destination.HOME) }
+        menuButton(panel, "Descartar y salir", false) { returnHome() }
         menuButton(
             panel,
             "Seguir jugando",
@@ -1963,15 +1935,39 @@ internal class ColonyGame(
         message(panel)
     }
 
-    private fun finishExit(quit: Boolean) {
-        dirty = false
+    private fun returnHome() {
         feedback = ""
-        if (quit) Gdx.app.exit() else home()
+        home()
+    }
+
+    private fun requestSave(destination: Destination) {
+        val started = saveWriter.request(destination) {
+            useCases.execute(Playback.PAUSE, Unit)
+            SaveRequest(checkNotNull(saveFile), useCases.execute(Colonies.SNAPSHOT, world))
+        }
+        if (started) menuPanel(Screen.SAVING, "Guardando partida…").touchable = Touchable.disabled
+    }
+
+    private fun finishSave(completion: ColonySaveWriter.Completion) {
+        val failure = completion.failure
+        if (failure != null) {
+            Gdx.app.error("Guardado", "No se pudo guardar la partida", failure)
+            val message = failure.localizedMessage ?: "No se pudo guardar la partida."
+            if (completion.destination == Destination.HOME) leaveScreen(message) else saveScreen(message)
+            return
+        }
+
+        dirty = false
+        when (completion.destination) {
+            Destination.PAUSE_MENU -> saveScreen("Partida guardada.")
+            Destination.HOME -> returnHome()
+            Destination.QUIT -> Gdx.app.exit()
+        }
     }
 
     fun closeWindow(): Boolean {
-        if (activeWorld == null || !dirty) return true
-        leave(true)
+        if (activeWorld == null) return true
+        requestSave(Destination.QUIT)
         return false
     }
 
@@ -2216,7 +2212,7 @@ internal class ColonyGame(
         }
 
         override fun keyDown(key: Int): Boolean {
-            if (key == Input.Keys.F11) {
+            if (key == Input.Keys.F11 && screen != Screen.SAVING) {
                 requestDisplayMode(!Gdx.graphics.isFullscreen())
                 return true
             }
@@ -2235,6 +2231,8 @@ internal class ColonyGame(
                         feedback = ""
                         home()
                     }
+
+                    Screen.SAVING -> Unit
                 }
                 return true
             }
@@ -2370,6 +2368,7 @@ internal class ColonyGame(
         batch.end()
         stage.act(dt)
         stage.draw()
+        saveWriter.poll()?.let(::finishSave)
     }
 
     override fun resize(width: Int, height: Int) {
@@ -2399,6 +2398,7 @@ internal class ColonyGame(
     }
 
     override fun dispose() {
+        saveWriter.close()
         if (usesPixelCoordinates()) {
             val window = (Gdx.graphics as Lwjgl3Graphics).getWindow()
             GLFW.glfwSetWindowContentScaleCallback(window.getWindowHandle(), null)!!.free()
