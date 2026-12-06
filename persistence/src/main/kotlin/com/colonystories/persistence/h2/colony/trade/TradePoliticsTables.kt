@@ -3,6 +3,7 @@ package com.colonystories.persistence.h2.colony.trade
 import com.colonystories.persistence.h2.jdbc.RowChanges
 import com.colonystories.persistence.h2.jdbc.Columns
 import com.colonystories.simulation.construction.BuildingType
+import com.colonystories.simulation.economy.trade.TradePartner
 import com.colonystories.simulation.economy.trade.TradePolitics
 import com.colonystories.simulation.economy.trade.TradePolitics.Ballot
 import com.colonystories.simulation.economy.trade.TradePolitics.Departure
@@ -58,15 +59,24 @@ internal object TradePoliticsTables {
         )
     }
 
+    fun upgrade(sql: Statement) {
+        sql.execute("ALTER TABLE trade_votes ADD COLUMN IF NOT EXISTS partner VARCHAR DEFAULT 'VALLE_DEL_SAUCE' NOT NULL")
+        sql.execute("ALTER TABLE trade_ballots ADD COLUMN IF NOT EXISTS fears_embargo BOOLEAN DEFAULT FALSE NOT NULL")
+    }
+
     fun collect(changes: RowChanges, politics: TradePolitics, width: Int) {
         val departure = changes.table("trade_departure", "world_id", "tick, post_cell")
         politics.lastDeparture?.let { departure.add(1, it.tick, Columns.index(it.post, width)) }
-        val votes = changes.table("trade_votes", "vote_order", "world_id, tick, reserve_rations")
-        val ballots = changes.table("trade_ballots", "vote_order, colonist_id", "food_concern, building_interest, reaction_memory")
+        val votes = changes.table("trade_votes", "vote_order", "world_id, tick, reserve_rations, partner")
+        val ballots = changes.table(
+            "trade_ballots", "vote_order, colonist_id", "food_concern, building_interest, reaction_memory, fears_embargo",
+        )
         politics.votes.forEachIndexed { order, vote ->
-            votes.add(order, 1, vote.tick, vote.reserve)
+            votes.add(order, 1, vote.tick, vote.reserve, vote.partner.name)
             for (ballot in vote.ballots) {
-                ballots.add(order, ballot.colonistId, ballot.foodConcern, ballot.buildingInterest, ballot.memory?.name)
+                ballots.add(
+                    order, ballot.colonistId, ballot.foodConcern, ballot.buildingInterest, ballot.memory?.name, ballot.fearsEmbargo,
+                )
             }
         }
         val reactions = changes.table("trade_reactions", "reaction_order", "world_id, tick, colonist_id, kind, building_kind")
@@ -75,7 +85,7 @@ internal object TradePoliticsTables {
         }
     }
 
-    fun read(db: Connection, width: Int, height: Int): TradePolitics = db.createStatement().use { sql ->
+    fun read(db: Connection, width: Int, height: Int, hasPartners: Boolean): TradePolitics = db.createStatement().use { sql ->
         val departure = sql.executeQuery("SELECT tick, post_cell FROM trade_departure").use { row ->
             if (!row.next()) null else Departure(row.getLong("tick"), Columns.requiredCell(row, "post_cell", width, height))
         }
@@ -88,6 +98,7 @@ internal object TradePoliticsTables {
                         rows.getInt("food_concern"),
                         rows.getBoolean("building_interest"),
                         rows.getString("reaction_memory")?.let(Reaction.Kind::valueOf),
+                        hasPartners && rows.getBoolean("fears_embargo"),
                     )
                 )
             }
@@ -97,7 +108,9 @@ internal object TradePoliticsTables {
                 while (rows.next()) {
                     val order = rows.getInt("vote_order")
                     require(order == size) { "Orden de la asamblea inválido" }
-                    add(Vote(rows.getLong("tick"), rows.getInt("reserve_rations"), ballots.getValue(order)))
+                    val partner = if (hasPartners) TradePartner.valueOf(rows.getString("partner"))
+                        else TradePartner.VALLE_DEL_SAUCE
+                    add(Vote(rows.getLong("tick"), rows.getInt("reserve_rations"), ballots.getValue(order), partner))
                 }
             }
         }

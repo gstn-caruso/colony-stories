@@ -32,8 +32,11 @@ import com.colonystories.desktop.hud.HudPanelPosition
 import com.colonystories.desktop.hud.ResidentsPanel
 import com.colonystories.desktop.hud.ResidentsPanel.View as ResidentsView
 import com.colonystories.desktop.inspection.ColonistInspector
+import com.colonystories.desktop.inspection.EMBARGO_REOPENED
+import com.colonystories.desktop.inspection.EMBARGO_STARTED
 import com.colonystories.desktop.inspection.MapSelectionDetails
 import com.colonystories.desktop.inspection.TradeInspector
+import com.colonystories.desktop.inspection.description
 import com.colonystories.desktop.map.MapPainter
 import com.colonystories.desktop.map.Minimap
 import com.colonystories.desktop.menu.ColonyMenus
@@ -50,6 +53,7 @@ import com.colonystories.simulation.colony.ColonySnapshot.Colonist
 import com.colonystories.simulation.construction.BuildingType
 import com.colonystories.simulation.construction.RoomPlan
 import com.colonystories.simulation.economy.StockPriority
+import com.colonystories.simulation.economy.trade.TradeEmbargo
 import com.colonystories.simulation.map.Cell
 import com.colonystories.simulation.world.WorldSnapshot
 import com.colonystories.simulation.world.WorldState
@@ -202,6 +206,8 @@ internal class ColonyGame(
     private val contextPosition = HudPanelPosition(1f, 1f)
     private val minimapPosition = HudPanelPosition(0f, 0f)
     private var statusPanel: Table? = null
+    private var embargoFeedbackTime = 0f
+    private var embargoFeedback = ""
     private var feedbackTime = 0f
     private var feedback = ""
         set(value) {
@@ -326,6 +332,7 @@ internal class ColonyGame(
     }
 
     private fun showColony(fresh: Boolean) {
+        embargoFeedbackTime = 0f
         tool = Tool.INSPECT
         gatheringTool = Tool.HARVEST
         blueprint = BuildingType.CABIN
@@ -352,7 +359,7 @@ internal class ColonyGame(
             if (fresh) "Marcá bayas desde Recolectar o plantá una huerta. Después pulsá Reanudar."
             else "Partida recuperada en pausa."
         refreshMap()
-        tradeInspector.reset(colonyView.tradePolitics.votes.lastOrNull()?.reserve)
+        tradeInspector.reset(colonyView.tradePolitics.votes.lastOrNull())
         map.reset(snapshot.map)
         hud()
     }
@@ -809,15 +816,17 @@ internal class ColonyGame(
         }
         val dismantling = colonyView.dismantling.containsKey(buildingId)
         if (site.type == BuildingType.TRADE_POST && !dismantling) {
-            tradeInspector.addControls(side, ::updateHud, {
+            tradeInspector.addControls(side, ::hud, ::updateHud, {
+                val previousEmbargo = colonyView.tradeRelations.embargo
                 val text = tradeInspector.submit(
                     colonyView.tradePact,
                     site.id,
                     cancel = { session.order(Trade.CANCEL) { Trade.Request(it, site.id) } },
-                    vote = { reserve -> session.order(Trade.VOTE) { Trade.Proposal(it, site.id, reserve) } },
+                    vote = { reserve -> session.order(Trade.VOTE) { Trade.Proposal(it, site.id, reserve, tradeInspector.partner) } },
                 )
                 if (text != null) {
                     feedback = text
+                    announceEmbargo(previousEmbargo, text)
                     refreshMap()
                     updateHud()
                 }
@@ -913,8 +922,14 @@ internal class ColonyGame(
         residentsPanel?.update(snapshot)
         updateInspector()
         layoutRightPanel()
-        val blocked = if (tool == Tool.BUILD) placement?.takeUnless { it.valid() }?.reason else null
-        val status = blocked ?: if (feedbackTime > 0f) feedback else ""
+        val blocked = if (embargoFeedbackTime <= 0f && tool == Tool.BUILD)
+            placement?.takeUnless { it.valid() }?.reason else null
+        val status = when {
+            embargoFeedbackTime > 0f -> embargoFeedback
+            blocked != null -> blocked
+            feedbackTime > 0f -> feedback
+            else -> ""
+        }
         notice!!.style.fontColor = if (blocked == null) FEEDBACK_COLOR else BLOCKED_COLOR
         if (!status.contentEquals(notice!!.text)) {
             notice!!.setText(status)
@@ -1035,9 +1050,10 @@ internal class ColonyGame(
             buildingId != 0L -> {
                 val site = currentBuilding()
                 val tradeStatus =
-                    if (site.type == BuildingType.TRADE_POST && site.complete && site.id !in colonyView.dismantling)
-                        tradeInspector.describe(session.query(Trade.OFFER) { Trade.Request(it, site.id) }, snapshot, site.id)
-                    else ""
+                    if (site.type == BuildingType.TRADE_POST && site.complete && site.id !in colonyView.dismantling) {
+                        val offer = session.query(Trade.OFFER) { Trade.Request(it, site.id, tradeInspector.partner) }
+                        tradeInspector.describe(offer, snapshot, site.id)
+                    } else ""
                 selectionDetails.building(site, selected, session, snapshot, resources, tradeStatus)
             }
             selected != null -> selectionDetails.cell(selected, session, snapshot, resources)
@@ -1514,8 +1530,23 @@ internal class ColonyGame(
         return Gdx.input.isKeyPressed(a) || Gdx.input.isKeyPressed(b)
     }
 
+    private fun announceEmbargo(previous: TradeEmbargo?, voteMessage: String? = null) {
+        val embargo = colonyView.tradeRelations.embargo ?: return
+        if (embargo == previous) return
+        embargoFeedback = buildList {
+            if (previous == null) {
+                if (voteMessage != null) add(voteMessage)
+                add(EMBARGO_STARTED)
+            }
+            embargo.outcome?.takeIf { previous?.outcome == null }?.let { add(it.description()) }
+            if (embargo.reopened && previous?.reopened != true) add(EMBARGO_REOPENED)
+        }.joinToString("\n")
+        embargoFeedbackTime = FEEDBACK_SECONDS
+    }
+
     private fun playFrame(dt: Float) {
         feedbackTime = max(0f, feedbackTime - dt)
+        embargoFeedbackTime = max(0f, embargoFeedbackTime - dt)
         if (personId == 0L) {
             val distance = dt * 420 / map.tile
             if (key(Input.Keys.A, Input.Keys.LEFT)) map.pan(-distance, 0f)
@@ -1528,6 +1559,7 @@ internal class ColonyGame(
         if (session.advance(dt)) {
             val wasPlan = buildingId != 0L && !previous.buildings.first { it.id == buildingId }.complete
             refreshMap()
+            announceEmbargo(previous.tradeRelations.embargo)
             if (previous.lastConversation != colonyView.lastConversation) residentsPanel?.updateConversation(colonyView)
             if (buildingId != 0L && colonyView.buildings.none { it.id == buildingId }) {
                 var exposed = layerAt(false)

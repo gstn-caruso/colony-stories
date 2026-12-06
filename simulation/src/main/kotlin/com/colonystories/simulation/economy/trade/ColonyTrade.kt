@@ -13,6 +13,10 @@ import com.colonystories.simulation.construction.BuildingType
 import com.colonystories.simulation.construction.ColonyBuildings
 import com.colonystories.simulation.economy.Economy
 import com.colonystories.simulation.economy.Resource
+import com.colonystories.simulation.economy.trade.TradeEmbargo.Outcome
+import com.colonystories.simulation.economy.trade.TradeEmbargo.Response
+import com.colonystories.simulation.economy.trade.TradePartner.PASO_DEL_JUNCO
+import com.colonystories.simulation.economy.trade.TradePartner.VALLE_DEL_SAUCE
 import com.colonystories.simulation.map.Cell
 import com.colonystories.simulation.navigation.ColonyNavigation
 import com.colonystories.simulation.navigation.Routes
@@ -30,21 +34,25 @@ internal class ColonyTrade(
         private set
     var politics = state.tradePolitics
         private set
-    var neighborInventory = state.neighborInventory
+    var relations = state.tradeRelations
         private set
 
-    fun offer(postId: Long, people: Collection<Colonist>): TradeOffer {
+    fun offer(postId: Long, partner: TradePartner, people: Collection<Colonist>): TradeOffer {
         val post = buildings[postId]
         val pact = pact
+        val inventory = relations.inventory(partner)
+        val embargo = relations.embargo?.takeUnless { it.reopened }
+        val risksEmbargo = partner == PASO_DEL_JUNCO && relations.valleyDispatched && relations.embargo == null
         if (post == null || post.type != BuildingType.TRADE_POST || !post.complete ||
             buildings.isDismantling(post) || !navigation.passable(post.origin)
-        ) return TradeOffer(0, pact, false, neighborInventory)
+        ) return TradeOffer(partner, 0, pact, false, inventory, embargo, risksEmbargo)
 
         val free = freeDepotRations(post.origin)
-        val canVote = free >= TradePact.RATIONS && (pact == null || pact.received) &&
-            neighborInventory.hasWoodForTrade && neighborInventory.hasRoomForRations &&
+        val canVote = free >= partner.terms.rations && (pact == null || pact.received) &&
+            (partner != VALLE_DEL_SAUCE || embargo == null) &&
+            inventory.hasWoodFor(partner.terms) && inventory.hasRoomFor(partner.terms) &&
             people.any { navigation.routesFrom(it.position).distance(post.origin) >= 0 }
-        return TradeOffer(free, pact, canVote, neighborInventory)
+        return TradeOffer(partner, free, pact, canVote, inventory, embargo, risksEmbargo)
     }
 
     private fun freeDepotRations(origin: Cell, owner: Long = 0): Int {
@@ -59,12 +67,13 @@ internal class ColonyTrade(
     fun vote(
         postId: Long,
         reserve: Int,
+        partner: TradePartner,
         tick: Long,
         people: Collection<Colonist>,
         seed: Long,
     ): TradePolitics.Vote? {
-        val offer = offer(postId, people)
-        if (!offer.canVote || reserve !in 0..(offer.freeRations - TradePact.RATIONS)) return null
+        val offer = offer(postId, partner, people)
+        if (!offer.canVote || reserve !in 0..(offer.freeRations - partner.terms.rations)) return null
         val ballots = people.map { person ->
             val memory = politics.lastReaction(person.id)
                 ?.takeIf { tick - it.tick < TradePolitics.REACTION_MEMORY }?.kind
@@ -72,11 +81,14 @@ internal class ColonyTrade(
             val foodConcern = 1 + person.generosity(seed) + person.scarcity.hungerPenalty(tick) + hungry
             val buildingInterest = person.role == Role.BUILD ||
                 person.job.action == Action.WORK || person.pausedJob.action == Action.WORK
-            TradePolitics.Ballot(person.id, foodConcern, buildingInterest, memory)
+            val fearsEmbargo = offer.risksEmbargo && foodConcern > person.boldness(seed)
+            TradePolitics.Ballot(person.id, foodConcern, buildingInterest, memory, fearsEmbargo)
         }
-        val vote = TradePolitics.Vote(tick, reserve, ballots)
+        val vote = TradePolitics.Vote(tick, reserve, ballots, partner)
+        val embargo = if (vote.approved && offer.risksEmbargo) TradeEmbargo(tick) else null
         if (politics.votes.lastOrNull() != vote) politics = politics.withVote(vote)
-        if (vote.approved) pact = TradePact(postId, reserve = reserve)
+        if (vote.approved) pact = TradePact(postId, reserve = reserve, partner = partner)
+        if (embargo != null) relations = relations.copy(embargo = embargo)
         return vote
     }
 
@@ -117,7 +129,7 @@ internal class ColonyTrade(
         buildingId == postId && transfers() && resource == Resource.FOOD
 
     private fun remainingTradeRations(pact: TradePact, personId: Long): Int =
-        TradePact.RATIONS - pact.stagedRations - reservations.incoming(pact.postId, personId, Resource.FOOD)
+        pact.terms.rations - pact.stagedRations - reservations.incoming(pact.postId, personId, Resource.FOOD)
 
     fun transferJob(person: Colonist, access: Routes): Job? {
         val pact = pact ?: return null
@@ -134,28 +146,47 @@ internal class ColonyTrade(
     }
 
     fun finishDay() {
-        neighborInventory = neighborInventory.finishDay()
+        relations = relations.copy(
+            valleyInventory = relations.valleyInventory.finishDay(VALLE_DEL_SAUCE),
+            juncoInventory = relations.juncoInventory.finishDay(PASO_DEL_JUNCO),
+        )
     }
 
     fun advance(tick: Long, allocateStackId: () -> Long) {
+        advanceShipment(tick, allocateStackId)
+        val embargo = relations.embargo ?: return
+        if (!embargo.reopened && tick == embargo.reopensAt) {
+            val outcome = embargo.outcome ?: Outcome(tick, Response.WAITED)
+            relations = relations.copy(embargo = embargo.copy(outcome = outcome, reopened = true))
+        }
+    }
+
+    private fun advanceShipment(tick: Long, allocateStackId: () -> Long) {
         val pact = pact ?: return
-        if (pact.received || pact.stagedRations != TradePact.RATIONS) return
+        val terms = pact.terms
+        if (pact.received || pact.stagedRations != terms.rations) return
         val destination = buildings.requireSite(pact.postId).origin
+        val inventory = relations.inventory(pact.partner)
         val arrival = pact.arrivalTick
         if (arrival == null) {
             if (navigation.passable(destination) && freeDepotRations(destination) >= pact.reserve) {
                 this.pact = pact.dispatch(tick, allocateStackId())
-                neighborInventory = neighborInventory.dispatch()
+                relations = relations.withInventory(pact.partner, inventory.dispatch(terms))
+                if (pact.partner == VALLE_DEL_SAUCE) relations = relations.copy(valleyDispatched = true)
                 politics = politics.withDeparture(TradePolitics.Departure(tick, destination))
             }
             return
         }
-        // The valley receives its rations at arrival even if the wood must wait at the local post.
-        if (tick == arrival) neighborInventory = neighborInventory.receive()
+        // El socio recibe sus raciones a tiempo aunque la madera tenga que esperar en el puesto.
+        if (tick == arrival) relations = relations.withInventory(pact.partner, inventory.receive(terms))
         if (tick >= arrival && navigation.passable(destination) &&
-            economy.deliver(destination, Resource.WOOD, TradePact.WOOD, 0, TradePact.WOOD, pact.incomingId)
+            economy.deliver(destination, Resource.WOOD, terms.wood, 0, terms.wood, pact.incomingId)
         ) {
             this.pact = pact.copy(received = true, incomingId = 0)
+            val embargo = relations.embargo
+            if (pact.partner == PASO_DEL_JUNCO && embargo?.awaitingResponse(tick) == true) {
+                relations = relations.copy(embargo = embargo.copy(outcome = Outcome(tick, Response.JUNCO_DELIVERY)))
+            }
         }
     }
 
@@ -194,6 +225,14 @@ internal class ColonyTrade(
         if (before.importedWood > 0 && after.importedWood == 0) {
             val reaction = TradePolitics.Reaction(tick, personId, TradePolitics.Reaction.Kind.JOY, before.type)
             politics = politics.withReaction(reaction)
+        }
+        val embargo = relations.embargo ?: return
+        if (embargo.awaitingResponse(tick) && !before.complete && after.complete &&
+            before.material() == Resource.WOOD && before.delivered > 0 && before.importedWood == 0
+        ) {
+            // Las obras se ejecutan antes de que el puesto reciba entregas en el mismo tick.
+            val outcome = Outcome(tick, Response.LOCAL_CONSTRUCTION, before.type)
+            relations = relations.copy(embargo = embargo.copy(outcome = outcome))
         }
     }
 }
