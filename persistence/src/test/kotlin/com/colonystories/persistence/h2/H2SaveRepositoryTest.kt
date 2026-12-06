@@ -188,15 +188,16 @@ internal class H2SaveRepositoryTest {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = [24, 25, 26, 27, 28, 29])
-    fun aLegacySaveStaysListedAndReadableIfTheFirstVersion30SaveFails(schema: Int) {
+    @ValueSource(ints = [24, 25, 26, 27, 28, 29, 30])
+    fun aLegacySaveStaysListedAndReadableIfTheFirstVersion31SaveFails(schema: Int) {
         val file = directory!!.resolve("migracion.mv.db")
         val world = newColony("Anterior", 42)
         val original = world.snapshot()
         repository.save(file, original)
         rawConnection(file).use { connection ->
             connection.createStatement().use { sql ->
-                sql.execute("DROP TABLE trade_loaders")
+                if (schema < 30) sql.execute("DROP TABLE trade_loaders")
+                if (schema >= 28) sql.execute("ALTER TABLE trade_conflict DROP COLUMN junco_dispatches")
                 if (schema < 29) sql.execute("DROP TABLE trade_routes")
                 if (schema < 28) {
                     sql.execute("DROP TABLE raid_route, raid_soldiers, trade_conflict_history, trade_conflict")
@@ -257,7 +258,7 @@ internal class H2SaveRepositoryTest {
                 sql.executeQuery("SELECT schema_version, wood, rations, junco_wood, junco_rations FROM world_metadata JOIN trade_neighbor_inventory " +
                     "ON singleton = world_id").use { row ->
                     assertTrue(row.next())
-                    assertEquals(30, row.getInt("schema_version"))
+                    assertEquals(31, row.getInt("schema_version"))
                     assertEquals(16, row.getInt("wood"))
                     assertEquals(0, row.getInt("rations"))
                     assertEquals(12, row.getInt("junco_wood"))

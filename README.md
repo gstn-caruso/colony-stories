@@ -146,17 +146,20 @@ día también puede hacer la oferta por iniciativa propia. Si la asamblea la
 aprueba y las raciones llegan antes del plazo, la ruta reabre en ese momento.
 
 Desde el inicio del embargo, el primer despacho a Paso del Junco provoca una
-protesta, el segundo una advertencia y el tercero moviliza a dos soldados. La
-advertencia aparece en el puesto, en la votación y en la **Crónica**. Cada
+protesta, el segundo una advertencia y el tercero moviliza a dos soldados. Cada
 cinco días completos sin despachos baja un escalón de tensión mientras no haya
-incursión. La tensión sigue su curso aunque reabra el comercio con el valle.
+incursión. Los despachos anteriores siguen contando después de la reapertura,
+la retirada o una tregua. **Comercio** y el puesto muestran los antecedentes y
+avisan cuando un nuevo despacho puede provocar una incursión.
 Desde la advertencia podés **Pactar 5 días sin envíos al Junco**. El valle
 ordena la retirada y la tensión vuelve a cero. La carga que siga en el puesto
 se devuelve y los envíos en tránsito terminan su viaje.
 
 Los soldados entran por el borde del mapa un día después de la movilización.
 El agua, las paredes y las puertas cerradas pueden cortarles el paso. Cada
-soldado adyacente al puesto le quita un 5 % de su estado máximo cada 12 ticks.
+soldado adyacente al puesto golpea cada 12 ticks. El tercer despacho fija el
+daño en un 5 % del estado máximo del puesto. Cada despacho adicional aumenta
+el daño un punto porcentual, incluso durante una incursión, hasta el 10 %.
 Se retiran cuando el puesto queda fuera de servicio, cuando se desmonta, al
 pactar la retirada o tras dos días en el mapa. Los constructores pueden
 reparar el puesto con madera. Durante la reparación, el socio recibe sus
@@ -336,8 +339,8 @@ guardado confirmado. Los cambios que seguían en memoria pueden perderse.
 
 **Recuperar partida** muestra una entrada por partida, con la fecha y hora local
 del último guardado, incluidos los segundos. Las entradas aparecen de más
-reciente a más antigua. El juego abre partidas H2 de las versiones 24 a 29.
-El siguiente guardado exitoso actualiza las versiones anteriores a la 29.
+reciente a más antigua. El juego abre partidas H2 de las versiones 24 a 31.
+El siguiente guardado exitoso actualiza las versiones anteriores a la 31.
 Al cargar v24 o v25, el comercio previo queda atribuido a Valle del Sauce y Paso
 del Junco se incorpora con sus existencias iniciales. Los embargos ya iniciados
 en v26 conservan su plazo de cinco días y los de v27, su fecha guardada. Las
@@ -352,7 +355,10 @@ ubicaciones de las pilas, los acopios, las tareas activas y pausadas con sus
 reservas, los recuerdos, las relaciones, la crónica, la producción y el trueque.
 También guarda ambos inventarios comerciales, los votos por socio, las
 condiciones acordadas, el socio y las entregas de cada puesto, el embargo, la
-tensión, los plazos y las rutas de los soldados durante una incursión.
+tensión, los antecedentes comerciales, los plazos y las rutas de los soldados
+durante una incursión. En las partidas anteriores a v31, los antecedentes se
+reconstruyen a partir de los despachos que quedaron registrados en la Crónica
+del conflicto y del nivel de tensión guardado.
 También conserva las búsquedas pendientes, el trayecto restante y el avance de
 cada paso en curso de colonos y gallinas. La fecha y el clima se reconstruyen con
 el tick y la semilla.

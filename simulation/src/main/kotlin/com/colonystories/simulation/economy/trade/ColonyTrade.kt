@@ -288,17 +288,21 @@ internal class ColonyTrade(
 
     private fun juncoDispatched(pact: TradePact, tick: Long) {
         if (relations.embargo == null) return
-        val quietDeadline = tick + TradeConflict.QUIET_TICKS
-        if (conflict.raid != null) {
-            conflict = conflict.copy(coolsAt = quietDeadline)
-            return
-        }
-        conflict = when (conflict.tension) {
-            Tension.CALM -> conflict.copy(tension = Tension.PROTEST, coolsAt = quietDeadline).record(tick, Kind.PROTEST)
-            Tension.PROTEST -> conflict.copy(tension = Tension.WARNING, coolsAt = quietDeadline).record(tick, Kind.WARNING)
-            Tension.WARNING -> conflict.copy(tension = Tension.MOBILIZED, coolsAt = quietDeadline, raid = TradeConflict.Raid(pact.postId, tick))
-                .record(tick, Kind.MOBILIZED)
-            Tension.MOBILIZED -> error("Faltan las tropas del Valle")
+        val nextTension = conflict.nextJuncoDispatchTension
+        val next = conflict.copy(
+            coolsAt = tick + TradeConflict.QUIET_TICKS,
+            juncoDispatches = Math.incrementExact(conflict.juncoDispatches),
+        )
+        if (next.raid != null) {
+            conflict = next.record(tick, Kind.DISPATCH_DURING_RAID)
+        } else {
+            conflict = when (nextTension) {
+                Tension.PROTEST -> next.copy(tension = nextTension).record(tick, Kind.PROTEST)
+                Tension.WARNING -> next.copy(tension = nextTension).record(tick, Kind.WARNING)
+                Tension.MOBILIZED -> next.copy(tension = nextTension, raid = TradeConflict.Raid(pact.postId, tick))
+                    .record(tick, Kind.MOBILIZED)
+                Tension.CALM -> error("Un despacho al Junco debe elevar la tensión")
+            }
         }
         for (workerId in pact.loadingCrew.sorted()) recordJuncoConcern(workerId, tick)
     }

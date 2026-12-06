@@ -12,8 +12,21 @@ data class TradeConflict(
     val valleyOfferedRelief: Boolean = false,
     val raid: Raid? = null,
     val history: List<Event> = emptyList(),
+    val juncoDispatches: Long = 0,
 ) {
     enum class Tension { CALM, PROTEST, WARNING, MOBILIZED }
+
+    init {
+        require(juncoDispatches >= 0) { "Antecedentes comerciales inválidos" }
+    }
+
+    val nextJuncoDispatchTension: Tension get() = when (juncoDispatches) {
+        0L -> Tension.PROTEST
+        1L -> Tension.WARNING
+        else -> Tension.MOBILIZED
+    }
+
+    val strikeDamagePercent: Int get() = (juncoDispatches - 3).coerceIn(0L, 5L).toInt() + 5
 
     data class Raid(
         val postId: Long,
@@ -46,7 +59,7 @@ data class TradeConflict(
     data class Event(val tick: Long, val kind: Kind) {
         enum class Kind {
             RELIEF_REQUESTED, RELIEF_OFFERED, PROTEST, WARNING, MOBILIZED, TROOPS_ENTERED,
-            AGREEMENT, POST_DISABLED, POST_REMOVED, TROOPS_WITHDREW,
+            AGREEMENT, POST_DISABLED, POST_REMOVED, TROOPS_WITHDREW, DISPATCH_DURING_RAID,
         }
     }
 

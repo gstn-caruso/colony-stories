@@ -10,6 +10,7 @@ import com.colonystories.simulation.economy.trade.TradeConflict.Tension
 import com.colonystories.simulation.economy.trade.TradeLoad
 import com.colonystories.simulation.economy.trade.TradePact
 import com.colonystories.simulation.economy.trade.TradePartner
+import com.colonystories.simulation.economy.trade.TradePartner.PASO_DEL_JUNCO
 import com.colonystories.simulation.economy.trade.TradePolitics
 import com.colonystories.simulation.economy.trade.TradeRoute
 import com.colonystories.simulation.economy.trade.TradeVoteBlocker
@@ -99,7 +100,7 @@ internal class TradeInspector(private val ui: Theme) {
         val diplomacy = Table()
         val negotiate = ui.compactButton("Negociar la reapertura", false, onNegotiate)
         val suspendJunco = ui.compactButton("Pactar 5 días sin envíos al Junco", false, onSuspendJunco)
-        val warning = ui.label(JUNCO_WARNING, ui.small, Theme.GOLD).apply { setWrap(true) }
+        val warning = ui.label(JUNCO_RAID_RISK, ui.small, Theme.GOLD).apply { setWrap(true) }
         side.add(diplomacy).growX().row()
         val reason = ui.label("", ui.small, Theme.GOLD).apply { setWrap(true) }
         val reasonRow = side.add<Label>(null).growX()
@@ -197,6 +198,7 @@ internal class TradeInspector(private val ui: Theme) {
             if (offer.embargoRelief) add("Oferta excepcional. Las raciones deben llegar antes de la reapertura prevista.")
             val conflict = offer.conflict
             val raid = conflict.raid
+            conflict.precedentsDescription()?.let(::add)
             when (conflict.tension) {
                 Tension.CALM -> Unit
                 Tension.PROTEST -> add("Valle del Sauce protestó por los despachos a Paso del Junco.")
@@ -209,6 +211,7 @@ internal class TradeInspector(private val ui: Theme) {
                         raid.blocked -> "Los soldados no encuentran paso hacia el puesto."
                         else -> "Dos soldados buscan acceso al puesto."
                     })
+                    add("Daño por golpe · ${conflict.strikeDamagePercent} % del estado máximo")
                 } else add("Valle del Sauce movilizó soldados contra otro puesto comercial.")
             }
             if (!active && offer.risksEmbargo) add("El temor a un embargo puede aumentar la reserva que pide la asamblea")
@@ -269,7 +272,9 @@ internal class TradeInspector(private val ui: Theme) {
     private fun updateDiplomacy(proposal: Controls, offer: TradeOffer) {
         val canRequest = offer.canNegotiate
         val canSuspend = offer.canSuspendJunco
-        val warn = offer.conflict.tension == Tension.WARNING
+        val conflict = offer.conflict
+        val warn = conflict.raid == null && (conflict.tension == Tension.WARNING ||
+            (offer.partner == PASO_DEL_JUNCO && conflict.nextJuncoDispatchTension == Tension.MOBILIZED))
         val rows = listOf(canRequest, canSuspend, warn)
         if (rows == diplomacyRows) return
         diplomacyRows = rows

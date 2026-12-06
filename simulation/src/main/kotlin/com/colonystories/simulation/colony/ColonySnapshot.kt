@@ -523,6 +523,7 @@ private constructor(
         val embargo = tradeRelations.embargo
         val raid = conflict.raid
         require(embargo != null || conflict == TradeConflict()) { "Conflicto comercial sin embargo previo" }
+        require(conflict.juncoDispatches >= conflict.tension.ordinal) { "Faltan antecedentes del conflicto comercial" }
         require((conflict.tension == Tension.MOBILIZED) == (raid != null) &&
             (conflict.tension == Tension.CALM) == (conflict.coolsAt == null) &&
             (conflict.coolsAt == null || raid != null || conflict.coolsAt > tick) &&

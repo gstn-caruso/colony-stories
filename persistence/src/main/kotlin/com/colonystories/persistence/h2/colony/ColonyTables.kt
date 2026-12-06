@@ -95,6 +95,7 @@ internal object ColonyTables {
         hasTradeConflict: Boolean,
         hasTradeRoutes: Boolean,
         hasLoadingCrew: Boolean,
+        hasTradePrecedents: Boolean,
     ): ColonySnapshot? {
         db.createStatement().use { sql ->
             sql.executeQuery("SELECT world_id FROM colony").use { rows ->
@@ -116,8 +117,9 @@ internal object ColonyTables {
                 valleyDispatched = politics.lastDeparture != null || trade?.arrivalTick != null,
             )
         }
-        val relations = if (hasTradeConflict) legacyRelations.copy(conflict = TradeConflictTables.read(db, width, height))
-            else legacyRelations
+        val relations = if (hasTradeConflict) {
+            legacyRelations.copy(conflict = TradeConflictTables.read(db, width, height, hasTradePrecedents))
+        } else legacyRelations
 
         return ColonySnapshot(
             trees = land.trees,
