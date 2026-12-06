@@ -3,6 +3,15 @@ plugins {
 }
 
 val headlessLauncher = sourceSets.create("headlessLauncher")
+val windowsSmoke = sourceSets.create("windowsSmoke") {
+    compileClasspath = sourceSets.main.get().runtimeClasspath
+}
+
+tasks.register<Jar>("windowsSmokeAgent") {
+    archiveFileName.set("windows-smoke-agent.jar")
+    from(windowsSmoke.output)
+    manifest.attributes("Premain-Class" to "com.colonystories.application.acceptance.WindowsSmokeAgent")
+}
 
 dependencies {
     implementation(project(":usecases"))
