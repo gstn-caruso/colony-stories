@@ -6,6 +6,7 @@ import com.colonystories.simulation.colonists.mind.MindState
 import com.colonystories.simulation.colony.ColonySnapshot
 import com.colonystories.simulation.colony.ColonySnapshot.*
 import com.colonystories.simulation.construction.BuildingType
+import com.colonystories.simulation.economy.ItemStack
 import com.colonystories.simulation.economy.Resource
 import com.colonystories.simulation.economy.Stockpile
 import com.colonystories.simulation.economy.production.FoodPlot
@@ -25,7 +26,9 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.sql.Connection
 import java.sql.DriverManager
+import java.sql.SQLException
 import java.time.Instant
+import org.h2.api.Trigger
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.function.Executable
@@ -88,8 +91,50 @@ internal class H2SaveRepositoryTest {
     }
 
     @Test
+    fun relocatingStacksKeepsTheirRowsAndLeavesUnchangedTerrainAlone() {
+        val file = directory!!.resolve("traslado.mv.db")
+        val source = Cell(2, 2)
+        val destination = Cell(4, 2)
+        val wood = ItemStack(Resource.WOOD, 2, id = 3)
+        val otherWood = ItemStack(Resource.WOOD, 1, id = 4)
+        fun state(tick: Long, first: ItemStack, second: ItemStack): WorldSnapshot {
+            val people = listOf(
+                Colonist(1, "Alba", Cell(1, 1), Role.HAUL, 0, Job.IDLE),
+                Colonist(2, "Bruno", Cell(2, 1), Role.FREE, 0, Job.IDLE),
+            )
+            val colony = ColonySnapshot(
+                emptyMap(), emptyMap(), mapOf(source to first, destination to second),
+                emptyMap(), emptyList(), people,
+            )
+            return WorldSnapshot(
+                "Traslado", tick, 5, 42, 42, 1,
+                MapSnapshot(8, 8, List(64) { Terrain.GRASS }), emptyList(), colony,
+            )
+        }
+        repository.save(file, state(0, wood, otherWood))
+        rawConnection(file).use { connection ->
+            connection.createStatement().use { sql ->
+                sql.execute("CREATE TABLE tracked_stack (id BIGINT PRIMARY KEY REFERENCES item_stacks(id))")
+                sql.execute("INSERT INTO tracked_stack VALUES (3), (4)")
+                sql.execute("CREATE TRIGGER untouched_map BEFORE UPDATE, DELETE ON map_cells FOR EACH ROW " +
+                    "CALL \"${UnchangedMap::class.java.name}\"")
+            }
+        }
+
+        val after = state(1, otherWood, wood)
+        repository.save(file, after)
+        assertEquals(after, repository.load(file))
+    }
+
+    class UnchangedMap : Trigger {
+        override fun fire(connection: Connection, before: Array<Any?>?, after: Array<Any?>?) {
+            throw SQLException("La grilla sin cambios no debe volver a escribirse")
+        }
+    }
+
+    @Test
     @Throws(Exception::class)
-    fun aFailureAfterDeletingTheOldRowsRollsBackTheWholeSave() {
+    fun aFailureUpdatingAResourceRollsBackTheWholeSave() {
         val file = directory!!.resolve("atomica.mv.db")
         val repository = H2SaveRepository()
         val world = newColony("Anterior", 42)
@@ -99,7 +144,7 @@ internal class H2SaveRepositoryTest {
         assertEquals(file, entries.single().file)
         rawConnection(file).use { connection ->
             connection.createStatement().use { statement ->
-                // Fail after writing the replacement colony row and its timestamp.
+                // Fail after applying the new world tick.
                 statement.execute(
                     "ALTER TABLE colony_tiles ADD CONSTRAINT no_marks CHECK (marked IS NOT TRUE)"
                 )
@@ -128,7 +173,7 @@ internal class H2SaveRepositoryTest {
         repository.save(current, initial)
         rawConnection(file).use { connection ->
             connection.createStatement().use { statement ->
-                statement.executeUpdate("UPDATE world_metadata SET schema_version = 22")
+                statement.executeUpdate("UPDATE world_metadata SET schema_version = 23")
             }
         }
         assertEquals(current, repository.colonies(directory!!).single().file)
@@ -151,7 +196,7 @@ internal class H2SaveRepositoryTest {
                     )
                     .use { row ->
                         assertTrue(row.next())
-                        assertEquals(22, row.getInt("schema_version"))
+                        assertEquals(23, row.getInt("schema_version"))
                         assertEquals("Anterior", row.getString("world_name"))
                         assertEquals(initial.map.width * initial.map.height, row.getInt("cells"))
                     }

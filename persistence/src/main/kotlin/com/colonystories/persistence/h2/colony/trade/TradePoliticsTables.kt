@@ -1,5 +1,6 @@
 package com.colonystories.persistence.h2.colony.trade
 
+import com.colonystories.persistence.h2.jdbc.RowChanges
 import com.colonystories.persistence.h2.jdbc.Columns
 import com.colonystories.simulation.construction.BuildingType
 import com.colonystories.simulation.economy.trade.TradePolitics
@@ -12,6 +13,15 @@ import java.sql.Statement
 
 internal object TradePoliticsTables {
     fun create(sql: Statement) {
+        sql.execute(
+            """
+            CREATE TABLE IF NOT EXISTS trade_departure (
+                world_id INTEGER PRIMARY KEY REFERENCES colony(world_id) ON DELETE CASCADE,
+                tick BIGINT NOT NULL CHECK (tick > 0),
+                post_cell INTEGER NOT NULL
+            )
+            """.trimIndent(),
+        )
         sql.execute(
             """
             CREATE TABLE IF NOT EXISTS trade_votes (
@@ -48,57 +58,26 @@ internal object TradePoliticsTables {
         )
     }
 
-    fun write(db: Connection, politics: TradePolitics, width: Int) {
-        politics.lastDeparture?.let { departure ->
-            db.prepareStatement("UPDATE colony SET last_trade_departure = ?, last_trade_post = ?").use { row ->
-                row.setLong(1, departure.tick)
-                row.setInt(2, Columns.index(departure.post, width))
-                row.executeUpdate()
+    fun collect(changes: RowChanges, politics: TradePolitics, width: Int) {
+        val departure = changes.table("trade_departure", "world_id", "tick, post_cell")
+        politics.lastDeparture?.let { departure.add(1, it.tick, Columns.index(it.post, width)) }
+        val votes = changes.table("trade_votes", "vote_order", "world_id, tick, reserve_rations")
+        val ballots = changes.table("trade_ballots", "vote_order, colonist_id", "food_concern, building_interest, reaction_memory")
+        politics.votes.forEachIndexed { order, vote ->
+            votes.add(order, 1, vote.tick, vote.reserve)
+            for (ballot in vote.ballots) {
+                ballots.add(order, ballot.colonistId, ballot.foodConcern, ballot.buildingInterest, ballot.memory?.name)
             }
         }
-        if (politics.votes.isNotEmpty()) {
-            db.prepareStatement("INSERT INTO trade_votes VALUES (1, ?, ?, ?)").use { row ->
-                politics.votes.forEachIndexed { index, vote ->
-                    row.setInt(1, index)
-                    row.setLong(2, vote.tick)
-                    row.setInt(3, vote.reserve)
-                    row.addBatch()
-                }
-                row.executeBatch()
-            }
-            db.prepareStatement("INSERT INTO trade_ballots VALUES (?, ?, ?, ?, ?)").use { row ->
-                politics.votes.forEachIndexed { index, vote ->
-                    for (ballot in vote.ballots) {
-                        row.setInt(1, index)
-                        row.setLong(2, ballot.colonistId)
-                        row.setInt(3, ballot.foodConcern)
-                        row.setBoolean(4, ballot.buildingInterest)
-                        row.setString(5, ballot.memory?.name)
-                        row.addBatch()
-                    }
-                }
-                row.executeBatch()
-            }
-        }
-        if (politics.reactions.isEmpty()) return
-        db.prepareStatement("INSERT INTO trade_reactions VALUES (1, ?, ?, ?, ?, ?)").use { row ->
-            politics.reactions.forEachIndexed { index, reaction ->
-                row.setInt(1, index)
-                row.setLong(2, reaction.tick)
-                row.setLong(3, reaction.colonistId)
-                row.setString(4, reaction.kind.name)
-                row.setString(5, reaction.building?.name)
-                row.addBatch()
-            }
-            row.executeBatch()
+        val reactions = changes.table("trade_reactions", "reaction_order", "world_id, tick, colonist_id, kind, building_kind")
+        politics.reactions.forEachIndexed { order, reaction ->
+            reactions.add(order, 1, reaction.tick, reaction.colonistId, reaction.kind.name, reaction.building?.name)
         }
     }
 
     fun read(db: Connection, width: Int, height: Int): TradePolitics = db.createStatement().use { sql ->
-        val departure = sql.executeQuery("SELECT last_trade_departure, last_trade_post FROM colony").use { row ->
-            check(row.next())
-            val tick = row.getLong("last_trade_departure")
-            if (row.wasNull()) null else Departure(tick, Columns.requiredCell(row, "last_trade_post", width, height))
+        val departure = sql.executeQuery("SELECT tick, post_cell FROM trade_departure").use { row ->
+            if (!row.next()) null else Departure(row.getLong("tick"), Columns.requiredCell(row, "post_cell", width, height))
         }
         val ballots = mutableMapOf<Int, MutableList<Ballot>>()
         sql.executeQuery("SELECT * FROM trade_ballots ORDER BY vote_order, colonist_id").use { rows ->

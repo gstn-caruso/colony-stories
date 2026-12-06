@@ -1,5 +1,6 @@
 package com.colonystories.persistence.h2.colony.social
 
+import com.colonystories.persistence.h2.jdbc.RowChanges
 import com.colonystories.simulation.colony.ColonySnapshot
 import com.colonystories.simulation.colony.social.Conversation
 import com.colonystories.simulation.colony.social.Relationship
@@ -36,41 +37,19 @@ internal object RelationshipTables {
         )
     }
 
-    fun write(db: Connection, colony: ColonySnapshot) {
-        db.prepareStatement(
-            """
-            INSERT INTO colonist_relationships (from_id, to_id, trust, gesture_tick, gesture_kind)
-            VALUES (?, ?, ?, ?, ?)
-            """.trimIndent()
-        ).use { row ->
-            for (entry in colony.relationships) {
-                val direction = entry.key
-                val relationship = entry.value
-                row.setLong(1, direction.fromId)
-                row.setLong(2, direction.toId)
-                row.setInt(3, relationship.trust)
-                row.setObject(4, relationship.lastFoodGesture?.tick)
-                row.setString(5, relationship.lastFoodGesture?.kind?.name)
-                row.addBatch()
-            }
-            row.executeBatch()
+    fun collect(changes: RowChanges, colony: ColonySnapshot) {
+        val relationships = changes.table("colonist_relationships", "from_id, to_id", "trust, gesture_tick, gesture_kind")
+        for ((direction, relationship) in colony.relationships) {
+            relationships.add(direction.fromId, direction.toId, relationship.trust,
+                relationship.lastFoodGesture?.tick, relationship.lastFoodGesture?.kind?.name)
         }
-        val conversation = colony.lastConversation ?: return
-        db.prepareStatement(
-            """
-            INSERT INTO last_conversation (world_id, tick, topic, initiator_id, listener_id,
-                                           initiator_favors, listener_favors, last_tie_starter_id)
-            VALUES (1, ?, ?, ?, ?, ?, ?, ?)
-            """.trimIndent()
-        ).use { row ->
-            row.setLong(1, conversation.tick)
-            row.setString(2, conversation.topic.name)
-            row.setLong(3, conversation.initiatorId)
-            row.setLong(4, conversation.listenerId)
-            row.setBoolean(5, conversation.initiatorFavorsIdeal)
-            row.setBoolean(6, conversation.listenerFavorsIdeal)
-            row.setObject(7, conversation.lastTieStarterId)
-            row.executeUpdate()
+        val conversation = changes.table(
+            "last_conversation", "world_id", "tick, topic, initiator_id, listener_id, " +
+                "initiator_favors, listener_favors, last_tie_starter_id",
+        )
+        colony.lastConversation?.let {
+            conversation.add(1, it.tick, it.topic.name, it.initiatorId, it.listenerId,
+                it.initiatorFavorsIdeal, it.listenerFavorsIdeal, it.lastTieStarterId)
         }
     }
 

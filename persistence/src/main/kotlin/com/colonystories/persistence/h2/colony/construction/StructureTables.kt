@@ -1,5 +1,6 @@
-package com.colonystories.persistence.h2.colony
+package com.colonystories.persistence.h2.colony.construction
 
+import com.colonystories.persistence.h2.jdbc.RowChanges
 import com.colonystories.persistence.h2.jdbc.Columns
 import com.colonystories.simulation.colony.ColonySnapshot
 import com.colonystories.simulation.colony.ColonySnapshot.Building
@@ -32,28 +33,17 @@ internal object StructureTables {
         )
     }
 
-    fun write(db: Connection, colony: ColonySnapshot, width: Int) {
-        db.prepareStatement(
-            """
-            INSERT INTO buildings(world_id, id, kind, origin, rotation, complete, progress,
-                                  condition_points, owner_id, door_state, dismantle_progress)
-            VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """.trimIndent(),
-        ).use { row ->
-            for (site in colony.buildings) {
-                row.setLong(1, site.id)
-                row.setString(2, site.type.name)
-                row.setInt(3, Columns.index(site.origin, width))
-                row.setInt(4, site.rotation)
-                row.setBoolean(5, site.complete)
-                row.setInt(6, site.progress)
-                row.setInt(7, site.condition)
-                row.setLong(8, site.ownerId)
-                row.setString(9, colony.doors[site.id]?.name)
-                row.setObject(10, colony.dismantling[site.id])
-                row.addBatch()
-            }
-            row.executeBatch()
+    fun collect(changes: RowChanges, colony: ColonySnapshot, width: Int) {
+        val buildings = changes.table(
+            "buildings", "id", "world_id, kind, origin, rotation, complete, progress, " +
+                "condition_points, owner_id, door_state, dismantle_progress",
+        )
+        for (site in colony.buildings) {
+            buildings.add(
+                site.id, 1, site.type.name, Columns.index(site.origin, width), site.rotation,
+                site.complete, site.progress, site.condition, site.ownerId,
+                colony.doors[site.id]?.name, colony.dismantling[site.id],
+            )
         }
     }
 

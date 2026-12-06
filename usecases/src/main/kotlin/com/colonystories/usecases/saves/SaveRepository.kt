@@ -4,7 +4,7 @@ import com.colonystories.simulation.world.WorldSnapshot
 import java.nio.file.Path
 import java.time.Instant
 
-/** Almacena instantáneas confirmadas y ofrece el índice que usa la pantalla de recuperación. */
+/** Confirma el estado durable de una partida y ofrece el índice de recuperación. */
 interface SaveRepository {
     data class SavedColony(val file: Path, val name: String, val savedAt: Instant)
 

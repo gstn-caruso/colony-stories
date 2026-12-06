@@ -1,11 +1,13 @@
 package com.colonystories.persistence.h2.colony.people
 
-import com.colonystories.persistence.h2.colony.InventoryAndWorkTables
+import com.colonystories.persistence.h2.jdbc.RowChanges
+import com.colonystories.persistence.h2.colony.work.WorkTables
 import com.colonystories.persistence.h2.jdbc.Columns
 import com.colonystories.simulation.colonists.mind.MindState
 import com.colonystories.simulation.colony.ColonySnapshot.Colonist
 import com.colonystories.simulation.colony.ColonySnapshot.Job
 import com.colonystories.simulation.colony.ColonySnapshot.Role
+import com.colonystories.simulation.economy.ItemStack
 import java.sql.Connection
 import java.sql.Statement
 import java.util.EnumMap
@@ -47,52 +49,26 @@ internal object PeopleTables {
         MindTables.create(sql)
     }
 
-    fun write(db: Connection, people: List<Colonist>, slots: Map<Role, Int>, width: Int) {
-        db.prepareStatement(
-            """
-            INSERT INTO colonists(world_id, id, person_name, position, role_name, hunger,
-                                  health, boldness_adjustment, fatigue, generosity_adjustment)
-            VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """.trimIndent(),
-        ).use { row ->
-            for (person in people) {
-                row.setLong(1, person.id)
-                row.setString(2, person.name)
-                row.setInt(3, Columns.index(person.position, width))
-                row.setString(4, person.role.name)
-                row.setInt(5, person.hunger)
-                row.setInt(6, person.health)
-                row.setInt(7, person.boldnessAdjustment)
-                row.setInt(8, person.fatigue)
-                row.setInt(9, person.scarcity.generosityAdjustment)
-                row.addBatch()
-            }
-            row.executeBatch()
+    fun collect(changes: RowChanges, people: List<Colonist>, slots: Map<Role, Int>, width: Int) {
+        val colonists = changes.table(
+            "colonists", "id", "world_id, person_name, position, role_name, hunger, health, " +
+                "boldness_adjustment, fatigue, generosity_adjustment",
+        )
+        val experience = changes.table("profession_experience", "colonist_id, role_name", "points")
+        for (person in people) {
+            colonists.add(
+                person.id, 1, person.name, Columns.index(person.position, width), person.role.name,
+                person.hunger, person.health, person.boldnessAdjustment, person.fatigue, person.scarcity.generosityAdjustment,
+            )
+            for ((role, points) in person.experience) experience.add(person.id, role.name, points)
         }
-        db.prepareStatement("INSERT INTO profession_slots VALUES (1, ?, ?)").use { row ->
-            for ((role, count) in slots) {
-                row.setString(1, role.name)
-                row.setInt(2, count)
-                row.addBatch()
-            }
-            row.executeBatch()
-        }
-        db.prepareStatement("INSERT INTO profession_experience VALUES (?, ?, ?)").use { row ->
-            for (person in people) {
-                for ((role, points) in person.experience) {
-                    row.setLong(1, person.id)
-                    row.setString(2, role.name)
-                    row.setInt(3, points)
-                    row.addBatch()
-                }
-            }
-            row.executeBatch()
-        }
-        ScarcityTables.write(db, people, width)
-        MindTables.write(db, people, width)
+        val positions = changes.table("profession_slots", "world_id, role_name", "slots")
+        for ((role, count) in slots) positions.add(1, role.name, count)
+        ScarcityTables.collect(changes, people, width)
+        MindTables.collect(changes, people, width)
     }
 
-    fun read(db: Connection, width: Int, height: Int, inventory: InventoryAndWorkTables.State): State {
+    fun read(db: Connection, width: Int, height: Int, cargo: Map<Long, ItemStack>, work: WorkTables.State): State {
         val scarcity = ScarcityTables.read(db, width, height)
         val minds = MindTables.read(db, width, height)
         val slots = EnumMap<Role, Int>(Role::class.java)
@@ -111,7 +87,7 @@ internal object PeopleTables {
             sql.executeQuery("SELECT * FROM colonists ORDER BY id").use { rows ->
                 while (rows.next()) {
                     val id = rows.getLong("id")
-                    val stack = inventory.cargo[id]
+                    val stack = cargo[id]
                     colonists.add(
                         Colonist(
                             id,
@@ -120,10 +96,10 @@ internal object PeopleTables {
                             Role.valueOf(rows.getString("role_name")),
                             stack?.resource,
                             stack?.units ?: 0,
-                            inventory.jobs.getOrDefault(id, Job.IDLE),
+                            work.jobs.getOrDefault(id, Job.IDLE),
                             rows.getInt("hunger"),
                             rows.getInt("health"),
-                            inventory.paused.getOrDefault(id, Job.IDLE),
+                            work.paused.getOrDefault(id, Job.IDLE),
                             experience[id].orEmpty(),
                             rows.getInt("boldness_adjustment"),
                             rows.getInt("fatigue"),

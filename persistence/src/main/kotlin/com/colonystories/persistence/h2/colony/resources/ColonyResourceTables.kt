@@ -1,5 +1,6 @@
-package com.colonystories.persistence.h2.colony
+package com.colonystories.persistence.h2.colony.resources
 
+import com.colonystories.persistence.h2.jdbc.RowChanges
 import com.colonystories.persistence.h2.jdbc.Columns
 import com.colonystories.simulation.colony.ColonySnapshot
 import com.colonystories.simulation.content.ContentCatalog
@@ -51,39 +52,22 @@ internal object ColonyResourceTables {
         )
     }
 
-    fun write(db: Connection, colony: ColonySnapshot, width: Int) {
-        db.prepareStatement("INSERT INTO colony_tiles VALUES (1, ?, ?, ?, ?, ?)").use { row ->
-            for (cell in (colony.trees.keys + colony.bushes.keys).sorted()) {
-                val tree = colony.trees[cell]
-                val bush = colony.bushes[cell]
-                row.setInt(1, Columns.index(cell, width))
-                row.setObject(2, tree?.marked)
-                row.setObject(3, tree?.progress)
-                row.setObject(4, bush?.marked)
-                row.setObject(5, bush?.units)
-                row.addBatch()
-            }
-            row.executeBatch()
+    fun collect(changes: RowChanges, colony: ColonySnapshot, width: Int) {
+        val tiles = changes.table("colony_tiles", "cell", "world_id, marked, chopping, bush_marked, bush_units")
+        for (cell in colony.trees.keys + colony.bushes.keys) {
+            val tree = colony.trees[cell]
+            val bush = colony.bushes[cell]
+            tiles.add(Columns.index(cell, width), 1, tree?.marked, tree?.progress, bush?.marked, bush?.units)
         }
-        db.prepareStatement("INSERT INTO colony_rocks VALUES (1, ?, ?, ?)").use { row ->
-            for ((cell, rock) in colony.rocks) {
-                row.setInt(1, Columns.index(cell, width))
-                row.setBoolean(2, rock.marked)
-                row.setInt(3, rock.progress)
-                row.addBatch()
-            }
-            row.executeBatch()
+
+        val rocks = changes.table("colony_rocks", "cell", "world_id, marked, progress")
+        for ((cell, rock) in colony.rocks) {
+            rocks.add(Columns.index(cell, width), 1, rock.marked, rock.progress)
         }
-        db.prepareStatement("INSERT INTO food_plots VALUES (1, ?, ?, ?, ?, ?)").use { row ->
-            for ((cell, plot) in colony.foodPlots) {
-                row.setInt(1, Columns.index(cell, width))
-                row.setString(2, plot.kind.name)
-                row.setInt(3, plot.growth)
-                row.setInt(4, plot.moisture)
-                row.setInt(5, plot.units)
-                row.addBatch()
-            }
-            row.executeBatch()
+
+        val plots = changes.table("food_plots", "cell", "world_id, kind, growth, moisture, harvest_units")
+        for ((cell, plot) in colony.foodPlots) {
+            plots.add(Columns.index(cell, width), 1, plot.kind.name, plot.growth, plot.moisture, plot.units)
         }
     }
 

@@ -1,20 +1,23 @@
 package com.colonystories.persistence.h2.colony
 
 import com.colonystories.persistence.h2.colony.animals.HenTables
+import com.colonystories.persistence.h2.colony.construction.StructureTables
+import com.colonystories.persistence.h2.colony.inventory.InventoryTables
 import com.colonystories.persistence.h2.colony.navigation.NavigationTables
 import com.colonystories.persistence.h2.colony.people.PeopleTables
+import com.colonystories.persistence.h2.colony.resources.ColonyResourceTables
 import com.colonystories.persistence.h2.colony.social.ChronicleTables
 import com.colonystories.persistence.h2.colony.social.RelationshipTables
 import com.colonystories.persistence.h2.colony.trade.TradePoliticsTables
 import com.colonystories.persistence.h2.colony.trade.TradeTable
+import com.colonystories.persistence.h2.colony.work.WorkTables
 import com.colonystories.persistence.h2.jdbc.Columns
+import com.colonystories.persistence.h2.jdbc.RowChanges
 import com.colonystories.simulation.colony.ColonySnapshot
-import com.colonystories.simulation.colony.ColonySnapshot.PendingReturn
 import com.colonystories.simulation.content.ContentCatalog
-import com.colonystories.simulation.economy.ItemStack
 import java.sql.Connection
 
-/** Coordina las tablas que componen la instantánea de una colonia. */
+/** Ordena los cambios de los habitantes, sus recursos y sus vínculos. */
 internal object ColonyTables {
     fun create(db: Connection) {
         db.createStatement().use { sql ->
@@ -22,18 +25,7 @@ internal object ColonyTables {
                 """
                 CREATE TABLE IF NOT EXISTS colony (
                     world_id INTEGER PRIMARY KEY REFERENCES world_metadata(singleton) ON DELETE CASCADE,
-                    saved_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL,
-                    last_trade_departure BIGINT,
-                    last_trade_post INTEGER
-                )
-                """.trimIndent(),
-            )
-            sql.execute(
-                """
-                CREATE TABLE IF NOT EXISTS pending_returns (
-                    world_id INTEGER NOT NULL REFERENCES colony(world_id) ON DELETE CASCADE,
-                    queue_index INTEGER PRIMARY KEY,
-                    cell INTEGER NOT NULL
+                    saved_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL
                 )
                 """.trimIndent(),
             )
@@ -47,23 +39,26 @@ internal object ColonyTables {
             TradeTable.create(sql)
             TradePoliticsTables.create(sql)
         }
-        InventoryAndWorkTables.create(db)
+        InventoryTables.create(db)
+        WorkTables.create(db)
     }
 
-    fun write(db: Connection, colony: ColonySnapshot?, width: Int) {
+    fun collect(changes: RowChanges, colony: ColonySnapshot?, width: Int) {
+        val settlement = changes.table("colony", "world_id", "")
         if (colony == null) return
-        db.createStatement().use { it.executeUpdate("INSERT INTO colony(world_id) VALUES (1)") }
-        ColonyResourceTables.write(db, colony, width)
-        StructureTables.write(db, colony, width)
-        PeopleTables.write(db, colony.colonists, colony.professionSlots, width)
-        NavigationTables.write(db, colony.navigation, width)
-        RelationshipTables.write(db, colony)
-        ChronicleTables.write(db, colony.chronicle)
-        HenTables.write(db, colony, width)
-        TradeTable.write(db, colony.tradePact)
-        TradePoliticsTables.write(db, colony.tradePolitics, width)
-        writeReturns(db, colony.pendingReturns, width)
-        InventoryAndWorkTables.write(db, colony, width)
+        settlement.add(1)
+
+        ColonyResourceTables.collect(changes, colony, width)
+        StructureTables.collect(changes, colony, width)
+        PeopleTables.collect(changes, colony.colonists, colony.professionSlots, width)
+        NavigationTables.collect(changes, colony.navigation, width)
+        RelationshipTables.collect(changes, colony)
+        ChronicleTables.collect(changes, colony.chronicle)
+        HenTables.collect(changes, colony, width)
+        TradeTable.collect(changes, colony.tradePact)
+        TradePoliticsTables.collect(changes, colony.tradePolitics, width)
+        InventoryTables.collect(changes, colony, width)
+        WorkTables.collect(changes, colony.colonists, width)
     }
 
     fun read(db: Connection, width: Int, height: Int, catalog: ContentCatalog): ColonySnapshot? {
@@ -72,10 +67,11 @@ internal object ColonyTables {
                 if (!rows.next()) return null
             }
         }
-        val inventory = InventoryAndWorkTables.read(db, width, height)
+        val inventory = InventoryTables.read(db, width, height)
+        val work = WorkTables.read(db, width, height)
         val land = ColonyResourceTables.read(db, width, height, catalog)
         val structures = StructureTables.read(db, width, height, catalog, inventory.materials)
-        val people = PeopleTables.read(db, width, height, inventory)
+        val people = PeopleTables.read(db, width, height, inventory.cargo, work)
 
         return ColonySnapshot(
             trees = land.trees,
@@ -89,7 +85,7 @@ internal object ColonyTables {
             rocks = land.rocks,
             doors = structures.doors,
             dismantling = structures.dismantling,
-            pendingReturns = readReturns(db, width, height, inventory.returns),
+            pendingReturns = inventory.returns,
             navigation = NavigationTables.read(db, width, height),
             relationships = RelationshipTables.readRelationships(db),
             lastConversation = RelationshipTables.readConversation(db),
@@ -100,34 +96,5 @@ internal object ColonyTables {
             tradePolitics = TradePoliticsTables.read(db, width, height),
             stockPriorities = inventory.priorities,
         )
-    }
-
-    private fun writeReturns(db: Connection, pending: List<PendingReturn>, width: Int) {
-        db.prepareStatement("INSERT INTO pending_returns(world_id, queue_index, cell) VALUES (1, ?, ?)").use { row ->
-            for ((index, returned) in pending.withIndex()) {
-                row.setInt(1, index)
-                row.setInt(2, Columns.index(returned.anchor, width))
-                row.addBatch()
-            }
-            row.executeBatch()
-        }
-    }
-
-    private fun readReturns(
-        db: Connection,
-        width: Int,
-        height: Int,
-        stacks: Map<Int, ItemStack>,
-    ): List<PendingReturn> = db.createStatement().use { sql ->
-        sql.executeQuery("SELECT queue_index, cell FROM pending_returns ORDER BY queue_index").use { rows ->
-            buildList {
-                while (rows.next()) {
-                    val index = rows.getInt("queue_index")
-                    val stack = requireNotNull(stacks[index]) { "Falta la pila de la devolución $index" }
-                    val anchor = Columns.requiredCell(rows, "cell", width, height)
-                    add(PendingReturn(anchor, stack.resource, stack.units, stack.importedWood, stack.id))
-                }
-            }
-        }
     }
 }

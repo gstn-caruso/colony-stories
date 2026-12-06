@@ -1,5 +1,6 @@
 package com.colonystories.persistence.h2.world
 
+import com.colonystories.persistence.h2.jdbc.RowChanges
 import com.colonystories.persistence.h2.jdbc.Columns
 import com.colonystories.simulation.map.Cell
 import com.colonystories.simulation.map.GroundWear
@@ -81,89 +82,33 @@ internal object WorldTables {
         }
     }
 
-    @Throws(SQLException::class)
-    fun writeMetadata(connection: Connection, snapshot: WorldSnapshot, schema: Int, content: Int) {
-        connection
-            .prepareStatement(
-                """
-                INSERT INTO world_metadata
-                (singleton, schema_version, content_version, world_name, world_tick, next_entity_id,
-                 generation_seed, random_state, next_command_sequence, map_width, map_height)
-                VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    fun collect(changes: RowChanges, snapshot: WorldSnapshot, schema: Int, content: Int) {
+        changes.table(
+            "world_metadata", "singleton",
+            "schema_version, content_version, world_name, world_tick, next_entity_id, generation_seed, " +
+                "random_state, next_command_sequence, map_width, map_height",
+        ).add(
+            1, schema, content, snapshot.name, snapshot.tick, snapshot.nextEntityId,
+            snapshot.generationSeed, snapshot.randomState, snapshot.nextCommandSequence,
+            snapshot.map.width, snapshot.map.height,
+        )
 
-                """
-                    .trimIndent()
-            )
-            .use { statement ->
-                statement.setInt(1, schema)
-                statement.setInt(2, content)
-                statement.setString(3, snapshot.name)
-                statement.setLong(4, snapshot.tick)
-                statement.setLong(5, snapshot.nextEntityId)
-                statement.setLong(6, snapshot.generationSeed)
-                statement.setLong(7, snapshot.randomState)
-                statement.setLong(8, snapshot.nextCommandSequence)
-                statement.setInt(9, snapshot.map.width)
-                statement.setInt(10, snapshot.map.height)
-                statement.executeUpdate()
-            }
-    }
-
-    @Throws(SQLException::class)
-    fun writeMap(connection: Connection, map: MapSnapshot) {
-        connection
-            .prepareStatement(
-                "INSERT INTO map_cells (cell_index, world_id, terrain_type) VALUES (?, 1, ?)"
-            )
-            .use { statement ->
-                for (i in 0..<map.terrain.size) {
-                    statement.setInt(1, i)
-                    statement.setString(2, map.terrain.get(i).name)
-                    statement.addBatch()
-                }
-                statement.executeBatch()
-            }
-        if (map.groundWear.isEmpty()) return
-        connection.prepareStatement(
-            "INSERT INTO ground_wear (cell_index, wear, footsteps) VALUES (?, ?, ?)"
-        ).use { statement ->
-            for ((cell, wear) in map.groundWear.toSortedMap()) {
-                statement.setInt(1, Columns.index(cell, map.width))
-                statement.setInt(2, wear.wear)
-                statement.setInt(3, wear.footsteps)
-                statement.addBatch()
-            }
-            statement.executeBatch()
+        val map = snapshot.map
+        val cells = changes.table("map_cells", "cell_index", "world_id, terrain_type")
+        map.terrain.forEachIndexed { index, terrain -> cells.add(index, 1, terrain.name) }
+        val wear = changes.table("ground_wear", "cell_index", "wear, footsteps")
+        for ((cell, ground) in map.groundWear) {
+            wear.add(Columns.index(cell, map.width), ground.wear, ground.footsteps)
         }
-    }
 
-    @Throws(SQLException::class)
-    fun writeCommands(connection: Connection, commands: List<ScheduledCommand>) {
-        connection
-            .prepareStatement(
-                """
-                INSERT INTO pending_commands
-                (sequence_id, world_id, due_tick, command_type, target_x, target_y, terrain_type)
-                VALUES (?, 1, ?, 'SET_TERRAIN', ?, ?, ?)
-
-                """
-                    .trimIndent()
-            )
-            .use { statement ->
-                for (scheduled in commands) {
-                    when (val change = scheduled.command) {
-                        is SetTerrain -> {
-                            statement.setLong(1, scheduled.sequence)
-                            statement.setLong(2, scheduled.tick)
-                            statement.setInt(3, change.x)
-                            statement.setInt(4, change.y)
-                            statement.setString(5, change.terrain.name)
-                        }
-                    }
-                    statement.addBatch()
-                }
-                statement.executeBatch()
+        val commands = changes.table(
+            "pending_commands", "sequence_id", "world_id, due_tick, command_type, target_x, target_y, terrain_type",
+        )
+        for (scheduled in snapshot.pendingCommands) {
+            when (val command = scheduled.command) {
+                is SetTerrain -> commands.add(scheduled.sequence, 1, scheduled.tick, "SET_TERRAIN", command.x, command.y, command.terrain.name)
             }
+        }
     }
 
     @Throws(SQLException::class)

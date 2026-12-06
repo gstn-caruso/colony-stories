@@ -1,5 +1,6 @@
 package com.colonystories.persistence.h2.colony.people
 
+import com.colonystories.persistence.h2.jdbc.RowChanges
 import com.colonystories.persistence.h2.jdbc.Columns
 import com.colonystories.simulation.colonists.mind.MindState
 import com.colonystories.simulation.colonists.mind.MindState.*
@@ -9,7 +10,6 @@ import com.colonystories.simulation.colony.ColonySnapshot.Job
 import com.colonystories.simulation.colony.ColonySnapshot.JobReason
 import com.colonystories.simulation.economy.Resource
 import java.sql.Connection
-import java.sql.PreparedStatement
 import java.sql.ResultSet
 import java.sql.SQLException
 import java.sql.Statement
@@ -56,103 +56,42 @@ internal object MindTables {
         )
     }
 
-    @Throws(SQLException::class)
-    fun write(db: Connection, people: List<Colonist>, width: Int) {
-        db.prepareStatement(
-                """
-                INSERT INTO colonist_minds(colonist_id, duty_gains, duty_learned, resting, duty_guilt_tick,
-                    solidarity_guilt_tick, kept_meal_tick, action_name, building_id, source_cell,
-                    destination_cell, units, resource_kind, choice_reason, repression_tick, substitution_cell,
-                    identification_figure, identification_tick, remembered_stack)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-
-                """
-                    .trimIndent()
+    fun collect(changes: RowChanges, people: List<Colonist>, width: Int) {
+        val minds = changes.table(
+            "colonist_minds", "colonist_id", "duty_gains, duty_learned, resting, duty_guilt_tick, " +
+                "solidarity_guilt_tick, kept_meal_tick, action_name, building_id, source_cell, destination_cell, " +
+                "units, resource_kind, choice_reason, repression_tick, substitution_cell, " +
+                "identification_figure, identification_tick, remembered_stack",
+        )
+        val memories = changes.table("food_memories", "colonist_id, memory_order", "cell, seen_tick")
+        val decisions = changes.table(
+            "mind_decisions", "colonist_id, category", "decision_tick, conscious, preconscious, unconscious, calculation, outcome",
+        )
+        for (person in people) {
+            val mind = person.mind
+            if (mind == MindState.EMPTY) continue
+            val duty = mind.duty
+            val postponed = duty.postponed
+            val dynamics = mind.dynamics
+            minds.add(
+                person.id, duty.gains, duty.learned, duty.resting, duty.guiltTick, mind.solidarityGuiltTick, mind.keptMealTick,
+                postponed.action.name, postponed.buildingId, postponed.source?.let { Columns.index(it, width) },
+                postponed.destination?.let { Columns.index(it, width) }, postponed.units, postponed.resource?.name,
+                postponed.reason.name, dynamics.repressionTick, dynamics.substitutionTarget?.let { Columns.index(it, width) },
+                dynamics.identificationFigure, dynamics.identificationTick, postponed.sourceStackId,
             )
-            .use { minds ->
-                db.prepareStatement(
-                        """
-                        INSERT INTO food_memories(colonist_id, memory_order, cell, seen_tick) VALUES (?,?,?,?)
-
-                        """
-                            .trimIndent()
-                    )
-                    .use { memories ->
-                        db.prepareStatement(
-                                """
-                                INSERT INTO mind_decisions(colonist_id, category, decision_tick, conscious, preconscious,
-                                    unconscious, calculation, outcome) VALUES (?,?,?,?,?,?,?,?)
-
-                                """
-                                    .trimIndent()
-                            )
-                            .use { decisions ->
-                                for (person in people) {
-                                    val mind = person.mind
-                                    if (mind == MindState.EMPTY) continue
-                                    val id = person.id
-                                    val duty = mind.duty
-                                    minds.setLong(1, id)
-                                    minds.setInt(2, duty.gains)
-                                    minds.setBoolean(3, duty.learned)
-                                    minds.setBoolean(4, duty.resting)
-                                    minds.setLong(5, duty.guiltTick)
-                                    minds.setLong(6, mind.solidarityGuiltTick)
-                                    minds.setLong(7, mind.keptMealTick)
-                                    writePostponedJob(minds, duty.postponed, width)
-                                    val dynamics = mind.dynamics
-                                    minds.setLong(15, dynamics.repressionTick)
-                                    val target = dynamics.substitutionTarget
-                                    minds.setObject(
-                                        16,
-                                        if (target == null) null
-                                        else Columns.index(target, width),
-                                    )
-                                    minds.setLong(17, dynamics.identificationFigure)
-                                    minds.setLong(18, dynamics.identificationTick)
-                                    minds.addBatch()
-                                    var order = 0
-                                    for (memory in mind.food) {
-                                        memories.setLong(1, id)
-                                        memories.setInt(2, order++)
-                                        memories.setInt(3, Columns.index(memory.cell, width))
-                                        memories.setLong(4, memory.seenTick)
-                                        memories.addBatch()
-                                    }
-                                    writeTrace(
-                                        decisions,
-                                        id,
-                                        MindState.Decision.RATION,
-                                        mind.ration,
-                                    )
-                                    writeTrace(decisions, id, MindState.Decision.WORK, mind.work)
-                                    writeTrace(decisions, id, MindState.Decision.REST, mind.rest)
-                                }
-                                minds.executeBatch()
-                                memories.executeBatch()
-                                decisions.executeBatch()
-                            }
-                    }
+            mind.food.forEachIndexed { index, memory ->
+                memories.add(person.id, index, Columns.index(memory.cell, width), memory.seenTick)
             }
+            collectTrace(decisions, person.id, Decision.RATION, mind.ration)
+            collectTrace(decisions, person.id, Decision.WORK, mind.work)
+            collectTrace(decisions, person.id, Decision.REST, mind.rest)
+        }
     }
 
-    @Throws(SQLException::class)
-    private fun writeTrace(
-        row: PreparedStatement,
-        id: Long,
-        category: MindState.Decision,
-        trace: MindState.Trace?,
-    ) {
+    private fun collectTrace(rows: RowChanges.Table, id: Long, category: Decision, trace: Trace?) {
         if (trace == null) return
-        row.setLong(1, id)
-        row.setString(2, category.name)
-        row.setLong(3, trace.tick)
-        row.setString(4, trace.conscious)
-        row.setString(5, trace.preconscious)
-        row.setString(6, trace.unconscious)
-        row.setString(7, trace.calculation)
-        row.setString(8, trace.outcome)
-        row.addBatch()
+        rows.add(id, category.name, trace.tick, trace.conscious, trace.preconscious, trace.unconscious, trace.calculation, trace.outcome)
     }
 
     @Throws(SQLException::class)
@@ -234,17 +173,6 @@ internal object MindTables {
             }
         }
         return minds
-    }
-
-    private fun writePostponedJob(row: PreparedStatement, job: Job, width: Int) {
-        row.setString(8, job.action.name)
-        row.setLong(9, job.buildingId)
-        row.setObject(10, job.source?.let { Columns.index(it, width) })
-        row.setObject(11, job.destination?.let { Columns.index(it, width) })
-        row.setInt(12, job.units)
-        row.setString(13, job.resource?.name)
-        row.setString(14, job.reason.name)
-        row.setLong(19, job.sourceStackId)
     }
 
     private fun readPostponedJob(row: ResultSet, width: Int, height: Int): Job = Job(

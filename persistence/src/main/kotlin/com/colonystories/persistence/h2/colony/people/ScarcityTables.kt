@@ -1,5 +1,6 @@
 package com.colonystories.persistence.h2.colony.people
 
+import com.colonystories.persistence.h2.jdbc.RowChanges
 import com.colonystories.persistence.h2.jdbc.Columns
 import com.colonystories.simulation.colonists.food.RationDecision
 import com.colonystories.simulation.colonists.food.ScarcityMemory
@@ -44,68 +45,23 @@ internal object ScarcityTables {
         )
     }
 
-    @Throws(SQLException::class)
-    fun write(db: Connection, people: List<Colonist>, width: Int) {
-        db.prepareStatement(
-                """
-                INSERT INTO hunger_memories(colonist_id, episode_tick) VALUES (?,?)
-
-                """
-                    .trimIndent()
+    fun collect(changes: RowChanges, people: List<Colonist>, width: Int) {
+        val hunger = changes.table("hunger_memories", "colonist_id, episode_tick", "")
+        val shares = changes.table("ration_shares_received", "colonist_id, giver_id", "shares")
+        val decisions = changes.table(
+            "ration_decisions", "colonist_id", "decision_tick, other_id, ration_cell, status_name, predisposition, " +
+                "sharing_bonus, reciprocity_bonus, other_hungrier, hunger_penalty, urgent, generosity",
+        )
+        for (person in people) {
+            for (tick in person.scarcity.maximumHungerTicks) hunger.add(person.id, tick)
+            for ((giver, portions) in person.scarcity.sharesReceived) shares.add(person.id, giver, portions)
+            val decision = person.scarcity.lastDecision ?: continue
+            decisions.add(
+                person.id, decision.tick, decision.otherId, Columns.index(decision.ration, width), decision.status.name,
+                decision.predisposition, decision.sharingBonus, decision.reciprocityBonus, decision.otherHungrier,
+                decision.hungerPenalty, decision.urgent, decision.generosity,
             )
-            .use { hunger ->
-                db.prepareStatement(
-                        """
-                        INSERT INTO ration_shares_received(colonist_id, giver_id, shares) VALUES (?,?,?)
-
-                        """
-                            .trimIndent()
-                    )
-                    .use { shares ->
-                        db.prepareStatement(
-                                """
-                                INSERT INTO ration_decisions(colonist_id, decision_tick, other_id, ration_cell, status_name,
-                                    predisposition, sharing_bonus, reciprocity_bonus, other_hungrier, hunger_penalty, urgent, generosity)
-                                VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
-
-                                """
-                                    .trimIndent()
-                            )
-                            .use { decisions ->
-                                for (person in people) {
-                                    for (tick in person.scarcity.maximumHungerTicks) {
-                                        hunger.setLong(1, person.id)
-                                        hunger.setLong(2, tick)
-                                        hunger.addBatch()
-                                    }
-                                    for (share in person.scarcity.sharesReceived.entries) {
-                                        shares.setLong(1, person.id)
-                                        shares.setLong(2, share.key)
-                                        shares.setInt(3, share.value)
-                                        shares.addBatch()
-                                    }
-                                    val decision = person.scarcity.lastDecision
-                                    if (decision == null) continue
-                                    decisions.setLong(1, person.id)
-                                    decisions.setLong(2, decision.tick)
-                                    decisions.setLong(3, decision.otherId)
-                                    decisions.setInt(4, Columns.index(decision.ration, width))
-                                    decisions.setString(5, decision.status.name)
-                                    decisions.setInt(6, decision.predisposition)
-                                    decisions.setInt(7, decision.sharingBonus)
-                                    decisions.setInt(8, decision.reciprocityBonus)
-                                    decisions.setBoolean(9, decision.otherHungrier)
-                                    decisions.setInt(10, decision.hungerPenalty)
-                                    decisions.setBoolean(11, decision.urgent)
-                                    decisions.setInt(12, decision.generosity)
-                                    decisions.addBatch()
-                                }
-                                hunger.executeBatch()
-                                shares.executeBatch()
-                                decisions.executeBatch()
-                            }
-                    }
-            }
+        }
     }
 
     @Throws(SQLException::class)

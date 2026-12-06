@@ -72,7 +72,7 @@ internal class RelationshipPersistenceTest {
         assertThrows(SaveException::class.java) { repository.load(file) }
 
         repository.save(file, before)
-        editSave(file, "UPDATE colony_chronicle SET tick = 999 WHERE entry_order = 1")
+        editSave(file, "UPDATE colony_chronicle SET tick = 999 WHERE tick = (SELECT MAX(tick) FROM colony_chronicle)")
         assertThrows(SaveException::class.java) { repository.load(file) }
     }
 

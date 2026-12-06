@@ -2,6 +2,7 @@ package com.colonystories.persistence.h2
 
 import com.colonystories.persistence.h2.colony.ColonyTables
 import com.colonystories.persistence.h2.content.CatalogTables
+import com.colonystories.persistence.h2.jdbc.RowChanges
 import com.colonystories.persistence.h2.world.WorldTables
 import com.colonystories.simulation.world.WorldSnapshot
 import com.colonystories.usecases.saves.SaveException
@@ -17,7 +18,7 @@ import java.time.OffsetDateTime
 import java.util.List.copyOf as immutableList
 import java.util.UUID
 
-/** Guarda y recupera instantáneas completas en el esquema vigente de H2. */
+/** Confirma cambios de la partida en H2 y reconstruye su estado para continuar. */
 class H2SaveRepository : SaveRepository {
     override fun newFile(directory: Path): Path = directory.resolve("${UUID.randomUUID()}$FILE_SUFFIX")
 
@@ -42,17 +43,19 @@ class H2SaveRepository : SaveRepository {
                         if (existingSave && CatalogTables.read(connection) != snapshot.catalog) {
                             throw SaveException("El catálogo de la instantánea difiere del catálogo de la partida")
                         }
-                        connection.createStatement().use { statement ->
-                            statement.executeUpdate("DELETE FROM world_metadata")
-                        }
                         if (!existingSave) {
                             CatalogTables.clear(connection)
                             CatalogTables.write(connection, snapshot.catalog)
                         }
-                        WorldTables.writeMetadata(connection, snapshot, SCHEMA_VERSION, CatalogTables.CONTENT_VERSION)
-                        WorldTables.writeMap(connection, snapshot.map)
-                        WorldTables.writeCommands(connection, snapshot.pendingCommands)
-                        ColonyTables.write(connection, snapshot.colony, snapshot.map.width)
+                        val changes = RowChanges()
+                        WorldTables.collect(changes, snapshot, SCHEMA_VERSION, CatalogTables.CONTENT_VERSION)
+                        ColonyTables.collect(changes, snapshot.colony, snapshot.map.width)
+                        changes.apply(connection, existingSave)
+                        if (snapshot.colony != null) {
+                            connection.createStatement().use { sql ->
+                                sql.executeUpdate("UPDATE colony SET saved_at = CURRENT_TIMESTAMP WHERE world_id = 1")
+                            }
+                        }
                         connection.commit()
                     } catch (failure: Exception) {
                         try {
@@ -168,7 +171,7 @@ class H2SaveRepository : SaveRepository {
     }
 
     companion object {
-        private const val SCHEMA_VERSION = 23
+        private const val SCHEMA_VERSION = 24
         private val writerLocks = Array(32) { Any() }
         private const val FILE_SUFFIX = ".mv.db"
 
