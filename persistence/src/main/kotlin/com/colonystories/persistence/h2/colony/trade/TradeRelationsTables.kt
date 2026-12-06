@@ -12,6 +12,8 @@ import java.sql.Connection
 import java.sql.Statement
 
 internal object TradeRelationsTables {
+    private const val LEGACY_EMBARGO_TICKS = 600L
+
     fun create(sql: Statement) {
         sql.execute(
             """
@@ -48,6 +50,10 @@ internal object TradeRelationsTables {
             )
             """.trimIndent(),
         )
+        sql.execute(
+            "ALTER TABLE trade_embargo ADD COLUMN IF NOT EXISTS reopens_tick BIGINT " +
+                "CONSTRAINT trade_embargo_deadline CHECK (reopens_tick > started_tick)",
+        )
     }
 
     fun collect(changes: RowChanges, relations: TradeRelations) {
@@ -55,9 +61,13 @@ internal object TradeRelationsTables {
         val junco = relations.juncoInventory
         changes.table("trade_neighbor_inventory", "world_id", "wood, rations, junco_wood, junco_rations, valley_dispatched")
             .add(1, valley.wood, valley.rations, junco.wood, junco.rations, relations.valleyDispatched)
-        val embargo = changes.table("trade_embargo", "world_id", "started_tick, outcome_tick, outcome_kind, building_kind, reopened")
+        val embargo = changes.table(
+            "trade_embargo", "world_id", "started_tick, reopens_tick, outcome_tick, outcome_kind, building_kind, reopened",
+        )
         relations.embargo?.let {
-            embargo.add(1, it.startedAt, it.outcome?.tick, it.outcome?.response?.name, it.outcome?.building?.name, it.reopened)
+            embargo.add(
+                1, it.startedAt, it.reopensAt, it.outcome?.tick, it.outcome?.response?.name, it.outcome?.building?.name, it.reopened,
+            )
         }
     }
 
@@ -68,7 +78,7 @@ internal object TradeRelationsTables {
         }
     }
 
-    fun read(db: Connection): TradeRelations = db.createStatement().use { sql ->
+    fun read(db: Connection, hasEmbargoDeadline: Boolean): TradeRelations = db.createStatement().use { sql ->
         val embargo = sql.executeQuery("SELECT * FROM trade_embargo WHERE world_id = 1").use { row ->
             if (!row.next()) null else {
                 val outcome = row.getString("outcome_kind")?.let { kind ->
@@ -78,7 +88,10 @@ internal object TradeRelationsTables {
                         row.getString("building_kind")?.let(BuildingType::valueOf),
                     )
                 }
-                TradeEmbargo(row.getLong("started_tick"), outcome, row.getBoolean("reopened"))
+                val startedAt = row.getLong("started_tick")
+                val reopensAt = if (hasEmbargoDeadline) row.getLong("reopens_tick")
+                    else Math.addExact(startedAt, LEGACY_EMBARGO_TICKS)
+                TradeEmbargo(startedAt, reopensAt, outcome, reopened = row.getBoolean("reopened"))
             }
         }
         sql.executeQuery("SELECT * FROM trade_neighbor_inventory WHERE world_id = 1").use { row ->

@@ -108,14 +108,18 @@ lotes y esperan si falta comida para respetar la reserva. Hay un envío activo
 por colonia y se puede cancelar antes de la salida para recuperar lo cargado.
 
 Después del primer despacho a Valle del Sauce, la primera aprobación de un envío
-a Paso del Junco abre un embargo de cinco días. El valle teme quedarse sin
+a Paso del Junco abre un embargo de diez días. El valle teme quedarse sin
 raciones para sus leñadores y suspende nuevas propuestas. El envío aprobado
 sigue su curso, y el puesto muestra el motivo y el momento de reapertura.
 La **Crónica** registra cuál ocurre primero, la llegada de la madera de Paso
 del Junco o la finalización de una obra hecha íntegramente
 con madera local, incluso si el plano es anterior al embargo. Si coinciden en
 el mismo tick, registra la obra. Si el plazo vence antes de ambas, registra que
-la colonia esperó la reapertura. El valle reabre al cumplirse los cinco días.
+la colonia esperó la reapertura. Las obras y reparaciones que dependen de la
+madera del valle pueden seguir paradas hasta que llegue suficiente madera
+de Paso del Junco, se consiga madera local o se reanude el comercio con el valle.
+Durante el embargo, el puesto muestra cuánta madera falta para cubrir todas
+las obras y reparaciones con la madera reunida hasta ese momento.
 
 Un colono puede enojarse si queda con hambre y sin una ración accesible en los
 tres días siguientes a la salida, o alegrarse cuando termina una obra que usó
@@ -291,10 +295,11 @@ guardado confirmado. Los cambios que seguían en memoria pueden perderse.
 
 **Recuperar partida** muestra una entrada por partida, con la fecha y hora local
 del último guardado, incluidos los segundos. Las entradas aparecen de más
-reciente a más antigua. El juego abre partidas H2 de las versiones 24, 25 y 26.
-El siguiente guardado exitoso actualiza las versiones anteriores a la 26. El
-comercio previo queda atribuido a Valle del Sauce y Paso del Junco se incorpora
-con sus existencias iniciales. Dos colonias fundadas por separado tienen
+reciente a más antigua. El juego abre partidas H2 de las versiones 24 a 27.
+El siguiente guardado exitoso actualiza las versiones anteriores a la 27.
+Al cargar v24 o v25, el comercio previo queda atribuido a Valle del Sauce y Paso
+del Junco se incorpora con sus existencias iniciales. Los embargos ya iniciados
+en v26 conservan su fecha de reapertura de cinco días. Dos colonias fundadas por separado tienen
 archivos propios aunque tengan el mismo nombre y semilla. **Continuar** abre la primera
 entrada. Ambas opciones restauran el juego en pausa, incluso durante una
 entrega, una reparación, un viaje para comer o el descanso.

@@ -188,22 +188,27 @@ internal class H2SaveRepositoryTest {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = [24, 25])
-    fun aLegacySaveStaysListedAndReadableIfTheFirstVersion26SaveFails(schema: Int) {
+    @ValueSource(ints = [24, 25, 26])
+    fun aLegacySaveStaysListedAndReadableIfTheFirstVersion27SaveFails(schema: Int) {
         val file = directory!!.resolve("migracion.mv.db")
         val world = newColony("Anterior", 42)
         val original = world.snapshot()
         repository.save(file, original)
         rawConnection(file).use { connection ->
             connection.createStatement().use { sql ->
-                sql.execute("DROP TABLE trade_embargo")
-                sql.execute("ALTER TABLE trade_pact DROP COLUMN (partner, agreed_rations, agreed_wood, travel_ticks)")
-                sql.execute("ALTER TABLE trade_votes DROP COLUMN partner")
-                sql.execute("ALTER TABLE trade_ballots DROP COLUMN fears_embargo")
-                if (schema == 24) {
-                    sql.execute("DROP TABLE trade_neighbor_inventory")
+                if (schema == 26) {
+                    sql.execute("ALTER TABLE trade_embargo DROP CONSTRAINT trade_embargo_deadline")
+                    sql.execute("ALTER TABLE trade_embargo DROP COLUMN reopens_tick")
                 } else {
-                    sql.execute("ALTER TABLE trade_neighbor_inventory DROP COLUMN (junco_wood, junco_rations, valley_dispatched)")
+                    sql.execute("DROP TABLE trade_embargo")
+                    sql.execute("ALTER TABLE trade_pact DROP COLUMN (partner, agreed_rations, agreed_wood, travel_ticks)")
+                    sql.execute("ALTER TABLE trade_votes DROP COLUMN partner")
+                    sql.execute("ALTER TABLE trade_ballots DROP COLUMN fears_embargo")
+                    if (schema == 24) {
+                        sql.execute("DROP TABLE trade_neighbor_inventory")
+                    } else {
+                        sql.execute("ALTER TABLE trade_neighbor_inventory DROP COLUMN (junco_wood, junco_rations, valley_dispatched)")
+                    }
                 }
                 sql.executeUpdate("UPDATE world_metadata SET schema_version = $schema")
                 // La fecha de guardado se actualiza después del inventario y del resto de la partida.
@@ -245,7 +250,7 @@ internal class H2SaveRepositoryTest {
                 sql.executeQuery("SELECT schema_version, wood, rations, junco_wood, junco_rations FROM world_metadata JOIN trade_neighbor_inventory " +
                     "ON singleton = world_id").use { row ->
                     assertTrue(row.next())
-                    assertEquals(26, row.getInt("schema_version"))
+                    assertEquals(27, row.getInt("schema_version"))
                     assertEquals(16, row.getInt("wood"))
                     assertEquals(0, row.getInt("rations"))
                     assertEquals(12, row.getInt("junco_wood"))

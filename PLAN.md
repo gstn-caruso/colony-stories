@@ -53,11 +53,13 @@ al valle, el temor a que cierre su ruta puede aumentar la reserva que exigen los
 colonos más cautelosos para aprobar un envío a Paso del Junco.
 
 La primera aprobación a Paso del Junco tras ese despacho inicia un embargo de
-cinco días. El envío aprobado sigue las reglas de carga, reserva y entrega. La
+diez días. El envío aprobado sigue las reglas de carga, reserva y entrega. La
 Crónica registra la primera entrega de Paso del Junco o la primera obra
 terminada con madera local dentro del plazo. Si coinciden, registra la obra.
 Si ninguna se completa antes de la reapertura, registra la espera. Las obras
 que ya estaban en marcha cuentan y el jugador conserva el control de la colonia.
+En una colonia que depende del valle, la menor cantidad de madera que llega de
+Paso del Junco puede dejar obras sin terminar aun después del desenlace.
 
 ## Iteraciones
 
@@ -154,7 +156,7 @@ terminar cada operación. H2 confirma las instrucciones DDL por separado. El
 primer guardado crea las tablas y después confirma la versión, el catálogo y
 la instantánea en una sola transacción.
 
-| Tablas de H2 v26 | Contenido |
+| Tablas de H2 v27 | Contenido |
 | --- | --- |
 | `world_metadata`, `map_cells`, `pending_commands` | Versiones, reloj, contadores, semilla, casillas y órdenes técnicas |
 | `catalog_*` | Definiciones que conserva la partida desde el primer guardado |
@@ -163,18 +165,19 @@ la instantánea en una sola transacción.
 | `buildings`, `colonists`, `food_plots` y tablas asociadas | Obras, habitantes, producción, rutas, comercio y animales |
 | `trade_neighbor_inventory` | Existencias de ambos socios y registro del primer despacho a Valle del Sauce |
 | `trade_pact`, `trade_votes`, `trade_ballots` | Destino, condiciones acordadas, votos por socio y temor al embargo |
-| `trade_embargo` | Tick de inicio, primer desenlace y estado de reapertura |
+| `trade_embargo` | Ticks de inicio y reapertura, primer desenlace y estado de la ruta |
 
 Para el mapa inicial se usan filas por casilla. Los bloques binarios se evaluarán
 solo si las mediciones justifican cambiar esa representación. El esquema usa
 claves foráneas y restricciones `CHECK` de H2; esas reglas complementan la
 validación del dominio al guardar y cargar.
-El repositorio lista y abre partidas v24 y v25. Al cargar, atribuye el comercio
+El repositorio lista y abre partidas v24, v25 y v26. Al cargar v24 o v25, atribuye el comercio
 previo a Valle del Sauce, registra la relación si consta un despacho e incorpora
 Paso del Junco con sus existencias iniciales. Conserva el inventario del valle
 en v25. En v24 reconstruye sus existencias iniciales y aplica el envío
-despachado que siga pendiente según su tick de llegada. El siguiente guardado
-exitoso confirma la versión v26 junto con la instantánea. Si falla la
+despachado que siga pendiente según su tick de llegada. En v26 recupera el
+plazo original de cinco días para los embargos ya iniciados. El siguiente guardado
+exitoso confirma la versión v27 junto con la instantánea. Si falla la
 transacción, la partida anterior se puede recuperar con su versión confirmada.
 
 **Acceso mediante JDBC:** `com.h2database:h2:2.5.252` es la dependencia de producción
@@ -455,7 +458,7 @@ Las pruebas deben verificar reglas y resultados, con énfasis en:
 La revisión manual del MVP cubre cámara, legibilidad, selección, cupos de oficio
 y motivos de las decisiones y bloqueos. Para el episodio comercial se comprueban
 el temor en las votaciones, el agotamiento de existencias, los tres desenlaces,
-la reapertura en su tick y la continuidad al recuperar antes de votar, en
+el atraso de obras por falta de madera, la reapertura en su tick y la continuidad al recuperar antes de votar, en
 tránsito y después del desenlace. La ampliación narrativa agrega pruebas de
 recuerdos, relaciones y propuestas, además de la revisión de la crónica.
 

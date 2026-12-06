@@ -185,7 +185,8 @@ class H2SaveRepository : SaveRepository {
                                     ColonyTables.read(
                                         connection, width, height, catalog, tick,
                                         hasValleyInventory = schema >= VALLEY_INVENTORY_SCHEMA_VERSION,
-                                        hasPartners = schema == SCHEMA_VERSION,
+                                        hasPartners = schema >= TRADE_PARTNERS_SCHEMA_VERSION,
+                                        hasEmbargoDeadline = schema >= EMBARGO_DEADLINE_SCHEMA_VERSION,
                                     ),
                                     catalog,
                                     identifyStacks = false,
@@ -253,7 +254,9 @@ class H2SaveRepository : SaveRepository {
     }
 
     companion object {
-        private const val SCHEMA_VERSION = 26
+        private const val EMBARGO_DEADLINE_SCHEMA_VERSION = 27
+        private const val SCHEMA_VERSION = EMBARGO_DEADLINE_SCHEMA_VERSION
+        private const val TRADE_PARTNERS_SCHEMA_VERSION = 26
         private const val VALLEY_INVENTORY_SCHEMA_VERSION = 25
         private const val OLDEST_SCHEMA_VERSION = 24
         private const val FILE_SUFFIX = ".mv.db"

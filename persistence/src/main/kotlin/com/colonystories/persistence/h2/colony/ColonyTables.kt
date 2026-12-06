@@ -82,6 +82,7 @@ internal object ColonyTables {
         tick: Long,
         hasValleyInventory: Boolean,
         hasPartners: Boolean,
+        hasEmbargoDeadline: Boolean,
     ): ColonySnapshot? {
         db.createStatement().use { sql ->
             sql.executeQuery("SELECT world_id FROM colony").use { rows ->
@@ -95,7 +96,7 @@ internal object ColonyTables {
         val people = PeopleTables.read(db, width, height, inventory.cargo, work)
         val trade = TradeTable.read(db, inventory.trade, hasPartners)
         val politics = TradePoliticsTables.read(db, width, height, hasPartners)
-        val relations = if (hasPartners) TradeRelationsTables.read(db) else {
+        val relations = if (hasPartners) TradeRelationsTables.read(db, hasEmbargoDeadline) else {
             val valley = if (hasValleyInventory) TradeRelationsTables.readLegacyInventory(db)
                 else NeighborInventory.fromLegacySave(trade, tick)
             TradeRelations(

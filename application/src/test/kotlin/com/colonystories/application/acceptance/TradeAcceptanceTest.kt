@@ -29,6 +29,7 @@ import com.colonystories.simulation.world.WorldSnapshot
 import com.colonystories.simulation.world.WorldState
 import com.colonystories.usecases.UseCases
 import com.colonystories.usecases.construction.Blueprints
+import com.colonystories.usecases.economy.ReadEconomy
 import com.colonystories.usecases.economy.Trade
 import java.nio.file.Path
 import java.sql.DriverManager
@@ -351,7 +352,7 @@ internal class TradeAcceptanceTest {
         val pact = checkNotNull(state.tradePact)
         val embargo = checkNotNull(state.tradeRelations.embargo)
         assertEquals(world.snapshot().tick, embargo.startedAt)
-        assertEquals(600L, embargo.reopensAt - embargo.startedAt)
+        assertEquals(1_200L, embargo.reopensAt - embargo.startedAt)
         assertEquals(PASO_DEL_JUNCO, pact.partner)
         assertEquals(PASO_DEL_JUNCO.terms, pact.terms)
         assertEquals(6, pact.reserve)
@@ -382,6 +383,52 @@ internal class TradeAcceptanceTest {
         assertEquals(embargo.copy(outcome = outcome, reopened = true), reopened)
         assertTrue(checkNotNull(vote(world, 4, reserve = 6, PASO_DEL_JUNCO)).approved)
         assertEquals(reopened, roundTrip(world, "Nuevo pacto tras la reapertura").colony().snapshot().tradeRelations.embargo)
+    }
+
+    @Test
+    fun theLongEmbargoLeavesAnImportDependentColonyWithoutItsFirstCabin() {
+        val world = fixture(existingPost = true, food = 32)
+        val firstValleyArrival = dispatch(world)
+        world.advanceTicks(firstValleyArrival - world.snapshot().tick)
+        val coop = Cell(11, 7)
+        val walkway = listOf(Cell(9, 5), Cell(10, 5))
+        world.colony().place(BuildingType.COOP, coop, 0)
+        for (cell in walkway) world.colony().place(BuildingType.WOOD_FLOOR, cell, 0)
+        advanceUntil(world) {
+            world.colony().buildingAt(coop)?.complete == true && walkway.all { world.colony().floorAt(it)?.complete == true }
+        }
+        assertEquals(0, importedWood(world))
+
+        val control = roundTrip(world, "Colonia que depende de la madera del valle")
+        val cabin = Cell(7, 7)
+        val site = world.colony().place(BuildingType.CABIN, cabin, 0)
+        control.colony().place(BuildingType.CABIN, cabin, 0)
+        val juncoArrival = dispatch(world, PASO_DEL_JUNCO)
+        val valleyArrival = dispatch(control)
+        val embargo = checkNotNull(world.colony().snapshot().tradeRelations.embargo)
+        val outcome = TradeEmbargo.Outcome(juncoArrival, Response.JUNCO_DELIVERY)
+        val fifthDay = embargo.startedAt + 5L * WorldCalendar.TICKS_PER_DAY
+        assertTrue(juncoArrival < fifthDay && valleyArrival < fifthDay)
+        world.advanceTicks(fifthDay - world.snapshot().tick)
+        control.advanceTicks(fifthDay - control.snapshot().tick)
+
+        assertTrue(checkNotNull(control.colony().buildingAt(cabin)).complete)
+        val stalled = checkNotNull(world.colony().buildingAt(cabin))
+        assertFalse(stalled.complete)
+        assertEquals(6, stalled.delivered)
+        assertEquals("Falta madera", world.colony().siteBlockage(site))
+        assertEquals(2L, ReadEconomy.execute(world.snapshot()).woodShortfall())
+        assertEquals(0L, ReadEconomy.execute(control.snapshot()).woodShortfall())
+        assertExpiresAt(world, embargo.reopensAt, outcome)
+        val resumed = roundTrip(world, "Obra paralizada al quinto día")
+        verifyContinuation(world, resumed, embargo.reopensAt - fifthDay - 1)
+        assertEquals("Falta madera", world.colony().siteBlockage(site))
+        assertNull(vote(world, 4, reserve = 6))
+
+        verifyContinuation(world, resumed, 1)
+        val reopeningShipment = dispatch(world)
+        world.advanceTicks(reopeningShipment - world.snapshot().tick)
+        advanceUntil(world) { world.colony().buildingAt(cabin)?.complete == true }
     }
 
     @Test
@@ -438,7 +485,7 @@ internal class TradeAcceptanceTest {
             val outcome = if (type == BuildingType.WOOD_FLOOR && imported == 0)
                 TradeEmbargo.Outcome(arrival, Response.LOCAL_CONSTRUCTION, type)
             else TradeEmbargo.Outcome(arrival, Response.JUNCO_DELIVERY)
-            assertExpiresAt(world, 610L, outcome)
+            assertExpiresAt(world, 1_210L, outcome)
         }
     }
 
@@ -460,6 +507,29 @@ internal class TradeAcceptanceTest {
         assertTrue(state.tradePolitics.votes.all { it.partner == VALLE_DEL_SAUCE })
         assertTrue(checkNotNull(vote(recovered, 4, reserve = 6, PASO_DEL_JUNCO)).approved)
         assertEquals(recovered.snapshot().tick, recovered.colony().snapshot().tradeRelations.embargo?.startedAt)
+    }
+
+    @Test
+    fun version26PreservesTheOriginalFiveDayDeadlineWhileActiveAndAfterReopening() {
+        val world = fixture(existingPost = true, food = 32)
+        val valleyArrival = dispatch(world)
+        world.advanceTicks(valleyArrival - world.snapshot().tick)
+        dispatch(world, PASO_DEL_JUNCO)
+        val current = checkNotNull(world.colony().snapshot().tradeRelations.embargo)
+        val originalDeadline = current.startedAt + 600L
+
+        val recovered = migrateLegacyTrade(world, "Embargo v26 en tránsito", 26)
+        assertExpiresAt(recovered, originalDeadline, null)
+        recovered.advanceTicks(originalDeadline - recovered.snapshot().tick - 1)
+        val outcome = checkNotNull(recovered.colony().snapshot().tradeRelations.embargo?.outcome)
+        assertEquals(Response.JUNCO_DELIVERY, outcome.response)
+        assertExpiresAt(recovered, originalDeadline, outcome)
+        recovered.advanceTicks(1)
+
+        val finished = migrateLegacyTrade(recovered, "Embargo v26 reabierto", 26)
+        assertEquals(recovered.snapshot(), finished.snapshot())
+        assertEquals(current.copy(reopensAt = originalDeadline, outcome = outcome, reopened = true),
+            finished.colony().snapshot().tradeRelations.embargo)
     }
 
     @Test
@@ -572,14 +642,19 @@ internal class TradeAcceptanceTest {
         saves.save(file, world.snapshot())
         DriverManager.getConnection("jdbc:h2:file:$base", "sa", "").use { connection ->
             connection.createStatement().use { sql ->
-                sql.execute("DROP TABLE trade_embargo")
-                sql.execute("ALTER TABLE trade_pact DROP COLUMN (partner, agreed_rations, agreed_wood, travel_ticks)")
-                sql.execute("ALTER TABLE trade_votes DROP COLUMN partner")
-                sql.execute("ALTER TABLE trade_ballots DROP COLUMN fears_embargo")
-                if (schema == 24) {
-                    sql.execute("DROP TABLE trade_neighbor_inventory")
+                if (schema == 26) {
+                    sql.execute("ALTER TABLE trade_embargo DROP CONSTRAINT trade_embargo_deadline")
+                    sql.execute("ALTER TABLE trade_embargo DROP COLUMN reopens_tick")
                 } else {
-                    sql.execute("ALTER TABLE trade_neighbor_inventory DROP COLUMN (junco_wood, junco_rations, valley_dispatched)")
+                    sql.execute("DROP TABLE trade_embargo")
+                    sql.execute("ALTER TABLE trade_pact DROP COLUMN (partner, agreed_rations, agreed_wood, travel_ticks)")
+                    sql.execute("ALTER TABLE trade_votes DROP COLUMN partner")
+                    sql.execute("ALTER TABLE trade_ballots DROP COLUMN fears_embargo")
+                    if (schema == 24) {
+                        sql.execute("DROP TABLE trade_neighbor_inventory")
+                    } else {
+                        sql.execute("ALTER TABLE trade_neighbor_inventory DROP COLUMN (junco_wood, junco_rations, valley_dispatched)")
+                    }
                 }
                 sql.executeUpdate("UPDATE world_metadata SET schema_version = $schema")
             }

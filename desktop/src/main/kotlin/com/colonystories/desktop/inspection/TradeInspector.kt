@@ -10,6 +10,7 @@ import com.colonystories.simulation.economy.trade.TradePartner
 import com.colonystories.simulation.economy.trade.TradePolitics
 import com.colonystories.simulation.world.WorldCalendar
 import com.colonystories.simulation.world.WorldSnapshot
+import com.colonystories.usecases.economy.ReadEconomy
 import java.time.format.DateTimeFormatter
 
 /** Presenta la propuesta de trueque y conserva la reserva elegida al reconstruir el inspector. */
@@ -82,7 +83,7 @@ internal class TradeInspector(private val ui: Theme) {
             "${result.support} de ${result.ballots.size} a favor."
     }
 
-    fun describe(offer: TradeOffer, snapshot: WorldSnapshot, postId: Long): String {
+    fun describe(offer: TradeOffer, snapshot: WorldSnapshot, postId: Long, resources: ReadEconomy.View): String {
         val pact = offer.pact
         val canCancel = pact?.postId == postId && pact.arrivalTick == null
         val active = pact?.received == false
@@ -126,6 +127,8 @@ internal class TradeInspector(private val ui: Theme) {
             add(header)
             offer.embargo?.let {
                 add("Embargo · $EMBARGO_REASON\nReapertura · ${dateAndTime(it.reopensAt, snapshot)}")
+                val shortfall = resources.woodShortfall()
+                if (shortfall > 0) add("Faltan $shortfall de madera para obras y reparaciones")
             }
             if (!active && offer.risksEmbargo) add("El temor a un embargo puede aumentar la reserva que pide la asamblea")
             if (!active) {

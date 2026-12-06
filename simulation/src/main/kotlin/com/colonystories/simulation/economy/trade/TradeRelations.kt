@@ -31,11 +31,10 @@ data class TradeRelations(
 
 data class TradeEmbargo(
     val startedAt: Long,
+    val reopensAt: Long = Math.addExact(startedAt, 10L * WorldCalendar.TICKS_PER_DAY),
     val outcome: Outcome? = null,
     val reopened: Boolean = false,
 ) {
-    val reopensAt: Long = Math.addExact(startedAt, 5L * WorldCalendar.TICKS_PER_DAY)
-
     enum class Response { LOCAL_CONSTRUCTION, JUNCO_DELIVERY, WAITED }
 
     data class Outcome(val tick: Long, val response: Response, val building: BuildingType? = null) {
@@ -47,7 +46,7 @@ data class TradeEmbargo(
     }
 
     init {
-        require(startedAt >= 0 && (!reopened || outcome != null)) { "Embargo inválido" }
+        require(startedAt >= 0 && reopensAt > startedAt && (!reopened || outcome != null)) { "Embargo inválido" }
         if (outcome != null) {
             val validTick = if (outcome.response == Response.WAITED) reopened && outcome.tick == reopensAt
                 else outcome.tick in startedAt until reopensAt

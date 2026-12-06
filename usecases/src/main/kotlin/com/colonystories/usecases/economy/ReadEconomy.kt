@@ -78,6 +78,16 @@ object ReadEconomy : UseCase<WorldSnapshot, ReadEconomy.View> {
         private val cargo =
             snapshot.colonists.associate { it.id to Cargo(it.cargoType?.goods(), it.cargo) }
 
+        fun woodShortfall(): Long {
+            val needed = snapshot.buildings.sumOf { building ->
+                if (building.id in snapshot.dismantling || building.material() != Resource.WOOD ||
+                    (building.complete && !building.needsRepair())
+                ) 0L else (building.cost() - building.delivered).toLong()
+            }
+            val inTransit = snapshot.colonists.sumOf { if (it.cargoType == Resource.WOOD) it.cargo.toLong() else 0L }
+            return (needed - wood - inTransit).coerceAtLeast(0)
+        }
+
         private fun total(resource: Resource): Int =
             snapshot.piles.values.sumOf {
                 if (it.resource == resource) it.units else 0

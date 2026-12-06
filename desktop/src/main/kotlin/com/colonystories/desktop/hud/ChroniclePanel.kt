@@ -4,8 +4,8 @@ import com.badlogic.gdx.scenes.scene2d.ui.Label
 import com.badlogic.gdx.scenes.scene2d.ui.Table
 import com.colonystories.desktop.inspection.EMBARGO_REASON
 import com.colonystories.desktop.inspection.EMBARGO_REOPENED
-import com.colonystories.desktop.inspection.EMBARGO_STARTED
 import com.colonystories.desktop.inspection.description
+import com.colonystories.desktop.inspection.startDescription
 import com.colonystories.desktop.ui.Theme
 import com.colonystories.simulation.colony.social.ChronicleEntry
 import com.colonystories.simulation.colony.social.Relationship.FoodGesture.Kind
@@ -39,7 +39,7 @@ internal class ChroniclePanel(private val ui: Theme) {
             if (embargo != null) {
                 if (embargo.reopened) add(Entry(embargo.reopensAt, EMBARGO_REOPENED))
                 embargo.outcome?.let { add(Entry(it.tick, it.description())) }
-                add(Entry(embargo.startedAt, EMBARGO_STARTED, EMBARGO_REASON))
+                add(Entry(embargo.startedAt, embargo.startDescription(), EMBARGO_REASON))
             }
         }
         val history = embargoHistory + entries.asReversed().map { entry ->

@@ -33,10 +33,10 @@ import com.colonystories.desktop.hud.ResidentsPanel
 import com.colonystories.desktop.hud.ResidentsPanel.View as ResidentsView
 import com.colonystories.desktop.inspection.ColonistInspector
 import com.colonystories.desktop.inspection.EMBARGO_REOPENED
-import com.colonystories.desktop.inspection.EMBARGO_STARTED
 import com.colonystories.desktop.inspection.MapSelectionDetails
 import com.colonystories.desktop.inspection.TradeInspector
 import com.colonystories.desktop.inspection.description
+import com.colonystories.desktop.inspection.startDescription
 import com.colonystories.desktop.map.MapPainter
 import com.colonystories.desktop.map.Minimap
 import com.colonystories.desktop.menu.ColonyMenus
@@ -1052,7 +1052,7 @@ internal class ColonyGame(
                 val tradeStatus =
                     if (site.type == BuildingType.TRADE_POST && site.complete && site.id !in colonyView.dismantling) {
                         val offer = session.query(Trade.OFFER) { Trade.Request(it, site.id, tradeInspector.partner) }
-                        tradeInspector.describe(offer, snapshot, site.id)
+                        tradeInspector.describe(offer, snapshot, site.id, resources)
                     } else ""
                 selectionDetails.building(site, selected, session, snapshot, resources, tradeStatus)
             }
@@ -1536,7 +1536,7 @@ internal class ColonyGame(
         embargoFeedback = buildList {
             if (previous == null) {
                 if (voteMessage != null) add(voteMessage)
-                add(EMBARGO_STARTED)
+                add(embargo.startDescription())
             }
             embargo.outcome?.takeIf { previous?.outcome == null }?.let { add(it.description()) }
             if (embargo.reopened && previous?.reopened != true) add(EMBARGO_REOPENED)
