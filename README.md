@@ -17,9 +17,9 @@ Central en la primera ejecución. Desde la raíz del proyecto:
 1. En **Nueva partida**, elegí el nombre y la semilla. Pulsá el botón de
    escenario para alternar entre **Claro inicial** (2 habitantes, 64 × 64) y
    **Colonia ampliada** (12 habitantes, 128 × 128). La partida abre en pausa.
-2. Usá **Bayas** para marcar arbustos. Desde **Plantar**, dibujá una huerta de
-   lechuga o plantá manzanos injertados en suelo fértil libre. Elegí **Acopio →
-   Comida** y pintá varias casillas cerca de la producción.
+2. Usá **Recolectar → Bayas** para marcar arbustos. Desde **Plantar**, dibujá
+   una huerta de lechuga o plantá manzanos injertados en suelo fértil libre.
+   Elegí **Acopio → Comida** y pintá varias casillas cerca de la producción.
 3. Desde **Construir**, colocá una cabaña o un gallinero. La entrada se indica
    en amarillo y **R** gira el plano. Dejá pasto libre cerca de la entrada del
    gallinero. Los colonos despejan la huella si hay árboles, cultivos o pilas,
@@ -28,12 +28,12 @@ Central en la primera ejecución. Desde la raíz del proyecto:
    el traslado de madera y la construcción. Si la madera disponible y la que
    viene en camino no alcanzan, talan árboles cercanos automáticamente. Cada
    entrega permite avanzar una parte de la obra. También podés marcar árboles
-   con **Tala** para elegir cuáles cortar o juntar madera por adelantado.
-   Usá **Piedra** para marcar rocas y **Acopio → Piedra** para guardar
-   la extracción. Con esa piedra podés construir un piso.
+   con **Recolectar → Tala** para elegir cuáles cortar o juntar madera por
+   adelantado. Usá **Recolectar → Piedra** para marcar rocas y **Acopio →
+   Piedra** para guardar la extracción. Con esa piedra podés construir un piso.
 5. Colocá un **Depósito**. Cuando esté terminado, los colonos prefieren guardar
    la madera y la comida en su interior. Pueden retirar madera para otra obra.
-6. En **Habitantes → Puestos por oficio**, usá **+** y **-** para abrir o cerrar
+6. En **Habitantes → Oficios**, usá **+** y **-** para abrir o cerrar
    puestos de Recolección (bayas), Tala, Agricultura (huerta, frutales y huevos),
    Transporte y Construcción (obras y reparaciones). La cifra muestra cuántos
    puestos están ocupados del total abierto. Los colonos libres eligen entre las
@@ -46,10 +46,10 @@ instinto, motivo, hambre, cansancio y hogar. Si comparten una casilla, los clics
 sucesivos permiten recorrer sus inspectores. El gallinero muestra sus ponedoras
 y huevos. Seleccioná el suelo para ver cuántas porciones de forraje quedan.
 
-Para hacer un dormitorio, elegí **Construir → Cuarto** y arrastrá entre dos
-esquinas. Un rectángulo de 4 × 4 deja lugar para una cama y para que el colono
-se acerque. Hacé clic en un lado para ubicar la puerta. Luego elegí
-**Construir → Cama**, colocala adentro y usá **R** si querés girarla. Cada
+Para hacer un dormitorio, elegí **Construir → Refugio → Cuarto** y arrastrá
+entre dos esquinas. Un rectángulo de 4 × 4 deja lugar para una cama y para que
+el colono se acerque. Hacé clic en un lado para ubicar la puerta. Luego elegí
+**Construir → Refugio → Cama**, colocala adentro y usá **R** si querés girarla. Cada
 pared cuesta 1 de madera, la puerta cuesta 2 y la cama cuesta 3.
 Cuando la cama esté terminada, elegí a su dueño desde el inspector o dejala
 **Sin dueño** para que cualquiera pueda reservarla cuando esté libre.
@@ -72,7 +72,11 @@ Cuando la cama esté terminada, elegí a su dueño desde el inspector o dejala
 | Esc o Menú | Abrir la pausa para guardar o salir |
 
 También podés elegir el modo de pantalla desde el menú principal o el de pausa.
-El inspector se abre al seleccionar algo en el mapa o al activar una herramienta.
+El panel derecho muestra la selección del mapa, la herramienta activa o los
+habitantes. **Construir** agrupa los planos en **Refugio**, **Estructura** y
+**Servicios**. El plano activo y su costo aparecen arriba del catálogo.
+Arrastrá el encabezado del panel o del minimapa para moverlos. El minimapa
+empieza en la esquina inferior izquierda y se pliega con **−**.
 Mientras inspeccionás a un colono, la cámara lo sigue y podés ajustar el zoom.
 Cerrá su inspector o seleccioná otra cosa para volver a desplazar el mapa.
 Los edificios terminados se ven sin techo al iniciar o recuperar una partida.
@@ -82,9 +86,10 @@ Cada árbol da 6 unidades de madera. La cabaña cuesta 8 y tiene dos plazas. El
 depósito cuesta 12 y ofrece seis casillas interiores de acopio. Un colono carga
 hasta 4 unidades por viaje. El inspector muestra la actividad, los materiales y el avance.
 
-En **Construir → Puesto comercial**, colocá el puesto por 4 de madera. Inspeccionalo
-cuando esté terminado para intercambiar **6 raciones por 8 de madera** con Valle
-del Sauce. Elegí cuántas raciones deben quedar en los depósitos conectados y pulsá
+En **Construir → Servicios → Puesto comercial**, colocá el puesto por 4 de
+madera. Inspeccionalo cuando esté terminado para intercambiar **6 raciones por
+8 de madera** con Valle del Sauce. Elegí cuántas raciones deben quedar en los
+depósitos conectados y pulsá
 **Votar el envío**. Hace falta mayoría estricta. Cada persona vota según sus
 preocupaciones por la comida, su interés por las obras y sus recuerdos del trueque.
 Los transportistas cargan por lotes y esperan si falta comida para respetar la
@@ -96,7 +101,7 @@ tres días siguientes a la salida, o alegrarse cuando termina una obra que usó
 madera importada. Su última reacción pesa en las votaciones durante doce días.
 Durante tres días también pesa al elegir trabajo. El enojo favorece cosechar o
 recolectar y desalienta cargar otro envío. La alegría favorece construir y llevar
-madera a las obras. El efecto aparece en **Aparato psíquico → Trabajo**.
+madera a las obras. El efecto aparece en **Decisiones → Trabajo → Ver detalle técnico**.
 El inspector de la persona muestra la reacción y la **Crónica** registra el
 resultado de la asamblea, el voto de cada colono y sus motivos.
 
@@ -128,9 +133,9 @@ Completar un trabajo fuera de su oficio suma 1 de osadía. Abandonarlo por perde
 la ruta resta 1. Recoger y entregar una carga cuenta como un solo trabajo. Comer
 y cancelar una designación conservan la osadía.
 
-Seleccioná a un colono para ver su actividad, el motivo de su elección, su
-osadía y sus preferencias. Gana XP por el trabajo que realiza en cada oficio y
-sube un nivel cada 20 XP.
+Seleccioná a un colono para ver su actividad, el motivo de su elección y sus
+necesidades en **Estado**. La pestaña **Oficio** muestra su osadía, sus
+preferencias y la experiencia que gana por trabajar. Sube un nivel cada 20 XP.
 
 El uso del edificio desgasta su estado. Por debajo del 75 %, una reparación
 requiere 2 unidades de madera. A la misma distancia se atienden primero las
@@ -165,8 +170,8 @@ Quien comparte gana 1 punto cuando el otro come. Cada episodio nuevo de hambre
 máxima le resta 1 punto al colono. El cambio persiste cuando vence el recuerdo.
 Dos cesiones consumidas de la misma persona pueden provocar una **identificación**.
 El receptor incorpora ese rasgo a su ideal del yo y gana un punto una vez.
-El inspector muestra el valor actual, el que pesó en la
-última decisión, los demás motivos y el estado de la cesión.
+En **Decisiones → Comida** se ve qué pasó con la última porción y qué influyó
+en esa decisión. **Ver detalle técnico** muestra los valores al decidir y los actuales.
 
 El cansancio sube 1 punto por tick despierto, hasta 120. El colono busca una
 plaza desde 90. El ideal de cumplir con su oficio puede llevarlo a seguir trabajando
@@ -179,10 +184,10 @@ hasta llegar a cero. Si no encuentra una plaza alcanzable, sigue con su activida
 interrumpe el descanso cuando hay una ración alcanzable. El colono conserva
 la carga y puede retomar la tarea original después de comer o dormir.
 
-En el inspector de un colono, **Aparato psíquico** muestra el último
-conflicto de **Ración**, **Trabajo** y **Descanso**. Distingue la percepción
-consciente, la evocación desde el preconsciente y los factores inconscientes
-que influyeron en la decisión del yo.
+En el inspector de un colono, **Decisiones** cuenta qué hizo y qué pesó en su
+elección en **Comida**, **Trabajo** y **Descanso**. **Ver detalle técnico** abre
+el registro del aparato psíquico con la percepción consciente, la evocación
+preconsciente, los factores inconscientes y el cálculo de la decisión.
 
 Si el colono cede la ración en un conflicto intenso sin tener comida alternativa,
 puede reprimir la representación de guardar comida para sí. Ante una reserva
@@ -192,23 +197,24 @@ recolección da salida a ese conflicto.
 
 Cuando tienen un rato libre y están a dos pasos transitables o menos, los
 colonos conversan sobre compartir comida y cumplir con el oficio. En
-**Habitantes** se puede leer el tema y la postura de cada participante. El
-inspector muestra en **Vínculos** cuánta confianza tiene el colono en el otro
-y su último recuerdo de una cesión consumida o de un agravio presenciado.
+**Habitantes → Colonos** se puede leer el tema y la postura de cada participante.
+El inspector muestra en **Vínculos** la confianza hacia cada residente y el
+último recuerdo de una cesión consumida o de un agravio presenciado.
 La confianza puede influir al repartir la última ración. Su aporte aparece en
-el cálculo de **Aparato psíquico → Ración**.
+el cálculo de **Decisiones → Comida → Ver detalle técnico**.
 
 **Habitantes → Crónica** muestra los últimos 32 hechos, con los más recientes
 primero. Cada charla, cesión consumida o agravio presenciado lleva la fecha y
 hora del juego y el cambio de confianza que produjo. Usá la rueda sobre la
-lista para desplazarte y **Volver** para regresar a **Habitantes**.
+lista para desplazarte y la pestaña **Colonos** para volver a la lista de habitantes.
 
 ## Calendario, producción y acopio
 
 La colonia empieza el 1 de septiembre del año 1 a las 08:00. Un día de juego
 dura 120 ticks, unos 24 segundos a velocidad 1×. El calendario gregoriano usa
 estaciones australes. El mapa se oscurece al anochecer y el encabezado muestra
-fecha, hora, estación, temperatura y precipitación del día. El clima diario
+fecha, hora, estación, temperatura y precipitación del día. Las raciones se
+destacan si quedan menos unidades en pilas que habitantes. El clima diario
 combina la semilla de la partida con las normales de Tandil Aero. [SMN, 1991–2020](https://repositorio.smn.gob.ar/handle/20.500.12160/2506)
 
 - **Lechuga.** Crece con humedad y temperaturas templadas. La sequía y el calor
@@ -310,9 +316,9 @@ cp -a /ruta/Cute_Fantasy_Free/. assets-local/cute-fantasy/
 ./gradlew :desktop:run
 ```
 
-Se usan pasto, camino, agua, dos robles y el sprite de gallina. Los archivos
-faltantes, ilegibles o incompatibles conservan el arte generado. El menú de
-inicio acredita a Kenmi cuando se carga algún sprite del pack.
+Se usan pasto, camino, agua, dos robles, el sprite de gallina y el cofre del
+panel de acopio. El juego usa arte generado cuando falta un archivo o no puede
+cargarlo. El menú de inicio acredita a Kenmi cuando se carga algún sprite del pack.
 
 Los derechos de Cute Fantasy pertenecen a Kenmi. La versión Free permite usar y
 modificar el arte en proyectos **no comerciales**. La licencia **prohíbe

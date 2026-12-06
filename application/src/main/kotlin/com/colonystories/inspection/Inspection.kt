@@ -23,10 +23,13 @@ object Inspection {
     data class LastRationRequest(val colony: ColonySnapshot, val person: Colonist)
 
     data class RationReport(
+        val tick: Long,
+        val chooser: String,
         val status: RationDecision.Status,
         val summary: String,
         val sharingIdeal: Int,
         val reasons: String,
+        val trace: Trace?,
     )
 
     data class MindRequest(val colony: ColonySnapshot, val person: Colonist, val seed: Long)
@@ -92,27 +95,28 @@ object Inspection {
         val other = input.colony.colonists.first { it.id == decision.otherId }.name
         val summary =
             if (decision.status == RationDecision.Status.KEPT) {
-                "${chooser.name} se reservó la ración"
+                "${chooser.name} se guardó la última porción"
             } else {
-                "${chooser.name} le cedió la ración a $other"
+                "${chooser.name} le dejó la última porción a $other"
             }
         return RationReport(
+            decision.tick,
+            chooser.name,
             decision.status,
             summary,
             decision.generosity,
             rationReasons(decision, chooser.name, other),
+            chooser.mind.ration?.takeIf { it.tick == decision.tick },
         )
     }
 
     private fun rationReasons(decision: RationDecision, chooser: String, other: String): String {
-        if (decision.urgent) return "Tenía demasiada hambre para cederla."
+        if (decision.urgent) return "Tenía demasiada hambre para compartirla."
         val reasons = buildList {
-            if (decision.status == RationDecision.Status.CANCELLED) add("$other perdió la ruta")
-            if (decision.reciprocityBonus > 0) add("$other ya le había cedido comida")
-            if (decision.sharingBonus > 0) add("$chooser había recibido varias cesiones")
+            if (decision.reciprocityBonus > 0) add("$other ya le había dado comida antes")
+            if (decision.sharingBonus > 0) add("Varias veces habían compartido comida con $chooser")
             if (decision.otherHungrier) add("$other tenía más hambre")
-            if (decision.hungerPenalty > 0)
-                add("Pesaron las huellas mnémicas de la privación de $chooser")
+            if (decision.hungerPenalty > 0) add("A $chooser le pesó acordarse de cuando pasó hambre")
         }
         return if (reasons.isEmpty()) "" else reasons.joinToString(". ", postfix = ".")
     }
