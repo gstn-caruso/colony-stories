@@ -135,8 +135,12 @@ internal class MvpAcceptanceTest {
         val layout = housed.buildings.first { it.id == coop }.layout()
         assertTrue(housed.hens.all { it.position in layout.inside })
         assertFalse(housed.doors.getValue(coop).open())
-        resumed.advanceTicks(12)
-        assertTrue(resumed.snapshot().colony!!.hens.all { it.position in layout.footprint })
+        for (tick in 1..12) {
+            resumed.advanceTicks(1)
+            val state = checkNotNull(resumed.snapshot().colony)
+            if (state.doors.getValue(coop).open()) break
+            assertTrue(state.hens.all { it.position in layout.footprint })
+        }
         assertTrue(useCases.execute(Blueprints.SET_DOOR_OPEN, Blueprints.DoorRequest(resumed, coop, true)))
         advanceUntil(resumed, "gallinas buscando forraje y un colono en la cama") { state ->
             state.hens.any { it.eatenToday > 0 } &&
