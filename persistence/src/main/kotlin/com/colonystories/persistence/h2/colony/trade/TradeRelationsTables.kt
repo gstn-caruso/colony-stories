@@ -56,17 +56,23 @@ internal object TradeRelationsTables {
         )
     }
 
+    fun addConflictColumns(sql: Statement) {
+        sql.execute("ALTER TABLE trade_embargo ADD COLUMN IF NOT EXISTS early_reopened_tick BIGINT")
+    }
+
     fun collect(changes: RowChanges, relations: TradeRelations) {
         val valley = relations.valleyInventory
         val junco = relations.juncoInventory
         changes.table("trade_neighbor_inventory", "world_id", "wood, rations, junco_wood, junco_rations, valley_dispatched")
             .add(1, valley.wood, valley.rations, junco.wood, junco.rations, relations.valleyDispatched)
         val embargo = changes.table(
-            "trade_embargo", "world_id", "started_tick, reopens_tick, outcome_tick, outcome_kind, building_kind, reopened",
+            "trade_embargo", "world_id",
+            "started_tick, reopens_tick, outcome_tick, outcome_kind, building_kind, reopened, early_reopened_tick",
         )
         relations.embargo?.let {
             embargo.add(
-                1, it.startedAt, it.reopensAt, it.outcome?.tick, it.outcome?.response?.name, it.outcome?.building?.name, it.reopened,
+                1, it.startedAt, it.reopensAt, it.outcome?.tick, it.outcome?.response?.name, it.outcome?.building?.name,
+                it.reopened, it.earlyReopenedAt,
             )
         }
     }
@@ -78,7 +84,7 @@ internal object TradeRelationsTables {
         }
     }
 
-    fun read(db: Connection, hasEmbargoDeadline: Boolean): TradeRelations = db.createStatement().use { sql ->
+    fun read(db: Connection, hasEmbargoDeadline: Boolean, hasTradeConflict: Boolean): TradeRelations = db.createStatement().use { sql ->
         val embargo = sql.executeQuery("SELECT * FROM trade_embargo WHERE world_id = 1").use { row ->
             if (!row.next()) null else {
                 val outcome = row.getString("outcome_kind")?.let { kind ->
@@ -91,7 +97,8 @@ internal object TradeRelationsTables {
                 val startedAt = row.getLong("started_tick")
                 val reopensAt = if (hasEmbargoDeadline) row.getLong("reopens_tick")
                     else Math.addExact(startedAt, LEGACY_EMBARGO_TICKS)
-                TradeEmbargo(startedAt, reopensAt, outcome, reopened = row.getBoolean("reopened"))
+                val earlyReopening = if (hasTradeConflict) row.getLong("early_reopened_tick").takeUnless { row.wasNull() } else null
+                TradeEmbargo(startedAt, reopensAt, outcome, row.getBoolean("reopened"), earlyReopening)
             }
         }
         sql.executeQuery("SELECT * FROM trade_neighbor_inventory WHERE world_id = 1").use { row ->

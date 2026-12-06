@@ -9,7 +9,9 @@ import com.colonystories.persistence.h2.colony.resources.ColonyResourceTables
 import com.colonystories.persistence.h2.colony.social.ChronicleTables
 import com.colonystories.persistence.h2.colony.social.RelationshipTables
 import com.colonystories.persistence.h2.colony.trade.TradePoliticsTables
+import com.colonystories.persistence.h2.colony.trade.TradeConflictTables
 import com.colonystories.persistence.h2.colony.trade.TradeRelationsTables
+import com.colonystories.persistence.h2.colony.trade.TradeRouteTable
 import com.colonystories.persistence.h2.colony.trade.TradeTable
 import com.colonystories.persistence.h2.colony.work.WorkTables
 import com.colonystories.persistence.h2.jdbc.Columns
@@ -44,14 +46,19 @@ internal object ColonyTables {
         }
         InventoryTables.create(db)
         WorkTables.create(db)
-        createPartnerSchema(db)
+        upgradeTradeSchema(db)
     }
 
-    fun createPartnerSchema(db: Connection) {
+    fun upgradeTradeSchema(db: Connection) {
         db.createStatement().use { sql ->
             TradeTable.upgrade(sql)
             TradePoliticsTables.upgrade(sql)
             TradeRelationsTables.create(sql)
+            TradeTable.addConflictColumns(sql)
+            TradeRelationsTables.addConflictColumns(sql)
+            TradeConflictTables.create(sql)
+            TradeRouteTable.create(sql)
+            TradeTable.createLoadingCrew(sql)
         }
     }
 
@@ -67,9 +74,11 @@ internal object ColonyTables {
         RelationshipTables.collect(changes, colony)
         ChronicleTables.collect(changes, colony.chronicle)
         HenTables.collect(changes, colony, width)
-        TradeTable.collect(changes, colony.tradePact)
+        TradeTable.collect(changes, colony.tradePact, width)
         TradePoliticsTables.collect(changes, colony.tradePolitics, width)
         TradeRelationsTables.collect(changes, colony.tradeRelations)
+        TradeConflictTables.collect(changes, colony.tradeRelations.conflict, width)
+        TradeRouteTable.collect(changes, colony.tradeRelations.routes)
         InventoryTables.collect(changes, colony, width)
         WorkTables.collect(changes, colony.colonists, width)
     }
@@ -83,6 +92,9 @@ internal object ColonyTables {
         hasValleyInventory: Boolean,
         hasPartners: Boolean,
         hasEmbargoDeadline: Boolean,
+        hasTradeConflict: Boolean,
+        hasTradeRoutes: Boolean,
+        hasLoadingCrew: Boolean,
     ): ColonySnapshot? {
         db.createStatement().use { sql ->
             sql.executeQuery("SELECT world_id FROM colony").use { rows ->
@@ -94,9 +106,9 @@ internal object ColonyTables {
         val land = ColonyResourceTables.read(db, width, height, catalog)
         val structures = StructureTables.read(db, width, height, catalog, inventory.materials)
         val people = PeopleTables.read(db, width, height, inventory.cargo, work)
-        val trade = TradeTable.read(db, inventory.trade, hasPartners)
+        val trade = TradeTable.read(db, inventory.trade, hasPartners, hasTradeConflict, hasLoadingCrew, width, height)
         val politics = TradePoliticsTables.read(db, width, height, hasPartners)
-        val relations = if (hasPartners) TradeRelationsTables.read(db, hasEmbargoDeadline) else {
+        val legacyRelations = if (hasPartners) TradeRelationsTables.read(db, hasEmbargoDeadline, hasTradeConflict) else {
             val valley = if (hasValleyInventory) TradeRelationsTables.readLegacyInventory(db)
                 else NeighborInventory.fromLegacySave(trade, tick)
             TradeRelations(
@@ -104,6 +116,8 @@ internal object ColonyTables {
                 valleyDispatched = politics.lastDeparture != null || trade?.arrivalTick != null,
             )
         }
+        val relations = if (hasTradeConflict) legacyRelations.copy(conflict = TradeConflictTables.read(db, width, height))
+            else legacyRelations
 
         return ColonySnapshot(
             trees = land.trees,
@@ -127,7 +141,7 @@ internal object ColonyTables {
             tradePact = trade,
             tradePolitics = politics,
             stockPriorities = inventory.priorities,
-            tradeRelations = relations,
+            tradeRelations = if (hasTradeRoutes) relations.copy(routes = TradeRouteTable.read(db)) else TradeRouteTable.migrate(relations, trade),
         )
     }
 }

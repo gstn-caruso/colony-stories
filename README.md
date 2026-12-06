@@ -95,6 +95,19 @@ sus existencias y fijar cuántas raciones deben quedar en los depósitos conecta
 | Valle del Sauce | 6 raciones por 8 de madera | 1 día | 16 | 12 |
 | Paso del Junco | 4 raciones por 6 de madera | 2 días | 12 | 12 |
 
+**Comercio**, en la barra superior, muestra las rutas y existencias de ambos
+socios, el estado del envío y los puestos de la colonia. Desde el panel podés
+abrir el inspector de un puesto o consultar la **Crónica**.
+Si un embargo o un acuerdo de retirada suspende una ruta, el panel y el
+puesto muestran el motivo y la fecha, hora y tiempo restante de la reapertura.
+
+Cuando terminás un puesto, elegís a qué socio queda dedicado. Desde el
+inspector podés elegir **Reducido** para intercambiar una ración por unidad de
+madera, hasta cuatro unidades según las existencias y el espacio del socio.
+Después de dos entregas por el mismo puesto se habilita **Ampliado**, que suma
+dos raciones y dos unidades de madera a la oferta normal. La asamblea sigue
+votando cada envío.
+
 Ambos socios empiezan con 0 raciones. Cada día convierten hasta dos raciones en
 madera, según sus existencias y el espacio libre. Al despachar, el socio aparta
 la madera. Recibe las raciones al cumplirse el viaje, aunque la madera deba
@@ -106,6 +119,11 @@ cautelosos pueden pedir una reserva mayor para apoyar a Paso del Junco si la
 colonia ya despachó un envío a Valle del Sauce. Los transportistas cargan por
 lotes y esperan si falta comida para respetar la reserva. Hay un envío activo
 por colonia y se puede cancelar antes de la salida para recuperar lo cargado.
+
+Cuando el Valle protesta o escala el conflicto, los colonos que trabajaron con
+los envíos al Junco pueden preocuparse. Prefieren otras tareas y piden más
+reserva antes de apoyar otro despacho a ese socio mientras dure la tensión.
+**Comercio**, el inspector del colono y la **Crónica** muestran su reacción.
 
 Después del primer despacho a Valle del Sauce, la primera aprobación de un envío
 a Paso del Junco abre un embargo de diez días. El valle teme quedarse sin
@@ -120,6 +138,29 @@ madera del valle pueden seguir paradas hasta que llegue suficiente madera
 de Paso del Junco, se consiga madera local o se reanude el comercio con el valle.
 Durante el embargo, el puesto muestra cuánta madera falta para cubrir todas
 las obras y reparaciones con la madera reunida hasta ese momento.
+
+Desde el puesto podés **Negociar la reapertura**. Si al valle le quedan como
+máximo dos raciones, tiene al menos ocho de madera y falta más de un día para
+la fecha prevista, ofrece ocho de madera por seis raciones. Desde el segundo
+día también puede hacer la oferta por iniciativa propia. Si la asamblea la
+aprueba y las raciones llegan antes del plazo, la ruta reabre en ese momento.
+
+Desde el inicio del embargo, el primer despacho a Paso del Junco provoca una
+protesta, el segundo una advertencia y el tercero moviliza a dos soldados. La
+advertencia aparece en el puesto, en la votación y en la **Crónica**. Cada
+cinco días completos sin despachos baja un escalón de tensión mientras no haya
+incursión. La tensión sigue su curso aunque reabra el comercio con el valle.
+Desde la advertencia podés **Pactar 5 días sin envíos al Junco**. El valle
+ordena la retirada y la tensión vuelve a cero. La carga que siga en el puesto
+se devuelve y los envíos en tránsito terminan su viaje.
+
+Los soldados entran por el borde del mapa un día después de la movilización.
+El agua, las paredes y las puertas cerradas pueden cortarles el paso. Cada
+soldado adyacente al puesto le quita un 5 % de su estado máximo cada 12 ticks.
+Se retiran cuando el puesto queda fuera de servicio, cuando se desmonta, al
+pactar la retirada o tras dos días en el mapa. Los constructores pueden
+reparar el puesto con madera. Durante la reparación, el socio recibe sus
+raciones al cumplirse el viaje y la madera espera para descargarse.
 
 Un colono puede enojarse si queda con hambre y sin una ración accesible en los
 tres días siguientes a la salida, o alegrarse cuando termina una obra que usó
@@ -295,11 +336,13 @@ guardado confirmado. Los cambios que seguían en memoria pueden perderse.
 
 **Recuperar partida** muestra una entrada por partida, con la fecha y hora local
 del último guardado, incluidos los segundos. Las entradas aparecen de más
-reciente a más antigua. El juego abre partidas H2 de las versiones 24 a 27.
-El siguiente guardado exitoso actualiza las versiones anteriores a la 27.
+reciente a más antigua. El juego abre partidas H2 de las versiones 24 a 29.
+El siguiente guardado exitoso actualiza las versiones anteriores a la 29.
 Al cargar v24 o v25, el comercio previo queda atribuido a Valle del Sauce y Paso
 del Junco se incorpora con sus existencias iniciales. Los embargos ya iniciados
-en v26 conservan su fecha de reapertura de cinco días. Dos colonias fundadas por separado tienen
+en v26 conservan su plazo de cinco días y los de v27, su fecha guardada. Las
+partidas anteriores a v28 arrancan con tensión cero. Hasta v28, el puesto del
+último envío registrado conserva ese socio al migrar. Dos colonias fundadas por separado tienen
 archivos propios aunque tengan el mismo nombre y semilla. **Continuar** abre la primera
 entrada. Ambas opciones restauran el juego en pausa, incluso durante una
 entrega, una reparación, un viaje para comer o el descanso.
@@ -308,7 +351,8 @@ La partida conserva el mapa y sus huellas, las obras, las identidades y
 ubicaciones de las pilas, los acopios, las tareas activas y pausadas con sus
 reservas, los recuerdos, las relaciones, la crónica, la producción y el trueque.
 También guarda ambos inventarios comerciales, los votos por socio, las
-condiciones acordadas y el estado del embargo.
+condiciones acordadas, el socio y las entregas de cada puesto, el embargo, la
+tensión, los plazos y las rutas de los soldados durante una incursión.
 También conserva las búsquedas pendientes, el trayecto restante y el avance de
 cada paso en curso de colonos y gallinas. La fecha y el clima se reconstruyen con
 el tick y la semilla.

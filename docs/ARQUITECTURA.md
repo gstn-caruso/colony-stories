@@ -414,8 +414,8 @@ el trayecto restante y el progreso del paso en curso.
 El primer guardado crea las tablas antes de iniciar la transacción de datos,
 porque H2 confirma DDL implícitamente. Al cargar se validan las referencias e
 invariantes y se reconstruyen los índices derivados, las habitaciones y los
-resultados de búsqueda por origen. El adaptador acepta solo el esquema 24 y
-distingue un formato incompatible de una instantánea inconsistente.
+resultados de búsqueda por origen. El adaptador lee los esquemas 24 a 30 y
+confirma la actualización a v30 junto con los datos del siguiente guardado.
 
 ## Rendimiento y evolución
 

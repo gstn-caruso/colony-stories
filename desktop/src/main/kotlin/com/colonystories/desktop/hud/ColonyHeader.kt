@@ -21,10 +21,11 @@ internal class ColonyHeader(
     name: String,
     inhabitants: Int,
     residentsOpen: Boolean,
+    commerceOpen: Boolean,
     onAction: (Action) -> Unit,
 ) {
     enum class Action {
-        RESIDENTS, TOGGLE_PAUSE, CYCLE_SPEED, MENU,
+        RESIDENTS, COMMERCE, TOGGLE_PAUSE, CYCLE_SPEED, MENU,
     }
 
     val actor: Table = ui.hudPanel(Theme.DARK).pad(0f, 14f, 0f, 14f)
@@ -41,9 +42,11 @@ internal class ColonyHeader(
     init {
         actor.add(Image(art.emblem)).size(22f, 30f).padRight(8f)
         val colonyName = ui.label(name, ui.hudTitle, Theme.WHITE).apply { setEllipsis(true) }
-        actor.add(colonyName).minWidth(120f).prefWidth(158f).left().padRight(12f)
+        actor.add(colonyName).minWidth(148f).prefWidth(158f).left().padRight(8f)
         actor.add(ui.button("Habitantes · $inhabitants", residentsOpen) { onAction(Action.RESIDENTS) })
-            .height(34f).padRight(16f)
+            .height(34f).padRight(5f).getActor().pad(5f, 8f, 5f, 8f)
+        actor.add(ui.button("Comercio", commerceOpen) { onAction(Action.COMMERCE) })
+            .height(34f).padRight(8f).getActor().pad(5f, 8f, 5f, 8f)
 
         food = resource(art.berries, "Raciones", foodCaption)
         wood = resource(art.logs, "Madera")
@@ -54,7 +57,7 @@ internal class ColonyHeader(
         calendar.add(dateAndSeason).colspan(2).left().row()
         calendar.add(clock).left().padRight(7f)
         calendar.add(weather).left().expandX()
-        actor.add(calendar).minWidth(178f).left().padLeft(10f).padRight(12f)
+        actor.add(calendar).minWidth(168f).left().padLeft(8f).padRight(10f)
 
         play = ui.button("", true) { onAction(Action.TOGGLE_PAUSE) }
         speed = ui.button("", false) { onAction(Action.CYCLE_SPEED) }
@@ -102,7 +105,7 @@ internal class ColonyHeader(
         if (status != null) content.add(status).left().padLeft(6f)
         content.add().expandX()
         metric.add(content).growX()
-        actor.add(metric).minWidth(if (status == null) 96f else 158f).height(46f).padRight(4f)
+        actor.add(metric).minWidth(if (status == null) 86f else 146f).height(46f).padRight(4f)
         return value
     }
 

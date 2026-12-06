@@ -188,18 +188,25 @@ internal class H2SaveRepositoryTest {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = [24, 25, 26])
-    fun aLegacySaveStaysListedAndReadableIfTheFirstVersion27SaveFails(schema: Int) {
+    @ValueSource(ints = [24, 25, 26, 27, 28, 29])
+    fun aLegacySaveStaysListedAndReadableIfTheFirstVersion30SaveFails(schema: Int) {
         val file = directory!!.resolve("migracion.mv.db")
         val world = newColony("Anterior", 42)
         val original = world.snapshot()
         repository.save(file, original)
         rawConnection(file).use { connection ->
             connection.createStatement().use { sql ->
+                sql.execute("DROP TABLE trade_loaders")
+                if (schema < 29) sql.execute("DROP TABLE trade_routes")
+                if (schema < 28) {
+                    sql.execute("DROP TABLE raid_route, raid_soldiers, trade_conflict_history, trade_conflict")
+                    sql.execute("ALTER TABLE trade_pact DROP COLUMN (embargo_relief, removed_post_cell)")
+                    sql.execute("ALTER TABLE trade_embargo DROP COLUMN early_reopened_tick")
+                }
                 if (schema == 26) {
                     sql.execute("ALTER TABLE trade_embargo DROP CONSTRAINT trade_embargo_deadline")
                     sql.execute("ALTER TABLE trade_embargo DROP COLUMN reopens_tick")
-                } else {
+                } else if (schema < 26) {
                     sql.execute("DROP TABLE trade_embargo")
                     sql.execute("ALTER TABLE trade_pact DROP COLUMN (partner, agreed_rations, agreed_wood, travel_ticks)")
                     sql.execute("ALTER TABLE trade_votes DROP COLUMN partner")
@@ -250,7 +257,7 @@ internal class H2SaveRepositoryTest {
                 sql.executeQuery("SELECT schema_version, wood, rations, junco_wood, junco_rations FROM world_metadata JOIN trade_neighbor_inventory " +
                     "ON singleton = world_id").use { row ->
                     assertTrue(row.next())
-                    assertEquals(27, row.getInt("schema_version"))
+                    assertEquals(30, row.getInt("schema_version"))
                     assertEquals(16, row.getInt("wood"))
                     assertEquals(0, row.getInt("rations"))
                     assertEquals(12, row.getInt("junco_wood"))

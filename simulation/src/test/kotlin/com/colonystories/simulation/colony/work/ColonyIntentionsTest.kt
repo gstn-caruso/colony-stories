@@ -10,7 +10,12 @@ import com.colonystories.simulation.economy.Stockpile
 import com.colonystories.simulation.economy.production.FoodPlot
 import com.colonystories.simulation.economy.production.FoodPlot.Companion.start
 import com.colonystories.simulation.economy.production.Tree
+import com.colonystories.simulation.economy.trade.TradeConflict
+import com.colonystories.simulation.economy.trade.TradeEmbargo
 import com.colonystories.simulation.economy.trade.TradePact
+import com.colonystories.simulation.economy.trade.TradePartner
+import com.colonystories.simulation.economy.trade.TradeRelations
+import com.colonystories.simulation.economy.trade.TradeRoute
 import com.colonystories.simulation.economy.trade.TradePolitics
 import com.colonystories.simulation.economy.trade.TradePolitics.Reaction
 import com.colonystories.simulation.map.Cell
@@ -194,6 +199,26 @@ internal class ColonyIntentionsTest {
     }
 
     @Test
+    fun concernMakesLoadingForJuncoLessAttractiveDuringTheProtest() {
+        val depot = Building(3, BuildingType.DEPOT, Cell(4, 4), 0, true, 0, 0, ColonySnapshot.FULL_CONDITION)
+        val post = Building(4, BuildingType.TRADE_POST, Cell(10, 6), 0, true, 0, 0, ColonySnapshot.FULL_CONDITION)
+        val sites = listOf(depot, post)
+        val concern = Reaction(tick = 10, colonistId = 1, kind = Reaction.Kind.JUNCO_CONCERN)
+        val partner = TradePartner.PASO_DEL_JUNCO
+        val protest = TradeConflict(tension = TradeConflict.Tension.PROTEST, coolsAt = 610)
+        val control = tradingWork(sites, null, 11, partner, protest)
+        val concerned = tradingWork(sites, concern, 11, partner, protest)
+        val afterProtest = tradingWork(sites, concern, 11, partner)
+
+        for (world in listOf(control, concerned, afterProtest)) world.advanceTicks(1)
+
+        assertEquals(Action.PICK_UP, first(control).job.action)
+        assertEquals(Action.HARVEST, first(concerned).job.action)
+        assertTrue(checkNotNull(first(concerned).mind.work).calculation.contains("− preocupación por el trueque 3"))
+        assertEquals(Action.PICK_UP, first(afterProtest).job.action)
+    }
+
+    @Test
     fun joyfulColonistBuildsInsteadOfHarvestingUntilTheReactionWearsOff() {
         val cabin = Building(3, BuildingType.CABIN, Cell(8, 4), 0, false, 8, 0, ColonySnapshot.FULL_CONDITION)
         val joy = Reaction(tick = 10, colonistId = 1, kind = Reaction.Kind.JOY, building = BuildingType.CABIN)
@@ -211,7 +236,13 @@ internal class ColonyIntentionsTest {
         assertFalse(checkNotNull(first(later).mind.work).calculation.contains("alegría"))
     }
 
-    private fun tradingWork(buildings: List<Building>, reaction: Reaction?, tick: Long): WorldState {
+    private fun tradingWork(
+        buildings: List<Building>,
+        reaction: Reaction?,
+        tick: Long,
+        partner: TradePartner = TradePartner.VALLE_DEL_SAUCE,
+        conflict: TradeConflict = TradeConflict(),
+    ): WorldState {
         val depot = buildings.firstOrNull { it.type == BuildingType.DEPOT }
         val post = buildings.firstOrNull { it.type == BuildingType.TRADE_POST }
         val food = if (depot == null) emptyMap() else mapOf(Cell(5, 5) to ItemStack(Resource.FOOD, 8))
@@ -224,7 +255,13 @@ internal class ColonyIntentionsTest {
             buildings = buildings,
             colonists = listOf(alba, colonist(2, Role.FREE)),
             foodPlots = readyCrop(),
-            tradePact = post?.let { TradePact(it.id) },
+            tradePact = post?.let { TradePact(it.id, partner = partner) },
+            tradeRelations = TradeRelations(
+                valleyDispatched = partner == TradePartner.PASO_DEL_JUNCO,
+                embargo = if (partner == TradePartner.PASO_DEL_JUNCO) TradeEmbargo(0) else null,
+                conflict = conflict,
+                routes = if (post == null) emptyMap() else mapOf(post.id to TradeRoute(partner)),
+            ),
             tradePolitics = TradePolitics(emptyList(), listOfNotNull(reaction), departure = null),
         )
         return world(colony, MATCHING_INTERESTS_SEED, tick, nextId = 5)

@@ -1,6 +1,8 @@
 package com.colonystories.simulation.economy.trade
 
 import com.colonystories.simulation.construction.BuildingType
+import com.colonystories.simulation.economy.trade.TradeConflict.Tension
+import com.colonystories.simulation.economy.trade.TradePolitics.Reaction.Kind
 import com.colonystories.simulation.map.Cell
 import com.colonystories.simulation.map.MapSnapshot
 import com.colonystories.simulation.world.WorldCalendar
@@ -69,6 +71,7 @@ data class TradePolitics private constructor(
         enum class Kind(val label: String, val reserveChange: Int, val workMotive: String) {
             ANGER("Enojo", 2, "Prefiere reponer comida y evita cargar otro envío si puede."),
             JOY("Alegría", -2, "Prefiere avanzar otras construcciones y llevarles madera."),
+            JUNCO_CONCERN("Preocupación", 2, "Pide más reserva para otro envío al Junco y prefiere otras tareas a cargarlo."),
         }
 
         init {
@@ -81,8 +84,25 @@ data class TradePolitics private constructor(
     fun lastReaction(colonistId: Long): Reaction? =
         reactions.lastOrNull { it.colonistId == colonistId }
 
-    fun activeReaction(colonistId: Long, tick: Long): Reaction? =
-        lastReaction(colonistId)?.takeIf { tick - it.tick < BEHAVIOR_DURATION }
+    fun activeReaction(colonistId: Long, tick: Long, tension: Tension): Reaction? {
+        if (tension != Tension.CALM) {
+            juncoConcern(colonistId, tick)?.let { return it }
+        }
+        return lastReaction(colonistId, forJunco = false)?.takeIf { tick - it.tick < BEHAVIOR_DURATION }
+    }
+
+    internal fun ballotMemory(colonistId: Long, tick: Long, considerJuncoConcern: Boolean): Kind? {
+        if (considerJuncoConcern) {
+            juncoConcern(colonistId, tick)?.let { return it.kind }
+        }
+        return lastReaction(colonistId, forJunco = false)?.takeIf { tick - it.tick < REACTION_MEMORY }?.kind
+    }
+
+    private fun lastReaction(colonistId: Long, forJunco: Boolean): Reaction? =
+        reactions.lastOrNull { it.colonistId == colonistId && (it.kind == Kind.JUNCO_CONCERN) == forJunco }
+
+    private fun juncoConcern(colonistId: Long, tick: Long): Reaction? =
+        lastReaction(colonistId, forJunco = true)?.takeIf { tick - it.tick < REACTION_MEMORY }
 
     internal fun withVote(vote: Vote): TradePolitics =
         copy(votes = immutableList(votes.takeLast(VOTE_LIMIT - 1) + vote))

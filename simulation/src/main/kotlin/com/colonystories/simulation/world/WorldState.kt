@@ -3,6 +3,7 @@ package com.colonystories.simulation.world
 import com.colonystories.simulation.colony.Colony
 import com.colonystories.simulation.content.ContentCatalog
 import com.colonystories.simulation.economy.trade.TradePartner
+import com.colonystories.simulation.economy.trade.TradeLoad
 import com.colonystories.simulation.economy.trade.TradePolitics
 import com.colonystories.simulation.map.Terrain
 import com.colonystories.simulation.map.WorldMap
@@ -27,6 +28,7 @@ class WorldState private constructor(snapshot: WorldSnapshot) {
                 generationSeed,
                 state,
                 catalog,
+                tick,
                 ::reserveEntityIds,
             )
         }
@@ -37,7 +39,8 @@ class WorldState private constructor(snapshot: WorldSnapshot) {
         postId: Long,
         reserve: Int,
         partner: TradePartner = TradePartner.VALLE_DEL_SAUCE,
-    ): TradePolitics.Vote? = colony().voteOnTrade(postId, reserve, partner, tick)
+        load: TradeLoad = TradeLoad.STANDARD,
+    ): TradePolitics.Vote? = colony().voteOnTrade(postId, reserve, partner, tick, load)
 
     fun schedule(atTick: Long, command: WorldCommand): Long {
         require(atTick > tick) { "La orden debe programarse para un tick futuro" }

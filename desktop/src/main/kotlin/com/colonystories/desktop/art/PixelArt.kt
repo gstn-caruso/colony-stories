@@ -66,6 +66,7 @@ internal class PixelArt : Disposable {
     val boulder: TextureRegion
     val stoneFloor: TextureRegion
     val tradePost: TextureRegion
+    val valleySoldier: TextureRegion
     val storageIcon: TextureRegion
 
     init {
@@ -77,6 +78,7 @@ internal class PixelArt : Disposable {
             }
         forest = arrayOf(conifer(false), conifer(true), broadleaf(false), broadleaf(true))
         settlers = arrayOf(settler(false), settler(true))
+        valleySoldier = valleySoldier()
         logs = wood()
         berries = berries()
         bush = bush()
@@ -527,6 +529,26 @@ internal class PixelArt : Disposable {
             c.box(x + 8, y + 1, 3, 4, "dbad6b")
             c.box(x + 9, y + 2, 1, 2, "a67845")
         }
+        return finish(c)
+    }
+
+    private fun valleySoldier(): TextureRegion {
+        val c = Canvas(18, 23)
+        c.oval(1, 19, 16, 4, "3a302a80")
+        c.box(5, 15, 8, 7, "3a3739")
+        c.box(5, 19, 3, 3, "60555a")
+        c.box(11, 19, 3, 3, "60555a")
+        c.box(4, 9, 11, 8, "693d44")
+        c.box(9, 10, 5, 5, "a75658")
+        c.box(5, 5, 8, 5, "bf8d6e")
+        c.box(4, 3, 10, 4, "59616a")
+        c.box(6, 1, 6, 3, "929aa0")
+        c.box(11, 7, 1, 2, "433235")
+        c.box(1, 11, 7, 7, "3a353e")
+        c.box(2, 12, 5, 5, "ad6350")
+        c.box(4, 13, 1, 3, "e0b67f")
+        c.box(15, 2, 1, 16, "9d7a64")
+        c.box(15, 0, 1, 4, "cbd2d2")
         return finish(c)
     }
 
