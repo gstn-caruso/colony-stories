@@ -120,24 +120,24 @@ está en [Mapa 2D, objetos y construcción](docs/MAPA_Y_CONSTRUCCION.md).
 
 H2 2.5.252 queda elegido para las partidas del MVP, mediante su controlador JDBC
 embebido. Cada partida o ranura usa un archivo, por ejemplo
-`saves/partida-001.mv.db`. Las actualizaciones por tick
-operan sobre las estructuras de Kotlin en memoria; la base almacena instantáneas.
+`saves/partida-001.mv.db`. La simulación opera sobre las estructuras de
+Kotlin en memoria. La base almacena entidades y sus vínculos por identidad.
 
 El escritorio usa el mismo flujo para el guardado manual y el automático.
 
-1. Pausar la simulación y capturar una instantánea independiente en el último
-   tick completado.
-2. Entregarla a un único escritor en segundo plano. Un pedido de cierre durante
-   un guardado espera esa misma escritura.
-3. Escribir toda la instantánea en una transacción, usando sentencias preparadas
-   y operaciones por lotes. Confirmar el guardado solo después de `COMMIT`.
+1. Capturar el estado al fundar, cada diez ticks por defecto y al aplicar una
+   orden que modifica la partida en pausa.
+2. Entregarlo a un único escritor en segundo plano. Mientras escribe, conserva
+   el estado pendiente más reciente.
+3. Aplicar las diferencias en una transacción con sentencias preparadas y
+   operaciones por lotes. Confirmar el guardado después de `COMMIT`.
 4. Ante fallo previo a la confirmación, revertir la transacción y conservar el
    último estado confirmado. Los guardados iniciales fallidos no se ofrecen como válidos.
 
 Cerrar la ventana o elegir **Salir del juego** guarda en el archivo de la colonia
-activa y cierra al recibir la confirmación. Si falla, la colonia queda en pausa y
-se puede reintentar. **Volver al inicio** da la opción de guardar o descartar los
-cambios. **Recuperar partida** muestra un registro por archivo con la fecha y hora
+activa y cierra al recibir la confirmación del último cambio. Si falla, la
+colonia queda en pausa y se puede reintentar. **Volver al inicio** también espera
+esa confirmación. **Recuperar partida** muestra un registro por archivo con la fecha y hora
 local del último guardado, con segundos. **Continuar** abre el más reciente en pausa.
 
 El adaptador abre conexiones con `WRITE_DELAY=0` al guardar y las cierra al
@@ -145,11 +145,11 @@ terminar cada operación. H2 confirma las instrucciones DDL por separado. El
 primer guardado crea las tablas y después confirma la versión, el catálogo y
 la instantánea en una sola transacción.
 
-| Tablas de H2 v23 | Contenido |
+| Tablas de H2 v24 | Contenido |
 | --- | --- |
 | `world_metadata`, `map_cells`, `pending_commands` | Versiones, reloj, contadores, semilla, casillas y órdenes técnicas |
 | `catalog_*` | Definiciones que conserva la partida desde el primer guardado |
-| `item_stacks`, `stockpile_cells` | Identidad, cantidades, procedencia, ubicación, filtros y prioridades |
+| `item_stacks`, `stack_locations`, `stockpile_cells` | Identidad, cantidades, procedencia, ubicación, filtros y prioridades |
 | `work_assignments`, `action_plans`, `work_reservations` | Trabajos, pasos de ejecución y reservas activas |
 | `buildings`, `colonists`, `food_plots` y tablas asociadas | Obras, habitantes, producción, rutas, comercio y animales |
 
@@ -299,7 +299,8 @@ ventana alcanza el mismo estado lógico al llegar al mismo tick.
   - [ ] Repetir el recorrido en Windows x64 nativo.
 - [x] Capturar copias independientes en un límite de tick y guardarlas mediante
       un único escritor en segundo plano, sin consultar el mundo mutable durante la escritura.
-- [x] Guardar automáticamente al cerrar el juego y verificar el reintento tras un fallo.
+- [x] Guardar automáticamente desde la fundación, en un intervalo configurable y
+      al aplicar órdenes en pausa. Verificar el cierre con cambios pendientes y el reintento tras un fallo.
 - [x] Ordenar las partidas por la fecha de su último guardado y restaurarlas en pausa.
 - [x] Guardar reloj, IDs, entidades, roles, intenciones, trabajos, reservas, planes,
       necesidades y todos los estados aleatorios.
@@ -310,8 +311,8 @@ ventana alcanza el mismo estado lógico al llegar al mismo tick.
 - [x] Cargar el catálogo versionado mediante SQL y señalar la tabla y el ID de las definiciones inválidas.
 - [x] Crear el esquema H2 inicial con claves foráneas y restricciones de terreno y metadatos.
 - [x] Agregar restricciones de cantidades, ubicación y referencias de las nuevas entidades.
-- [x] Escribir instantáneas completas del estado inicial en una transacción, con sentencias preparadas
-      y lotes; confirmar éxito después del commit y cerrar la conexión.
+- [x] Confirmar el estado inicial en una transacción y aplicar después solo
+      las altas, modificaciones y bajas de cada guardado.
 - [x] Verificar que un fallo durante la escritura conserva el último guardado confirmado y su fecha.
 - [x] Rechazar versiones de esquema o contenido incompatibles antes de reemplazar datos.
 - [x] Comprobar que los archivos con versiones anteriores se omiten de la lista

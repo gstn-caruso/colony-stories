@@ -10,8 +10,8 @@ object Trade {
     data class Proposal(val world: WorldState, val postId: Long, val reserve: Int)
 
     val OFFER = UseCases.Key<Request, Colony.TradeOffer>("trade.offer")
-    val VOTE = UseCases.Key<Proposal, TradePolitics.Vote?>("trade.vote")
-    val CANCEL = UseCases.Key<Request, Boolean>("trade.cancel")
+    val VOTE = UseCases.Command<Proposal, TradePolitics.Vote?>("trade.vote")
+    val CANCEL = UseCases.Command<Request, Boolean>("trade.cancel")
 
     fun register(useCases: UseCases) {
         useCases.register(OFFER) { it.world.colony().tradeOffer(it.postId) }

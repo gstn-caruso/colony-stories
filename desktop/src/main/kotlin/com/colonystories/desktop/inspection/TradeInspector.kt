@@ -4,16 +4,15 @@ import com.badlogic.gdx.scenes.scene2d.ui.Label
 import com.badlogic.gdx.scenes.scene2d.ui.Table
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton
 import com.colonystories.desktop.ui.Theme
+import com.colonystories.simulation.colony.Colony.TradeOffer
 import com.colonystories.simulation.economy.trade.TradePact
+import com.colonystories.simulation.economy.trade.TradePolitics
 import com.colonystories.simulation.world.WorldCalendar
 import com.colonystories.simulation.world.WorldSnapshot
-import com.colonystories.simulation.world.WorldState
-import com.colonystories.usecases.UseCases
-import com.colonystories.usecases.economy.Trade
 import java.time.format.DateTimeFormatter
 
 /** Presenta la propuesta de trueque y conserva la reserva elegida al reconstruir el inspector. */
-internal class TradeInspector(private val ui: Theme, private val useCases: UseCases) {
+internal class TradeInspector(private val ui: Theme) {
     private data class Controls(
         val reserve: Label,
         val less: TextButton,
@@ -58,19 +57,16 @@ internal class TradeInspector(private val ui: Theme, private val useCases: UseCa
         onChange()
     }
 
-    fun submit(world: WorldState, postId: Long, pact: TradePact?): String? {
-        val cancel = pact?.postId == postId && pact.arrivalTick == null
-        if (cancel) {
-            val cancelled = useCases.execute(Trade.CANCEL, Trade.Request(world, postId))
-            return if (cancelled) "Trueque cancelado." else null
+    fun submit(pact: TradePact?, postId: Long, cancel: () -> Boolean, vote: (Int) -> TradePolitics.Vote?): String? {
+        if (pact?.postId == postId && pact.arrivalTick == null) {
+            return if (cancel()) "Trueque cancelado." else null
         }
-        val vote = useCases.execute(Trade.VOTE, Trade.Proposal(world, postId, proposedReserve)) ?: return null
-        val result = if (vote.approved) "aprobó" else "rechazó"
-        return "La asamblea $result el envío · ${vote.support} de ${vote.ballots.size} a favor."
+        val result = vote(proposedReserve) ?: return null
+        val decision = if (result.approved) "aprobó" else "rechazó"
+        return "La asamblea $decision el envío · ${result.support} de ${result.ballots.size} a favor."
     }
 
-    fun describe(world: WorldState, snapshot: WorldSnapshot, postId: Long): String {
-        val offer = useCases.execute(Trade.OFFER, Trade.Request(world, postId))
+    fun describe(offer: TradeOffer, snapshot: WorldSnapshot, postId: Long): String {
         val pact = offer.pact
         val canCancel = pact?.postId == postId && pact.arrivalTick == null
         val active = pact?.received == false

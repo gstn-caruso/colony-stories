@@ -12,10 +12,10 @@ import java.nio.file.Path
 
 /** Colony lifecycle workflows. Storage format and discovery remain repository responsibilities. */
 object Colonies {
-    val CREATE = UseCases.Key<Founding, Founded>("colonies.create")
+    val CREATE = UseCases.Command<Founding, Founded>("colonies.create")
     val LIST_SAVED = UseCases.Key<Path, List<SavedColony>>("colonies.listSaved")
     val OPEN = UseCases.Key<Path, WorldState>("colonies.open")
-    val SAVE = UseCases.Key<SaveRequest, Unit>("colonies.save")
+    val SAVE = UseCases.Command<SaveRequest, Unit>("colonies.save")
     val SNAPSHOT = UseCases.Key<WorldState, WorldSnapshot>("colonies.snapshot")
     val MENU_ILLUSTRATION = UseCases.Key<Unit, WorldSnapshot>("colonies.menuIllustration")
 

@@ -253,23 +253,24 @@ separada recibe un ID nuevo. Una fusión conserva el ID de la pila receptora.
 
 ## Guardar y recuperar
 
-**Menú → Guardar partida** guarda la colonia en su archivo H2 (`.mv.db`) dentro
-de `saves/`. Cerrar la ventana o elegir **Salir del juego** pausa la colonia y
-guarda el último tick completado en ese mismo archivo. La ventana muestra
-**Guardando partida…** y se cierra cuando se confirma la escritura. Si el
-guardado falla, la colonia queda abierta en pausa, se puede reintentar el cierre
-y el último guardado confirmado sigue disponible. Con **Volver al inicio** se
-puede guardar, descartar o seguir jugando si hay cambios pendientes.
+Al fundar una colonia, el juego crea su archivo H2 (`.mv.db`) en `saves/`.
+Mientras avanza la partida, solicita un guardado en segundo plano cada
+**10 ticks**. Las órdenes aplicadas en pausa solicitan un guardado al momento.
+**Menú → Guardar partida** espera la confirmación del estado actual.
+**Volver al inicio**, **Salir del juego** y cerrar la ventana también esperan
+que quede confirmado el último cambio pendiente. Si una escritura falla, la
+colonia queda abierta en pausa para reintentar y se conserva el último estado
+confirmado.
 
 **Recuperar partida** muestra una entrada por partida, con la fecha y hora local
 del último guardado, incluidos los segundos. Las entradas aparecen de más
-reciente a más antigua. El juego abre partidas del esquema 23 y muestra solo
-esa versión en **Recuperar partida**. Dos colonias fundadas por separado tienen archivos
-propios aunque tengan el mismo nombre y semilla. **Continuar** abre la primera
+reciente a más antigua. El juego abre partidas del esquema 24 y muestra solo
+esa versión en **Recuperar partida**. Dos colonias fundadas por separado tienen
+archivos propios aunque tengan el mismo nombre y semilla. **Continuar** abre la primera
 entrada. Ambas opciones restauran el juego en pausa, incluso durante una
 entrega, una reparación, un viaje para comer o el descanso.
 
-La instantánea conserva el mapa y sus huellas, las obras, las identidades y
+La partida conserva el mapa y sus huellas, las obras, las identidades y
 ubicaciones de las pilas, los acopios, las tareas activas y pausadas con sus
 reservas, los recuerdos, las relaciones, la crónica, la producción y el trueque.
 También conserva las búsquedas pendientes, el trayecto restante y el avance de
@@ -283,10 +284,10 @@ provisiones. La semilla determina el mapa. El primer guardado confirma el
 catálogo y la instantánea juntos. Los siguientes conservan el catálogo del
 archivo.
 
-Para usar otra carpeta de guardados o generar la distribución de escritorio:
+Podés elegir la carpeta y el intervalo de autoguardado al ejecutar el escritorio.
 
 ```bash
-./gradlew :application:run --args="/ruta/a/partidas"
+./gradlew :application:run --args="/ruta/a/partidas --autosave-ticks=20"
 ./gradlew :application:installDist
 ```
 

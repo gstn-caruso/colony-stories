@@ -7,15 +7,16 @@ import com.badlogic.gdx.backends.lwjgl3.Lwjgl3WindowAdapter
 import com.colonystories.desktop.game.ColonyGame.Companion.MIN_UI_HEIGHT
 import com.colonystories.desktop.game.ColonyGame.Companion.MIN_UI_WIDTH
 import com.colonystories.usecases.UseCases
+import com.colonystories.usecases.saves.AutosaveInterval
 import com.colonystories.desktop.window.usesPixelCoordinates
 import java.nio.file.Path
 import kotlin.math.roundToInt
 import org.lwjgl.glfw.GLFW
 
 /** Inicia libGDX y adapta el tamaño y el cierre de la ventana al sistema gráfico. */
-fun launchDesktop(saves: Path, useCases: UseCases) {
+fun launchDesktop(saves: Path, useCases: UseCases, autosaveTicks: Long = AutosaveInterval.DEFAULT_TICKS) {
     val useXWayland = configureWindowPlatform()
-    val game = ColonyGame(saves, useXWayland, useCases)
+    val game = ColonyGame(saves, useXWayland, useCases, autosaveTicks)
 
     val config =
         Lwjgl3ApplicationConfiguration().apply {

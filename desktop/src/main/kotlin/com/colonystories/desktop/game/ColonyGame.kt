@@ -21,8 +21,6 @@ import com.badlogic.gdx.scenes.scene2d.ui.Label
 import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane
 import com.badlogic.gdx.scenes.scene2d.ui.Table
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton
-import com.badlogic.gdx.scenes.scene2d.ui.TextField
-import com.badlogic.gdx.scenes.scene2d.ui.TextField.TextFieldListener
 import com.badlogic.gdx.utils.Align
 import com.badlogic.gdx.utils.Scaling
 import com.badlogic.gdx.utils.viewport.ScreenViewport
@@ -38,6 +36,7 @@ import com.colonystories.desktop.inspection.MapSelectionDetails
 import com.colonystories.desktop.inspection.TradeInspector
 import com.colonystories.desktop.map.MapPainter
 import com.colonystories.desktop.map.Minimap
+import com.colonystories.desktop.menu.ColonyMenus
 import com.colonystories.desktop.saves.ColonySaveWriter
 import com.colonystories.desktop.saves.ColonySaveWriter.Destination
 import com.colonystories.desktop.ui.Theme
@@ -56,8 +55,6 @@ import com.colonystories.simulation.world.WorldSnapshot
 import com.colonystories.simulation.world.WorldState
 import com.colonystories.usecases.UseCases
 import com.colonystories.usecases.colonies.Colonies
-import com.colonystories.usecases.colonies.Colonies.Founding
-import com.colonystories.usecases.colonies.Colonies.Scenario
 import com.colonystories.usecases.colonists.Colonists
 import com.colonystories.usecases.colonists.Colonists.ProfessionSlots
 import com.colonystories.usecases.construction.Blueprints
@@ -76,17 +73,13 @@ import com.colonystories.usecases.economy.Designations.Removal
 import com.colonystories.usecases.economy.Designations.StockFilter
 import com.colonystories.usecases.economy.Designations.StockRequest
 import com.colonystories.usecases.economy.ReadEconomy
+import com.colonystories.usecases.economy.Trade
 import com.colonystories.usecases.inspection.Inspection
 import com.colonystories.usecases.inspection.Inspection.ActivityRequest
 import com.colonystories.usecases.inspection.Inspection.CellRequest
 import com.colonystories.usecases.inspection.Inspection.LastRationRequest
 import com.colonystories.usecases.inspection.Inspection.MindRequest
-import com.colonystories.usecases.saves.SaveException
-import com.colonystories.usecases.saves.SaveRepository.SavedColony
 import java.nio.file.Path
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.concurrent.ThreadLocalRandom
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
@@ -96,6 +89,7 @@ internal class ColonyGame(
     private val directory: Path,
     useXWayland: Boolean,
     private val useCases: UseCases,
+    private val autosaveTicks: Long,
 ) : ApplicationAdapter() {
     private enum class Screen {
         HOME,
@@ -103,7 +97,6 @@ internal class ColonyGame(
         RECOVER,
         COLONY,
         SAVE,
-        LEAVE,
         SAVING,
     }
 
@@ -139,13 +132,11 @@ internal class ColonyGame(
     private val controls = Controls()
     private val viewport = ScreenViewport()
     private val statusMeasure = GlyphLayout()
-    private val date: DateTimeFormatter =
-        DateTimeFormatter.ofPattern("dd/MM/uuuu  HH:mm:ss").withZone(ZoneId.systemDefault())
-    private val colonyDate: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/uuuu")
+    private lateinit var menus: ColonyMenus
     private lateinit var stage: Stage
     private lateinit var ui: Theme
     private lateinit var art: PixelArt
-    private val selectionDetails = MapSelectionDetails(useCases)
+    private val selectionDetails = MapSelectionDetails()
     private lateinit var tradeInspector: TradeInspector
     private var colonistInspector: ColonistInspector? = null
     private lateinit var map: MapPainter
@@ -155,9 +146,6 @@ internal class ColonyGame(
     private var activeSession: ColonySession? = null
     private val session
         get() = checkNotNull(activeSession)
-
-    private val world
-        get() = session.world
 
     private val snapshot
         get() = session.view.snapshot
@@ -201,10 +189,6 @@ internal class ColonyGame(
     private var inspectorSubject: Label? = null
     private var details: Label? = null
     private var notice: Label? = null
-    private var windowedOption: TextButton? = null
-    private var fullscreenOption: TextButton? = null
-    private var menu: Table? = null
-    private var displayOptions: Table? = null
     private lateinit var header: ColonyHeader
     private var rightPanel: Table? = null
     private var rightScroll: ScrollPane? = null
@@ -225,7 +209,6 @@ internal class ColonyGame(
         }
     private var placement: Placement? = null
     private var trace: Colony.Trace? = null
-    private var saves: List<SavedColony> = emptyList()
 
     override fun create() {
         stage = object : Stage(viewport) {
@@ -241,7 +224,8 @@ internal class ColonyGame(
         }
         art = PixelArt()
         ui = Theme(art)
-        tradeInspector = TradeInspector(ui, useCases)
+        menus = ColonyMenus(stage, ui, art, directory, useCases)
+        tradeInspector = TradeInspector(ui)
         map = MapPainter(art, ui.small, false)
         minimap = Minimap(map, art.pixel)
         scenery = MapPainter(art, ui.small, true)
@@ -261,9 +245,7 @@ internal class ColonyGame(
         controls.lastPan = null
         dragStart = null
         notice = null
-        displayOptions = null
-        fullscreenOption = null
-        windowedOption = fullscreenOption
+        menus.clear()
     }
 
     private fun layoutScreen() {
@@ -281,15 +263,7 @@ internal class ColonyGame(
             minimapPosition.place(checkNotNull(minimapPanel), hudBounds)
             positionStatus()
         } else {
-            val menuBottom = if (displayOptions == null) 0 else DISPLAY_OPTIONS_HEIGHT
-            menu!!.setBounds(0f, menuBottom.toFloat(), MENU_WIDTH.toFloat(), height - menuBottom)
-            if (displayOptions != null)
-                displayOptions!!.setBounds(
-                    0f,
-                    0f,
-                    MENU_WIDTH.toFloat(),
-                    DISPLAY_OPTIONS_HEIGHT.toFloat(),
-                )
+            menus.layout()
         }
     }
 
@@ -309,228 +283,38 @@ internal class ColonyGame(
         return label
     }
 
-    private fun rule(table: Table) {
-        table.add<Table?>(ui.panel(Theme.LINE)).height(1f).growX().padTop(14f).padBottom(14f).row()
-    }
-
-    private fun menuButton(table: Table, text: String, primary: Boolean, action: () -> Unit) {
-        table
-            .add<TextButton?>(ui.button(text, primary, action))
-            .growX()
-            .height(43f)
-            .padBottom(7f)
-            .row()
-    }
-
-    private fun menuPanel(next: Screen, title: String): Table {
-        begin(next)
-        val panel = ui.panel(Theme.DARK)
-        menu = panel
-        panel.pad(38f)
-        panel.defaults().left().growX()
-        stage.addActor(panel)
-        if (next == Screen.HOME || next == Screen.SAVE) addDisplayOptions()
-        layoutScreen()
-        panel
-            .add<Image?>(Image(art.emblem))
-            .size(38f, 50f)
-            .left()
-            .growX()
-            .fill(false)
-            .align(Align.left)
-            .padBottom(18f)
-            .row()
-        val titleLabel =
-            ui.label(title, if (next == Screen.HOME) ui.title else ui.heading, Theme.WHITE)
-        panel.add<Label?>(titleLabel).left().row()
-        return panel
-    }
-
-    private fun addDisplayOptions() {
-        displayOptions = ui.panel(Theme.DARK)
-        displayOptions!!.pad(0f, 38f, 16f, 38f)
-        displayOptions!!
-            .add<Label?>(ui.label("Modo de pantalla", ui.small, Theme.SOFT))
-            .left()
-            .growX()
-        displayOptions!!.add<Label?>(ui.label("F11", ui.small, Theme.SOFT)).right().row()
-        windowedOption = ui.displayOption("Ventana") { requestDisplayMode(false) }
-        fullscreenOption =
-            ui.displayOption("Pantalla completa") { requestDisplayMode(true) }
-        displayOptions!!.add<TextButton?>(windowedOption).growX().height(34f).padRight(6f)
-        displayOptions!!.add<TextButton?>(fullscreenOption).growX().height(34f)
-        updateDisplayOptions()
-        stage.addActor(displayOptions)
-    }
-
-    private fun updateDisplayOptions() {
-        if (displayOptions == null) return
-        val fullscreen = Gdx.graphics.isFullscreen()
-        windowedOption!!.setChecked(!fullscreen)
-        fullscreenOption!!.setChecked(fullscreen)
-    }
-
     private fun requestDisplayMode(fullscreen: Boolean) {
         Gdx.app.postRunnable {
             if (screen == Screen.SAVING) return@postRunnable
             if (!display.setFullscreen(fullscreen)) say("No se pudo cambiar el modo de pantalla.")
-            updateDisplayOptions()
+            menus.updateDisplayOptions()
         }
     }
 
     private fun home() {
         activeSession?.close()
         activeSession = null
-        val panel = menuPanel(Screen.HOME, "Colony\nStories")
-        try {
-            saves = useCases.execute(Colonies.LIST_SAVED, directory)
-        } catch (failure: SaveException) {
-            saves = mutableListOf<SavedColony>()
-            feedback = failure.message!!
-        }
-        panel
-            .add<Label?>(
-                paragraph("Dos colonos y un claro del bosque donde levantar su primer refugio.")
-            )
-            .padTop(12f)
-            .row()
-        rule(panel)
-        if (!saves.isEmpty()) menuButton(panel, "Continuar", true) { load(saves.first()) }
-        menuButton(panel, "Nueva partida", saves.isEmpty()) { this.newGame() }
-        menuButton(panel, "Recuperar partida", false) { this.recover() }
-        menuButton(panel, "Salir", false) { Gdx.app.exit() }
-        if (art.usesCuteFantasy()) {
-            panel
-                .add<Label?>(ui.label("Arte: Cute Fantasy Free · Kenmi", ui.small, Theme.SOFT))
-                .padTop(12f)
-                .row()
-        }
-        message(panel)
-    }
-
-    private fun message(panel: Table) {
-        notice = ui.label(feedback, ui.small, Theme.GOLD)
-        notice!!.setWrap(true)
-        panel.add<Label?>(notice).growX().padTop(8f).row()
+        begin(Screen.HOME)
+        menus.home(::enter, ::newGame, ::recover, ::requestDisplayMode)
+        layoutScreen()
     }
 
     private fun newGame() {
         feedback = ""
-        val panel = menuPanel(Screen.NEW, "Nueva partida")
-        panel
-            .add<Label?>(ui.label("Nombre de la colonia", ui.body, Theme.SOFT))
-            .padTop(25f)
-            .padBottom(6f)
-            .row()
-        val name = ui.field("Claro del Sur")
-        name.setMaxLength(40)
-        panel.add<TextField?>(name).height(42f).row()
-        panel
-            .add<Label?>(ui.label("Semilla del mapa", ui.body, Theme.SOFT))
-            .padTop(18f)
-            .padBottom(6f)
-            .row()
-        val seed = ui.field(ThreadLocalRandom.current().nextLong(1000000000).toString())
-        seed.setMaxLength(20)
-        panel.add<TextField?>(seed).height(42f).row()
-        panel.add(ui.label("Escenario", ui.body, Theme.SOFT)).padTop(18f).padBottom(6f).row()
-        var scenario = Scenario.CLEARING
-        lateinit var scenarioButton: TextButton
-        scenarioButton = ui.button(scenario.label, false) {
-            scenario = if (scenario == Scenario.CLEARING) Scenario.EXPANDED else Scenario.CLEARING
-            scenarioButton.setText(scenario.label)
-        }
-        panel.add(scenarioButton).height(42f).padBottom(24f).row()
-        fun startColony() {
-            if (name.getText().isBlank()) {
-                say("Escribí un nombre para la colonia.")
-                return
-            }
-            try {
-                val colony =
-                    useCases.execute(
-                        Colonies.CREATE,
-                        Founding(
-                            name.getText().trim(),
-                            seed.getText().trim().toLong(),
-                            directory,
-                            scenario,
-                        ),
-                    )
-                enter(colony.world, colony.file, true)
-            } catch (failure: NumberFormatException) {
-                say("La semilla debe ser un entero de 64 bits.")
-            }
-        }
-        menuButton(panel, "Fundar colonia", true, ::startColony)
-        menuButton(panel, "Volver", false) { this.home() }
-        message(panel)
-        name.setTextFieldListener(
-            TextFieldListener { field: TextField?, c: Char ->
-                if (c == '\r' || c == '\n') stage.setKeyboardFocus(seed)
-            }
-        )
-        seed.setTextFieldListener(
-            TextFieldListener { field: TextField?, c: Char ->
-                if (c == '\r' || c == '\n') startColony()
-            }
-        )
+        begin(Screen.NEW)
+        menus.newColony(::enter, ::home)
+        layoutScreen()
     }
 
     private fun recover() {
         feedback = ""
-        val panel = menuPanel(Screen.RECOVER, "Recuperar partida")
-        try {
-            saves = useCases.execute(Colonies.LIST_SAVED, directory)
-        } catch (error: SaveException) {
-            saves = mutableListOf<SavedColony>()
-            feedback = error.message!!
-        }
-        if (saves.isEmpty()) {
-            panel
-                .add<Label?>(paragraph("Todavía no hay colonias guardadas."))
-                .padTop(18f)
-                .padBottom(22f)
-                .row()
-        } else {
-            val entries = Table().top()
-            for (entry in saves) {
-                val button =
-                    ui.button(
-                        entry.name + "\n" + date.format(entry.savedAt),
-                        false,
-                        { load(entry) },
-                    )
-                button.getLabel().setEllipsis(true)
-                entries.add<TextButton?>(button).growX().height(62f).padBottom(6f).row()
-            }
-            val scroll = ScrollPane(entries)
-            scroll.setScrollingDisabled(true, false)
-            scroll.setFadeScrollBars(false)
-            panel
-                .add<ScrollPane?>(scroll)
-                .height(min(350, saves.size * 68).toFloat())
-                .padTop(20f)
-                .padBottom(16f)
-                .row()
-            stage.setScrollFocus(scroll)
-        }
-        menuButton(panel, "Volver", false) { this.home() }
-        message(panel)
-    }
-
-    private fun load(entry: SavedColony) {
-        try {
-            enter(useCases.execute(Colonies.OPEN, entry.file), entry.file, false)
-        } catch (error: SaveException) {
-            say(error.message!!)
-        } catch (error: IllegalArgumentException) {
-            say(error.message!!)
-        }
+        begin(Screen.RECOVER)
+        menus.recover(::enter, ::home)
+        layoutScreen()
     }
 
     private fun enter(colony: WorldState, file: Path, fresh: Boolean) {
-        activeSession = ColonySession(colony, file, useCases, fresh)
+        activeSession = ColonySession(colony, file, useCases, fresh, autosaveTicks)
         tool = Tool.INSPECT
         gatheringTool = Tool.HARVEST
         blueprint = BuildingType.CABIN
@@ -641,12 +425,9 @@ internal class ColonyGame(
 
     private fun setProfessionSlots(role: ColonySnapshot.Role, slots: Int) {
         if (
-            useCases.execute(
-                Colonists.SET_PROFESSION_SLOTS,
-                ProfessionSlots(world, role, slots),
-            )
+            session.order(Colonists.SET_PROFESSION_SLOTS) { ProfessionSlots(it, role, slots) }
         ) {
-            changed()
+            refreshMap()
             hud()
         }
     }
@@ -877,12 +658,9 @@ internal class ColonyGame(
                         false,
                         {
                             if (
-                                useCases.execute(
-                                    Designations.REMOVE_PLANTING,
-                                    Removal(world, selected),
-                                )
+                                session.order(Designations.REMOVE_PLANTING) { Removal(it, selected) }
                             ) {
-                                changed()
+                                refreshMap()
                                 say("Cultivo retirado.")
                                 hud()
                             }
@@ -964,7 +742,7 @@ internal class ColonyGame(
 
     private fun layerAt(floor: Boolean): Building? {
         if (selected == null) return null
-        return if (floor) world.colony().floorAt(selected) else world.colony().buildingAt(selected)
+        return session.buildingAt(selected, floor)
     }
 
     private fun buildingControls(side: Table) {
@@ -1021,10 +799,15 @@ internal class ColonyGame(
         val dismantling = colonyView.dismantling.containsKey(buildingId)
         if (site.type == BuildingType.TRADE_POST && !dismantling) {
             tradeInspector.addControls(side, ::updateHud, {
-                val text = tradeInspector.submit(world, site.id, colonyView.tradePact)
+                val text = tradeInspector.submit(
+                    colonyView.tradePact,
+                    site.id,
+                    cancel = { session.order(Trade.CANCEL) { Trade.Request(it, site.id) } },
+                    vote = { reserve -> session.order(Trade.VOTE) { Trade.Proposal(it, site.id, reserve) } },
+                )
                 if (text != null) {
                     feedback = text
-                    changed()
+                    refreshMap()
                     updateHud()
                 }
             }) {
@@ -1058,12 +841,9 @@ internal class ColonyGame(
                     dismantling,
                     {
                         if (
-                            useCases.execute(
-                                Blueprints.SET_DISMANTLING,
-                                DismantlingRequest(world, buildingId, !dismantling),
-                            )
+                            session.order(Blueprints.SET_DISMANTLING) { DismantlingRequest(it, buildingId, !dismantling) }
                         ) {
-                            changed()
+                            refreshMap()
                             hud()
                         } else if (colonyView.tradePact?.let { it.postId == site.id && !it.received } == true) {
                             say("El puesto tiene un trueque en curso.")
@@ -1080,20 +860,17 @@ internal class ColonyGame(
 
     private fun setDoor(open: Boolean) {
         if (
-            useCases.execute(
-                Blueprints.SET_DOOR_OPEN,
-                DoorRequest(world, buildingId, open),
-            )
+            session.order(Blueprints.SET_DOOR_OPEN) { DoorRequest(it, buildingId, open) }
         )
-            changed()
+            refreshMap()
     }
 
     private fun cancelPlan() {
         val site = currentBuilding()
-        if (!useCases.execute(Blueprints.CANCEL, Cancellation(world, buildingId))) return
+        if (!session.order(Blueprints.CANCEL) { Cancellation(it, buildingId) }) return
         val otherLayer = layerAt(!site.type.isFloor)
         buildingId = if (otherLayer == null) 0 else otherLayer.id
-        changed()
+        refreshMap()
         feedback = "Plano cancelado."
         hud()
     }
@@ -1106,12 +883,9 @@ internal class ColonyGame(
                     currentBuilding().ownerId == ownerId,
                     {
                         if (
-                            useCases.execute(
-                                Blueprints.ASSIGN_BED_OWNER,
-                                BedOwnership(world, buildingId, ownerId),
-                            )
+                            session.order(Blueprints.ASSIGN_BED_OWNER) { BedOwnership(it, buildingId, ownerId) }
                         ) {
-                            changed()
+                            refreshMap()
                             hud()
                         }
                     },
@@ -1155,7 +929,7 @@ internal class ColonyGame(
         map.centerOn(position.x + .5f, position.y + .5f)
         when (inspector.section) {
             ColonistInspector.Section.STATUS -> {
-                val activity = useCases.execute(Inspection.ACTIVITY, ActivityRequest(world, person))
+                val activity = session.query(Inspection.ACTIVITY) { ActivityRequest(it, person) }
                 inspector.updateStatus(person, activity, resources)
                 val politics = colonyView.tradePolitics
                 val reaction = politics.lastReaction(person.id)
@@ -1251,19 +1025,20 @@ internal class ColonyGame(
                 val site = currentBuilding()
                 val tradeStatus =
                     if (site.type == BuildingType.TRADE_POST && site.complete && site.id !in colonyView.dismantling)
-                        tradeInspector.describe(world, snapshot, site.id)
+                        tradeInspector.describe(session.query(Trade.OFFER) { Trade.Request(it, site.id) }, snapshot, site.id)
                     else ""
-                selectionDetails.building(site, selected, world, colonyView, resources, tradeStatus)
+                selectionDetails.building(site, selected, session, snapshot, resources, tradeStatus)
             }
-            selected != null -> selectionDetails.cell(selected, world, snapshot, resources)
+            selected != null -> selectionDetails.cell(selected, session, snapshot, resources)
             else -> ""
         }
     }
 
     private fun editStockpile(cell: Cell, filter: StockFilter, priority: StockPriority) {
         val area = Designations.Area(cell, cell, snapshot.map)
-        if (useCases.execute(Designations.ADD_STOCKPILES, StockRequest(world, area, filter, priority)).changed()) {
-            changed()
+        val effects = session.order(Designations.ADD_STOCKPILES) { StockRequest(it, area, filter, priority) }
+        if (effects.changed()) {
+            refreshMap()
             hud()
         }
     }
@@ -1324,11 +1099,6 @@ internal class ColonyGame(
         if (rebuildHud) hud()
     }
 
-    private fun changed() {
-        session.refreshAfterChange()
-        refreshMap()
-    }
-
     private fun togglePause() {
         session.togglePause()
         updateHud()
@@ -1361,31 +1131,19 @@ internal class ColonyGame(
             if (usesTrace()) {
                 if (hover == tracePlacedAt && dragStart == null && !shiftHeld()) return
                 trace =
-                    useCases.execute(
-                        Blueprints.PREVIEW_TRACE,
-                        traceRequest(dragStart, hover),
-                    )
+                    session.query(Blueprints.PREVIEW_TRACE) { traceRequest(it, dragStart, hover) }
                 placement = trace!!.placement
             } else {
                 placement =
-                    useCases.execute(
-                        Blueprints.PREVIEW,
-                        PlacementRequest(world, blueprint, hover, rotation),
-                    )
+                    session.query(Blueprints.PREVIEW) { PlacementRequest(it, blueprint, hover, rotation) }
             }
         } else if (roomDraft != null) {
             if (roomDraft.doorRotation(hover) >= 0)
                 placement =
-                    useCases.execute(
-                        Blueprints.PREVIEW_ROOM,
-                        RoomRequest(world, roomDraft, hover),
-                    )
+                    session.query(Blueprints.PREVIEW_ROOM) { RoomRequest(it, roomDraft, hover) }
         } else if (dragStart != null && dragStart != hover) {
             placement =
-                useCases.execute(
-                    Blueprints.PREVIEW_ROOM,
-                    RoomRequest(world, RoomPlan(dragStart!!, hover), null),
-                )
+                session.query(Blueprints.PREVIEW_ROOM) { RoomRequest(it, RoomPlan(dragStart!!, hover), null) }
         }
     }
 
@@ -1398,76 +1156,46 @@ internal class ColonyGame(
         tracePlacedAt = null
     }
 
-    private fun traceRequest(from: Cell?, to: Cell): TraceRequest {
+    private fun traceRequest(world: WorldState, from: Cell?, to: Cell): TraceRequest {
         val start = from ?: to
         if (shiftHeld() && start == to) {
-            val anchor = traceAnchor ?: start
-            return TraceRequest(world, blueprint, anchor, to, TraceShape.LINE)
+            return TraceRequest(world, blueprint, traceAnchor ?: start, to, TraceShape.LINE)
         }
-        var shape = if (blueprint == BuildingType.WALL) TraceShape.LINE else floorShape
-        if (shape == TraceShape.FILL && start != to) shape = TraceShape.LINE
-        return TraceRequest(world, blueprint, start, to, shape)
+        return TraceRequest(world, blueprint, start, to, traceShape(start, to))
+    }
+
+    private fun traceShape(start: Cell, end: Cell): TraceShape = when {
+        blueprint == BuildingType.WALL -> TraceShape.LINE
+        start == end && shiftHeld() -> TraceShape.LINE
+        floorShape == TraceShape.FILL && start != end -> TraceShape.LINE
+        else -> floorShape
     }
 
     private fun say(text: String) {
         feedback = text
-        if (notice != null && screen != Screen.COLONY) notice!!.setText(text)
+        menus.say(text)
     }
 
     private fun saveScreen(text: String) {
         session.pause()
         feedback = text
-        val panel = menuPanel(Screen.SAVE, "Colonia en pausa")
-        panel
-            .add<Label?>(
-                paragraph(
-                    (snapshot.name +
-                        "  ·  " +
-                        colonyDate.format(reading.day.date) +
-                        "  " +
-                        reading.time)
-                )
-            )
-            .padTop(12f)
-            .row()
-        rule(panel)
-        menuButton(panel, "Guardar partida", true) { requestSave(Destination.PAUSE_MENU) }
-        menuButton(
-            panel,
-            "Seguir jugando",
-            false,
-            {
-                feedback = ""
-                hud()
-            },
+        begin(Screen.SAVE)
+        menus.pause(
+            snapshot.name,
+            reading,
+            text,
+            ColonyMenus.PauseActions(
+                save = { requestSave(Destination.PAUSE_MENU) },
+                resume = {
+                    feedback = ""
+                    hud()
+                },
+                home = { if (session.dirty) requestSave(Destination.HOME) else returnHome() },
+                exit = { closeWindow() },
+            ),
+            ::requestDisplayMode,
         )
-        menuButton(panel, "Volver al inicio", false) {
-            if (session.dirty) leaveScreen("") else returnHome()
-        }
-        menuButton(panel, "Salir del juego", false) { closeWindow() }
-        message(panel)
-    }
-
-    private fun leaveScreen(text: String) {
-        feedback = text
-        val panel = menuPanel(Screen.LEAVE, "Guardar cambios")
-        panel
-            .add<Label?>(paragraph("Hay avances pendientes en " + snapshot.name + "."))
-            .padTop(12f)
-            .row()
-        rule(panel)
-        menuButton(panel, "Guardar y salir", true) { requestSave(Destination.HOME) }
-        menuButton(panel, "Descartar y salir", false) { returnHome() }
-        menuButton(
-            panel,
-            "Seguir jugando",
-            false,
-            {
-                feedback = ""
-                hud()
-            },
-        )
-        message(panel)
+        layoutScreen()
     }
 
     private fun returnHome() {
@@ -1477,7 +1205,9 @@ internal class ColonyGame(
 
     private fun requestSave(destination: Destination) {
         if (session.requestSave(destination)) {
-            menuPanel(Screen.SAVING, "Guardando partida…").touchable = Touchable.disabled
+            begin(Screen.SAVING)
+            menus.saving()
+            layoutScreen()
         }
     }
 
@@ -1486,7 +1216,7 @@ internal class ColonyGame(
         if (failure != null) {
             Gdx.app.error("Guardado", "No se pudo guardar la partida", failure)
             val message = failure.localizedMessage ?: "No se pudo guardar la partida."
-            if (completion.destination == Destination.HOME) leaveScreen(message) else saveScreen(message)
+            saveScreen(message)
             return
         }
 
@@ -1494,6 +1224,7 @@ internal class ColonyGame(
             Destination.PAUSE_MENU -> saveScreen("Partida guardada.")
             Destination.HOME -> returnHome()
             Destination.QUIT -> Gdx.app.exit()
+            null -> Unit
         }
     }
 
@@ -1509,10 +1240,7 @@ internal class ColonyGame(
             Tool.INSPECT -> {
                 residentsView = null
                 val selection =
-                    useCases.execute(
-                        Inspection.INSPECT_CELL,
-                        CellRequest(world, to, personId, colonyView, henId),
-                    )
+                    session.query(Inspection.INSPECT_CELL) { CellRequest(it, to, personId, colonyView, henId) }
                 if (selection.personId != 0L) {
                     inspectPerson(selection.personId)
                     return
@@ -1536,17 +1264,14 @@ internal class ColonyGame(
                 }
                 try {
                     buildingId =
-                        useCases.execute(
-                            Blueprints.PLACE,
-                            PlacementRequest(world, blueprint, to, rotation),
-                        )
+                        session.order(Blueprints.PLACE) { PlacementRequest(it, blueprint, to, rotation) }
                 } catch (rejection: IllegalArgumentException) {
                     say(rejection.message!!)
                     return
                 }
                 selected = to
                 tool = Tool.INSPECT
-                changed()
+                refreshMap()
                 feedback = "Plano colocado."
             }
 
@@ -1560,39 +1285,24 @@ internal class ColonyGame(
                 val effects =
                     when (tool) {
                         Tool.CHOP ->
-                            useCases.execute(
-                                Designations.MARK_TREES,
-                                AreaRequest(world, area),
-                            )
+                            session.order(Designations.MARK_TREES) { AreaRequest(it, area) }
 
                         Tool.HARVEST ->
-                            useCases.execute(
-                                Designations.MARK_BUSHES,
-                                AreaRequest(world, area),
-                            )
+                            session.order(Designations.MARK_BUSHES) { AreaRequest(it, area) }
 
                         Tool.QUARRY ->
-                            useCases.execute(
-                                Designations.MARK_ROCKS,
-                                AreaRequest(world, area),
-                            )
+                            session.order(Designations.MARK_ROCKS) { AreaRequest(it, area) }
 
                         Tool.STOCK ->
-                            useCases.execute(
-                                Designations.ADD_STOCKPILES,
-                                StockRequest(world, area, stockFilter, stockPriority),
-                            )
+                            session.order(Designations.ADD_STOCKPILES) { StockRequest(it, area, stockFilter, stockPriority) }
 
-                        Tool.CLEAR -> useCases.execute(Designations.CLEAR, AreaRequest(world, area))
+                        Tool.CLEAR -> session.order(Designations.CLEAR) { AreaRequest(it, area) }
                         Tool.PLANT ->
-                            useCases.execute(
-                                Designations.PLANT,
-                                PlantRequest(world, area, planting),
-                            )
+                            session.order(Designations.PLANT) { PlantRequest(it, area, planting) }
 
                         else -> throw IllegalStateException("La herramienta no marca áreas.")
                     }
-                if (effects.changed()) changed()
+                if (effects.changed()) refreshMap()
                 feedback = if (effects.changed()) {
                     when (tool) {
                         Tool.CHOP -> "Árboles marcados · ${effects.trees}"
@@ -1617,25 +1327,25 @@ internal class ColonyGame(
     }
 
     private fun placeTrace(from: Cell, to: Cell) {
-        val request = traceRequest(from, to)
-        val trace = useCases.execute(Blueprints.PREVIEW_TRACE, request)
+        val shape = traceShape(from, to)
+        val start = if (shiftHeld() && from == to) traceAnchor ?: from else from
+        val request: (WorldState) -> TraceRequest = { TraceRequest(it, blueprint, start, to, shape) }
+        val trace = session.query(Blueprints.PREVIEW_TRACE, request)
         this.trace = trace
         placement = trace.placement
         if (!placement!!.valid()) {
             say(placement!!.reason)
             return
         }
-        traceAnchor =
-            if (request.shape == TraceShape.LINE && !trace.cells.isEmpty()) trace.cells.last()
-            else to
+        traceAnchor = if (shape == TraceShape.LINE) trace.cells.lastOrNull() ?: to else to
         tracePlacedAt = to
         if (trace.cells.isEmpty()) {
             feedback = ""
             updatePreview()
             return
         }
-        val count = useCases.execute(Blueprints.PLACE_TRACE, request).size
-        changed()
+        val count = session.order(Blueprints.PLACE_TRACE, request).size
+        refreshMap()
         feedback = if (count == 1) "Se colocó 1 plano." else "Se colocaron " + count + " planos."
     }
 
@@ -1644,7 +1354,7 @@ internal class ColonyGame(
         if (draft == null) {
             val proposal = RoomPlan(from, to)
             val check =
-                useCases.execute(Blueprints.PREVIEW_ROOM, RoomRequest(world, proposal, null))
+                session.query(Blueprints.PREVIEW_ROOM) { RoomRequest(it, proposal, null) }
             if (!check.valid()) {
                 say(check.reason)
                 return
@@ -1656,7 +1366,7 @@ internal class ColonyGame(
             return
         }
         try {
-            buildingId = useCases.execute(Blueprints.PLACE_ROOM, RoomRequest(world, draft, to))
+            buildingId = session.order(Blueprints.PLACE_ROOM) { RoomRequest(it, draft, to) }
         } catch (rejection: IllegalArgumentException) {
             say(rejection.message!!)
             return
@@ -1664,7 +1374,7 @@ internal class ColonyGame(
         roomDraft = null
         selected = to
         tool = Tool.INSPECT
-        changed()
+        refreshMap()
         feedback = "Plano del cuarto colocado."
         hud()
     }
@@ -1752,8 +1462,7 @@ internal class ColonyGame(
                 when (screen) {
                     Screen.HOME -> Gdx.app.exit()
                     Screen.COLONY -> saveScreen("")
-                    Screen.SAVE,
-                    Screen.LEAVE -> {
+                    Screen.SAVE -> {
                         feedback = ""
                         hud()
                     }
@@ -1903,7 +1612,7 @@ internal class ColonyGame(
         if (width <= 0 || height <= 0) return
         display.restoreBoundsOnResize()
         updateViewport(width, height)
-        updateDisplayOptions()
+        menus.updateDisplayOptions()
     }
 
     private fun updateViewport(width: Int, height: Int) {
@@ -1939,8 +1648,6 @@ internal class ColonyGame(
         private const val FEEDBACK_SECONDS = 8f
         private val FEEDBACK_COLOR = Color.valueOf(Theme.GOLD)
         private val BLOCKED_COLOR = Color.valueOf(Theme.ALERT)
-        private const val MENU_WIDTH = 430
-        private const val DISPLAY_OPTIONS_HEIGHT = 74
 
         private fun shiftHeld(): Boolean {
             return Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT) ||

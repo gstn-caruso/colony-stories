@@ -93,31 +93,18 @@ internal class FeatureUseCasesTest {
     }
 
     @Test
-    fun givenRegisteredPlaybackWhenSessionStartsThenFramesAdvanceOnlyAfterResuming() {
-        val useCases = UseCases()
-        Playback.register(useCases)
-        val world = newColony("Bosque", 113)
-        useCases.execute(Playback.START_SESSION, Unit)
+    fun playbackKeepsItsOwnPauseAndSpeed() {
+        val playback = Playback()
+        assertEquals(Playback.Status(true, 1), playback.status)
+        assertEquals(0, playback.ticksFor(1f))
 
-        assertEquals(
-            Playback.Status(true, 1),
-            useCases.execute(Playback.STATUS, Unit),
-        )
-        assertEquals(
-            0,
-            useCases.execute(Playback.ADVANCE_FRAME, Playback.Frame(world, 1f)),
-        )
-        useCases.execute(Playback.TOGGLE_PAUSE, Unit)
-        useCases.execute(Playback.CYCLE_SPEED, Unit)
-        assertEquals(
-            10,
-            useCases.execute(Playback.ADVANCE_FRAME, Playback.Frame(world, 1f)),
-        )
-        useCases.execute(Playback.PAUSE, Unit)
-        assertEquals(
-            Playback.Status(true, 2),
-            useCases.execute(Playback.STATUS, Unit),
-        )
+        playback.togglePause()
+        playback.cycleSpeed()
+        assertEquals(10, playback.ticksFor(1f))
+        assertEquals(Playback.Status(true, 1), Playback().status)
+
+        playback.pause()
+        assertEquals(Playback.Status(true, 2), playback.status)
     }
 
     @Test

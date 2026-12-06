@@ -1,5 +1,6 @@
 package com.colonystories.desktop.inspection
 
+import com.colonystories.desktop.game.ColonyQueries
 import com.colonystories.simulation.animals.HenSnapshot
 import com.colonystories.simulation.colony.ColonySnapshot
 import com.colonystories.simulation.colony.ColonySnapshot.Building
@@ -9,18 +10,17 @@ import com.colonystories.simulation.map.Cell
 import com.colonystories.simulation.map.MapSnapshot
 import com.colonystories.simulation.map.Terrain
 import com.colonystories.simulation.world.WorldSnapshot
-import com.colonystories.simulation.world.WorldState
-import com.colonystories.usecases.UseCases
 import com.colonystories.usecases.construction.Blueprints
 import com.colonystories.usecases.construction.Blueprints.ClearanceRequest
 import com.colonystories.usecases.construction.Blueprints.RoomProbe
+import com.colonystories.usecases.construction.Blueprints.SalvageRequest
 import com.colonystories.usecases.economy.ReadEconomy
 import com.colonystories.usecases.economy.ReadEconomy.ForageRequest
 import com.colonystories.usecases.economy.ReadEconomy.Goods
 import com.colonystories.usecases.economy.ReadEconomy.RockRequest
 
 /** Prepara las descripciones del terreno, los animales y las construcciones seleccionadas. */
-internal class MapSelectionDetails(private val useCases: UseCases) {
+internal class MapSelectionDetails {
     fun cellTitle(cell: Cell, map: MapSnapshot, resources: ReadEconomy.View): String {
         resources.plotAt(cell)?.let { return it.kind.label }
         return when {
@@ -47,32 +47,24 @@ internal class MapSelectionDetails(private val useCases: UseCases) {
     fun building(
         site: Building,
         selected: Cell?,
-        world: WorldState,
-        colony: ColonySnapshot,
+        queries: ColonyQueries,
+        snapshot: WorldSnapshot,
         resources: ReadEconomy.View,
         tradeStatus: String,
     ): String {
-        val blockage =
-            useCases.execute(Blueprints.BLOCKAGE, ClearanceRequest(world, site.id))
+        val colony = checkNotNull(snapshot.colony)
+        val blockage = queries.query(Blueprints.BLOCKAGE) { ClearanceRequest(it, site.id) }
         val status = if (blockage.isEmpty()) "" else "\n" + blockage
         val door = doorText(colony.doors[site.id])
         val dismantled: Int? = colony.dismantling.get(site.id)
         if (dismantled != null) {
             val hens = if (site.type == BuildingType.COOP) "\n" + coopText(site, colony, resources) else ""
-            return ("Desmontaje · " +
-                dismantled +
-                " / " +
-                site.definition.dismantleWork +
-                "\nRecuperación · " +
-                site.definition.salvage +
-                " de " +
-                site.material().label +
-                (if (site.delivered == 0) ""
-                else
-                    "\nMaterial de reparación · " + site.delivered + " de " + site.material().label) +
-                door +
-                status +
-                hens)
+            val recovered = queries.query(Blueprints.SALVAGE) { SalvageRequest(it, site.id) }
+                .entries.joinToString(" y ") { (material, units) ->
+                    "$units de ${snapshot.catalog.items.getValue(material).label}"
+                }
+            return "Desmontaje · $dismantled / ${site.definition.dismantleWork}" +
+                "\nRecuperación · $recovered" + door + status + hens
         }
         if (!site.complete) {
             return ("Material entregado · " +
@@ -88,7 +80,7 @@ internal class MapSelectionDetails(private val useCases: UseCases) {
                 status)
         }
         if (site.type.isFloor) return "Piso terminado" + storageText(selected, resources)
-        if (site.type == BuildingType.BED) return bedText(site, world, colony) + status
+        if (site.type == BuildingType.BED) return bedText(site, queries, colony) + status
         if (site.type == BuildingType.WALL) return "Pared terminada" + status
         if (site.type == BuildingType.DOOR) return door.trimStart() + status
         val inside = site.layout().inside
@@ -130,7 +122,7 @@ internal class MapSelectionDetails(private val useCases: UseCases) {
             status)
     }
 
-    fun cell(cell: Cell, world: WorldState, snapshot: WorldSnapshot, resources: ReadEconomy.View): String {
+    fun cell(cell: Cell, queries: ColonyQueries, snapshot: WorldSnapshot, resources: ReadEconomy.View): String {
         val plot = resources.plotAt(cell)
         if (plot != null) {
             return (plot.status +
@@ -151,8 +143,7 @@ internal class MapSelectionDetails(private val useCases: UseCases) {
             return "Raciones por recolectar · ${bush.units}" + if (bush.marked) "\nRecolección marcada" else ""
         val rock = resources.rockAt(cell)
         if (rock != null) {
-            val blockage =
-                useCases.execute(ReadEconomy.ROCK_BLOCKAGE, RockRequest(world, cell))
+            val blockage = queries.query(ReadEconomy.ROCK_BLOCKAGE) { RockRequest(it, cell) }
             return buildString {
                 append("Rinde ${resources.rockStone} de piedra.")
                 if (rock.marked) append("\nExtracción marcada · ${rock.progress} / ${resources.quarryWork}")
@@ -164,7 +155,7 @@ internal class MapSelectionDetails(private val useCases: UseCases) {
             append("Casilla ${cell.x}, ${cell.y}")
             append(storageText(cell, resources))
             if (terrain == Terrain.GRASS || terrain == Terrain.SOIL) {
-                val forage = useCases.execute(ReadEconomy.FORAGE, ForageRequest(world, cell))
+                val forage = queries.query(ReadEconomy.FORAGE) { ForageRequest(it, cell) }
                 if (forage > 0 || checkNotNull(snapshot.colony).hens.isNotEmpty()) append("\nForraje disponible · $forage")
             }
         }
@@ -202,9 +193,9 @@ internal class MapSelectionDetails(private val useCases: UseCases) {
             (if (pile == null) "" else "\nPila · " + pile.units + " de " + pile.resource.label))
     }
 
-    private fun bedText(bed: Building, world: WorldState, colony: ColonySnapshot): String {
+    private fun bedText(bed: Building, queries: ColonyQueries, colony: ColonySnapshot): String {
         val foot = bed.layout().footprint.first()
-        val room: Int = useCases.execute(Blueprints.ROOM_SIZE, RoomProbe(world, foot))
+        val room = queries.query(Blueprints.ROOM_SIZE) { RoomProbe(it, foot) }
         var status =
             if (room > 0) "Cuarto de " + room + " casillas\nLibre"
             else "Necesita un cuarto cerrado con puerta"

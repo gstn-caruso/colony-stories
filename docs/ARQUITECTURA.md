@@ -43,13 +43,13 @@ al lanzador de libGDX. `HeadlessMain.kt` inyecta las mismas implementaciones de
 su propia distribución. La de consola se compila desde `src/headlessLauncher`
 de `application` y su classpath incluye persistencia y los casos de uso sin libGDX.
 
-Las operaciones de escritorio declaran sus claves, entradas y resultados en
-el paquete de la funcionalidad. `UseCases` despacha cada clave a su operación
-registrada. Por ejemplo, `Designations` aplica órdenes sobre recursos y
-`ReadEconomy` consulta acopios y cultivos sobre una instantánea ya capturada.
-El hilo de juego modifica el mundo. En escritorio, `ColonySession` coordina
-la reproducción, las vistas capturadas y el guardado de la partida activa.
-El trabajador recibe la instantánea y devuelve el resultado al hilo de juego.
+Las operaciones de escritorio declaran sus entradas y resultados en el paquete
+de la funcionalidad. `UseCases` distingue las órdenes de las consultas al
+registrarlas. En escritorio, `ColonySession` posee el mundo activo y aplica las
+órdenes en el hilo de juego. Al aplicar una orden refresca la vista y decide
+cuándo ofrecer el nuevo estado al escritor. `ColonyMenus` presenta la fundación,
+la recuperación y la pausa. El escritor recibe la instantánea y devuelve el
+resultado al hilo de juego.
 El panel de habitantes prepara las listas, los cupos de oficio y la crónica
 a partir de una instantánea de la partida.
 `ColonyHeader` presenta los indicadores y emite las acciones de la barra superior.
@@ -72,6 +72,7 @@ en `Colony`.
 | `ColonyTrade` | Votación comercial, carga y llegada del envío, y reacciones de los colonos |
 | `ProfessionAssignments` | Cupos de oficio y asignación de vacantes |
 | `WorkReservations` | Reservas que corresponden a los trabajos activos |
+| `WorkSelection` | Puntuación de trabajos disponibles, desempate y razones de la elección |
 | `ColonyNavigation` | Búsquedas por colono y caché de costos de viaje |
 | `ColonySocial` | Confianza, conversaciones y crónica acotada |
 | `Flock` | Instintos, movimiento y producción de las gallinas |
@@ -381,13 +382,13 @@ Bruno; los diálogos se consideran una ampliación posterior dentro de la iterac
 
 ## Persistencia
 
-La simulación genera una instantánea en un límite consistente de tick, una vez
-cerradas las consecuencias. La instantánea copia los datos mutables necesarios
-para continuar, incluidos arrays del mapa y colecciones. Un único escritor de
-`persistence` guarda esa copia completa en H2 mediante sentencias preparadas y una
-transacción. El guardado se confirma después del commit. En escritorio,
-`ColonySaveWriter` ejecuta el adaptador en segundo plano y devuelve el resultado
-al hilo de juego.
+Al fundar, al llegar a un múltiplo del intervalo de autoguardado o al aplicar una
+orden en pausa, `ColonySession` ofrece un estado consistente a `ColonySaveWriter`.
+El intervalo predeterminado es de diez ticks y se puede configurar al iniciar
+el escritorio. El escritor confirma cambios en segundo plano y conserva el
+estado pendiente más reciente mientras escribe. El guardado manual y la salida
+esperan que se confirme el estado actual, aunque esté entre dos múltiplos.
+La copia que recibe el escritor aísla la transacción del mundo mutable.
 
 Cada partida tiene su archivo H2 `.mv.db`. Al guardar se usa `WRITE_DELAY=0` y
 se cierra la conexión al terminar la operación. Un fallo previo
@@ -402,15 +403,18 @@ instantáneas explícitas y no depende de JDBC, H2 ni bibliotecas gráficas.
 
 `WorldTables` guarda mapa, reloj, metadatos y órdenes programadas.
 `CatalogTables` guarda las reglas de la partida. `ColonyTables` coordina
-estructuras, recursos y habitantes junto con las tablas de navegación,
-memoria, relaciones, crónica y trueque. Las pilas tienen una sola tabla de
-origen y las reservas se vinculan a sus trabajos. La navegación conserva la
-búsqueda A*, el trayecto restante y el progreso del paso en curso.
+construcción, recursos, habitantes, inventario, trabajo, navegación,
+relaciones, crónica y trueque. El adaptador compara filas por identidad y
+aplica altas, cambios y bajas con sentencias preparadas en una transacción.
+`item_stacks` conserva la identidad de cada pila y `stack_locations` registra
+su ubicación. Antes de reasignar ubicaciones, la transacción libera las
+reservas y posiciones afectadas. La navegación conserva la búsqueda A*,
+el trayecto restante y el progreso del paso en curso.
 
 El primer guardado crea las tablas antes de iniciar la transacción de datos,
 porque H2 confirma DDL implícitamente. Al cargar se validan las referencias e
 invariantes y se reconstruyen los índices derivados, las habitaciones y los
-resultados de búsqueda por origen. El adaptador acepta solo el esquema 23 y
+resultados de búsqueda por origen. El adaptador acepta solo el esquema 24 y
 distingue un formato incompatible de una instantánea inconsistente.
 
 ## Rendimiento y evolución

@@ -4,6 +4,7 @@ import com.colonystories.simulation.colony.Colony
 import com.colonystories.simulation.colony.Colony.TraceShape
 import com.colonystories.simulation.construction.BuildingType
 import com.colonystories.simulation.construction.RoomPlan
+import com.colonystories.simulation.economy.Resource
 import com.colonystories.simulation.map.Cell
 import com.colonystories.simulation.world.WorldState
 import com.colonystories.usecases.UseCases
@@ -27,6 +28,8 @@ object Blueprints {
 
     data class ClearanceRequest(val world: WorldState, val buildingId: Long)
 
+    data class SalvageRequest(val world: WorldState, val buildingId: Long)
+
     data class TraceRequest(
         val world: WorldState,
         val type: BuildingType,
@@ -44,18 +47,19 @@ object Blueprints {
     )
 
     val PREVIEW = UseCases.Key<PlacementRequest, Colony.Placement>("construction.preview")
-    val PLACE = UseCases.Key<PlacementRequest, Long>("construction.place")
+    val PLACE = UseCases.Command<PlacementRequest, Long>("construction.place")
     val PREVIEW_ROOM = UseCases.Key<RoomRequest, Colony.Placement>("construction.previewRoom")
-    val PLACE_ROOM = UseCases.Key<RoomRequest, Long>("construction.placeRoom")
-    val ASSIGN_BED_OWNER = UseCases.Key<BedOwnership, Boolean>("construction.assignBedOwner")
+    val PLACE_ROOM = UseCases.Command<RoomRequest, Long>("construction.placeRoom")
+    val ASSIGN_BED_OWNER = UseCases.Command<BedOwnership, Boolean>("construction.assignBedOwner")
     val ROOM_SIZE = UseCases.Key<RoomProbe, Int>("construction.roomSize")
-    val CANCEL = UseCases.Key<Cancellation, Boolean>("construction.cancel")
+    val CANCEL = UseCases.Command<Cancellation, Boolean>("construction.cancel")
     val NEEDS_CLEARING = UseCases.Key<ClearanceRequest, Boolean>("construction.needsClearing")
     val PREVIEW_TRACE = UseCases.Key<TraceRequest, Colony.Trace>("construction.previewTrace")
-    val PLACE_TRACE = UseCases.Key<TraceRequest, List<Long>>("construction.placeTrace")
-    val SET_DOOR_OPEN = UseCases.Key<DoorRequest, Boolean>("construction.setDoorOpen")
-    val SET_DISMANTLING = UseCases.Key<DismantlingRequest, Boolean>("construction.setDismantling")
+    val PLACE_TRACE = UseCases.Command<TraceRequest, List<Long>>("construction.placeTrace")
+    val SET_DOOR_OPEN = UseCases.Command<DoorRequest, Boolean>("construction.setDoorOpen")
+    val SET_DISMANTLING = UseCases.Command<DismantlingRequest, Boolean>("construction.setDismantling")
     val BLOCKAGE = UseCases.Key<ClearanceRequest, String>("construction.blockage")
+    val SALVAGE = UseCases.Key<SalvageRequest, Map<Resource, Int>>("construction.salvage")
 
     fun register(useCases: UseCases) {
         useCases.register(PREVIEW) { it.world.colony().preview(it.type, it.origin, it.rotation) }
@@ -83,5 +87,6 @@ object Blueprints {
             else colony.cancelDismantling(it.buildingId)
         }
         useCases.register(BLOCKAGE) { it.world.colony().siteBlockage(it.buildingId) }
+        useCases.register(SALVAGE) { it.world.colony().salvageMaterials(it.buildingId) }
     }
 }

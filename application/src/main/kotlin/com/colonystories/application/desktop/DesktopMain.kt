@@ -11,11 +11,30 @@ import com.colonystories.usecases.economy.Designations
 import com.colonystories.usecases.economy.ReadEconomy
 import com.colonystories.usecases.economy.Trade
 import com.colonystories.usecases.inspection.Inspection
-import com.colonystories.usecases.playback.Playback
+import com.colonystories.usecases.saves.AutosaveInterval
 import kotlin.io.path.Path
 
 fun main(args: Array<String>) {
-    launchDesktop(Path(args.firstOrNull() ?: "saves"), desktopUseCases())
+    val options = DesktopOptions.parse(args)
+    launchDesktop(options.directory, desktopUseCases(), options.autosaveTicks)
+}
+
+private data class DesktopOptions(val directory: java.nio.file.Path, val autosaveTicks: Long) {
+    companion object {
+        fun parse(args: Array<String>): DesktopOptions {
+            val prefix = "--autosave-ticks="
+            val (intervals, directories) = args.partition { it.startsWith(prefix) }
+            require(intervals.size <= 1 && directories.size <= 1 && directories.none { it.startsWith("--") }) {
+                "Uso: desktop [carpeta-de-partidas] [--autosave-ticks=N]"
+            }
+            val interval = intervals.singleOrNull()?.let { option ->
+                requireNotNull(option.removePrefix(prefix).toLongOrNull()?.takeIf { it > 0L }) {
+                    "--autosave-ticks requiere un entero positivo."
+                }
+            } ?: AutosaveInterval.DEFAULT_TICKS
+            return DesktopOptions(Path(directories.singleOrNull() ?: "saves"), interval)
+        }
+    }
 }
 
 internal fun desktopUseCases(): UseCases = UseCases().also { useCases ->
@@ -26,5 +45,4 @@ internal fun desktopUseCases(): UseCases = UseCases().also { useCases ->
     Trade.register(useCases)
     Inspection.register(useCases)
     Colonists.register(useCases)
-    Playback.register(useCases)
 }

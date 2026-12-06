@@ -9,8 +9,8 @@ object Colonists {
 
     data class ProfessionSlots(val world: WorldState, val role: Role, val slots: Int)
 
-    val ASSIGN_ROLE = UseCases.Key<RoleRequest, Boolean>("roles.assign")
-    val SET_PROFESSION_SLOTS = UseCases.Key<ProfessionSlots, Boolean>("roles.setProfessionSlots")
+    val ASSIGN_ROLE = UseCases.Command<RoleRequest, Boolean>("roles.assign")
+    val SET_PROFESSION_SLOTS = UseCases.Command<ProfessionSlots, Boolean>("roles.setProfessionSlots")
 
     fun register(useCases: UseCases) {
         useCases.register(ASSIGN_ROLE) { it.world.colony().assign(it.personId, it.role) }

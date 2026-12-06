@@ -30,13 +30,13 @@ object Designations {
 
     data class Removal(val world: WorldState, val cell: Cell)
 
-    val MARK_TREES = UseCases.Key<AreaRequest, Effects>("economy.markTrees")
-    val MARK_BUSHES = UseCases.Key<AreaRequest, Effects>("economy.markBushes")
-    val MARK_ROCKS = UseCases.Key<AreaRequest, Effects>("economy.markRocks")
-    val ADD_STOCKPILES = UseCases.Key<StockRequest, Effects>("economy.addStockpiles")
-    val CLEAR = UseCases.Key<AreaRequest, Effects>("economy.clear")
-    val PLANT = UseCases.Key<PlantRequest, Effects>("economy.plant")
-    val REMOVE_PLANTING = UseCases.Key<Removal, Boolean>("economy.removePlanting")
+    val MARK_TREES = UseCases.Command<AreaRequest, Effects>("economy.markTrees")
+    val MARK_BUSHES = UseCases.Command<AreaRequest, Effects>("economy.markBushes")
+    val MARK_ROCKS = UseCases.Command<AreaRequest, Effects>("economy.markRocks")
+    val ADD_STOCKPILES = UseCases.Command<StockRequest, Effects>("economy.addStockpiles")
+    val CLEAR = UseCases.Command<AreaRequest, Effects>("economy.clear")
+    val PLANT = UseCases.Command<PlantRequest, Effects>("economy.plant")
+    val REMOVE_PLANTING = UseCases.Command<Removal, Boolean>("economy.removePlanting")
 
     data class Area(val from: Cell, val to: Cell, val map: MapSnapshot) {
         internal fun cells(): List<Cell> = buildList {

@@ -8,6 +8,7 @@ import com.colonystories.simulation.map.Cell
 import com.colonystories.simulation.world.WorldSnapshot
 import com.colonystories.simulation.world.WorldState
 import com.colonystories.usecases.content.InitialContent
+import com.colonystories.usecases.saves.AutosaveInterval
 import com.colonystories.usecases.saves.SaveRepository
 import com.sun.management.ThreadMXBean
 import java.lang.management.ManagementFactory
@@ -19,8 +20,9 @@ import jdk.jfr.Recording
 import jdk.jfr.consumer.RecordedFrame
 import jdk.jfr.consumer.RecordingFile
 import kotlin.math.ceil
+import kotlin.system.measureNanoTime
 
-/** Mide la simulación y comprueba que cada población produzca el mismo estado entre repeticiones. */
+/** Mide los ticks y las escrituras periódicas, y verifica el estado final al recuperar. */
 internal object MvpBenchmark {
     private const val WARMUP_TICKS = 120
     private const val MEASURED_TICKS = 600
@@ -60,8 +62,8 @@ internal object MvpBenchmark {
             }
             val file = output.resolve("colonia-$population.mv.db")
             val recordedState = checkNotNull(final)
-            repository.save(file, recordedState)
-            check(repository.load(file) == recordedState) { "La colonia $population cambió durante el guardado" }
+            val autosave = AutosaveInterval()
+            val saves = measureAutosaves(initial, recordedState, file, repository, autosave)
             timings.sort()
             val median = (timings[(timings.size - 1) / 2] + timings[timings.size / 2]) / 2.0
             val p95 = timings[ceil(timings.size * .95).toInt() - 1] / 1_000_000.0
@@ -71,8 +73,38 @@ internal object MvpBenchmark {
                 "%2d habitantes | mediana %.3f ms | p95 %.3f ms | media %.3f ms | %d bytes/tick | H2 %d bytes",
                 population, median / 1_000_000.0, p95, mean, allocation / timings.size, Files.size(file),
             ))
+            println(String.format(
+                Locale.ROOT, "   H2 cada %d ticks | %d escrituras | p95 %.3f ms",
+                autosave.ticks, saves.size, saves[ceil(saves.size * .95).toInt() - 1] / 1_000_000.0,
+            ))
             println("   JFR: ${profile(initial, output.resolve("colonia-$population.jfr"))}")
         }
+    }
+
+    private fun measureAutosaves(
+        initial: WorldSnapshot,
+        expected: WorldSnapshot,
+        file: Path,
+        repository: SaveRepository,
+        autosave: AutosaveInterval,
+    ): List<Long> {
+        val world = WorldState.restore(initial)
+        world.advanceTicks(WARMUP_TICKS.toLong())
+        var state = world.snapshot()
+        repository.save(file, state)
+        val timings = mutableListOf<Long>()
+        while (state.tick < expected.tick) {
+            val untilCheckpoint = autosave.untilNext(state.tick)
+            val ticks = minOf(untilCheckpoint, expected.tick - state.tick)
+            world.advanceTicks(ticks)
+            state = world.snapshot()
+            if (ticks == untilCheckpoint) timings.add(measureNanoTime { repository.save(file, state) })
+            else repository.save(file, state)
+        }
+        check(state == expected && repository.load(file) == expected) {
+            "La colonia ${expected.name} cambió durante la medición del autoguardado."
+        }
+        return timings.sorted()
     }
 
     private fun prepare(population: Int, catalog: ContentCatalog): WorldSnapshot {
