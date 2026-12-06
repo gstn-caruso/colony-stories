@@ -14,8 +14,8 @@ los controles y las pruebas se describen en el [README](README.md).
 - El esquema inicial H2 versión 1 usa `world_metadata`, `map_cells` y `pending_commands`.
 - Se verificaron instantáneas independientes, reproducción, continuidad después
   de cargar, reemplazo completo, rollback y rechazo de partidas inconsistentes.
-- El repositorio actual es síncrono; la cola de guardado en segundo plano queda
-  pendiente para M4. La captura ya produce una copia independiente del mundo.
+- En M0, la escritura era síncrona y la captura ya producía una copia
+  independiente del mundo. El escritor de escritorio se incorporó en M4.
 - Los comandos para ejecutar y probar están en el [README](README.md#verificación-y-módulos).
 
 ## Objetivo del producto
@@ -123,15 +123,22 @@ embebido. Cada partida o ranura usa un archivo, por ejemplo
 `saves/partida-001.mv.db`. Las actualizaciones por tick
 operan sobre las estructuras de Kotlin en memoria; la base almacena instantáneas.
 
-Flujo objetivo de guardado; el paso a un escritor de fondo sigue pendiente en M4:
+El escritorio usa el mismo flujo para el guardado manual y el automático.
 
-1. Capturar una instantánea consistente al terminar un tick, copiando también los
-   arrays y las colecciones mutables que seguirá usando el mundo activo.
-2. Entregarla a un único escritor en segundo plano, con una cola acotada.
+1. Pausar la simulación y capturar una instantánea independiente en el último
+   tick completado.
+2. Entregarla a un único escritor en segundo plano. Un pedido de cierre durante
+   un guardado espera esa misma escritura.
 3. Escribir toda la instantánea en una transacción, usando sentencias preparadas
    y operaciones por lotes. Confirmar el guardado solo después de `COMMIT`.
 4. Ante fallo previo a la confirmación, revertir la transacción y conservar el
    último estado confirmado. Los guardados iniciales fallidos no se ofrecen como válidos.
+
+Cerrar la ventana o elegir **Salir del juego** guarda en el archivo de la colonia
+activa y cierra al recibir la confirmación. Si falla, la colonia queda en pausa y
+se puede reintentar. **Volver al inicio** da la opción de guardar o descartar los
+cambios. **Recuperar partida** muestra un registro por archivo con la fecha y hora
+local del último guardado, con segundos. **Continuar** abre el más reciente en pausa.
 
 El adaptador inicial abre conexiones embebidas con `WRITE_DELAY=0` al guardar y
 las cierra al terminar cada operación. La copia o exportación se coordina después
@@ -299,8 +306,10 @@ ventana alcanza el mismo estado lógico al llegar al mismo tick.
 - [x] Definir `SaveRepository` y el adaptador H2 embebido, con versión fijada.
 - [x] Definir instantáneas inmutables iniciales y metadatos de esquema y contenido.
 - [ ] Verificar los paquetes finales en las plataformas de escritorio objetivo.
-- [ ] Capturar copias independientes en un límite de tick y guardarlas mediante
+- [x] Capturar copias independientes en un límite de tick y guardarlas mediante
       un único escritor en segundo plano, sin consultar el mundo mutable durante la escritura.
+- [x] Guardar automáticamente al cerrar el juego y verificar el reintento tras un fallo.
+- [x] Ordenar las partidas por la fecha de su último guardado y restaurarlas en pausa.
 - [ ] Guardar reloj, IDs, entidades, roles, intenciones, trabajos, reservas, planes,
       necesidades y todos los estados aleatorios.
 - [ ] Guardar mapa modificado, dimensiones, semilla, pisos, estructuras, puertas,
@@ -312,7 +321,7 @@ ventana alcanza el mismo estado lógico al llegar al mismo tick.
 - [ ] Agregar restricciones de cantidades, ubicación y referencias de las nuevas entidades.
 - [x] Escribir instantáneas completas del estado inicial en una transacción, con sentencias preparadas
       y lotes; confirmar éxito después del commit y cerrar la conexión.
-- [x] Verificar que un fallo durante la escritura conserva el último guardado confirmado.
+- [x] Verificar que un fallo durante la escritura conserva el último guardado confirmado y su fecha.
 - [x] Rechazar versiones de esquema o contenido incompatibles antes de reemplazar datos.
 - [ ] Implementar migraciones cuando existan nuevas versiones compatibles y definir su política.
 
@@ -441,7 +450,7 @@ propuestas, además de la revisión de la crónica.
 - Frecuencia base de ticks y frecuencias de cada sistema: medir en M0–M2.
 - Umbrales de hambre y cansancio, prioridades de roles e instintos: ajustar en M1–M5.
 - Formato del contenido declarativo y ampliaciones y migraciones del esquema H2: resolver en M4.
-- Cola acotada de guardado en segundo plano y validación de paquetes por plataforma: M4.
+- Validación de paquetes por plataforma: M4.
 - Tamaño de mapa, costos de terreno y presupuestos de búsqueda: medir en M2 y M6.
 - Estilo visual e interfaz definitiva: después de validar el circuito de M3.
 - Escala final y nivel de detalle social por habitante: después de M6.
