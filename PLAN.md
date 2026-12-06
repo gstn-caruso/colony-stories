@@ -292,11 +292,13 @@ ventana alcanza el mismo estado lógico al llegar al mismo tick.
 - [x] Crear el módulo `persistence`, dependiente de `simulation`.
 - [x] Definir `SaveRepository` y el adaptador H2 embebido, con versión fijada.
 - [x] Definir instantáneas inmutables iniciales y metadatos de esquema y contenido.
-- [ ] Verificar los paquetes finales en las plataformas de escritorio objetivo.
+- [x] Verificar los paquetes finales en las plataformas de escritorio objetivo.
   - [x] Linux x64. Fundar una colonia, cerrar la ventana y recuperarla en pausa.
   - [x] Ejecutar el lanzador de Windows x64 con Temurin para Windows bajo Wine 10.0
         y completar el mismo recorrido.
-  - [ ] Repetir el recorrido en Windows x64 nativo.
+  - [x] Windows x64 nativo con Temurin 25 y Mesa llvmpipe. Verificar el bloqueo
+        entre dos instancias y recuperar en pausa el último tick tras `WM_CLOSE`.
+        [Ejecución de Windows](https://github.com/gstn-caruso/colony-stories/actions/runs/47678669560/job/146174316909)
 - [x] Capturar copias independientes en un límite de tick y guardarlas mediante
       un único escritor en segundo plano, sin consultar el mundo mutable durante la escritura.
 - [x] Guardar automáticamente desde la fundación, en un intervalo configurable y

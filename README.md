@@ -301,10 +301,12 @@ La distribución queda en `application/build/install/desktop/`, incluye las
 bibliotecas nativas de libGDX y necesita un JDK 25. En Linux ejecutá
 `bin/desktop`. En Windows x64 ejecutá `bin\desktop.bat`.
 
-Se verificó el paquete instalado en Linux x86-64 y el lanzador de Windows x64
-con Temurin x64 para Windows bajo Wine 10.0. En ambos se fundó una colonia, se
-cerró la ventana para autoguardar y se recuperó la partida en pausa. Queda
-pendiente repetir la prueba en Windows x64 nativo.
+Se verificó el paquete instalado en Linux x86-64 y con Temurin x64 para Windows
+bajo Wine 10.0. En Windows x64 nativo, GitHub Actions ejecuta `desktop.bat` con
+Temurin 25 y Mesa llvmpipe. Una segunda instancia comprueba el aviso de bloqueo
+y, tras cerrar la primera con `WM_CLOSE`, recupera la colonia en pausa en el
+último tick alcanzado, antes del siguiente autoguardado por intervalo.
+[Ejecución de Windows](https://github.com/gstn-caruso/colony-stories/actions/runs/47678669560/job/146174316909)
 
 ## Arte local y derechos de autor
 
