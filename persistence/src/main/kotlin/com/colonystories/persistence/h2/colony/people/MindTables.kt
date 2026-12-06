@@ -86,6 +86,9 @@ internal object MindTables {
             collectTrace(decisions, person.id, Decision.RATION, mind.ration)
             collectTrace(decisions, person.id, Decision.WORK, mind.work)
             collectTrace(decisions, person.id, Decision.REST, mind.rest)
+            collectTrace(decisions, person.id, Decision.FAMILY, mind.family)
+            collectTrace(decisions, person.id, Decision.ARMY, mind.army)
+            collectTrace(decisions, person.id, Decision.SCHOOL, mind.school)
         }
     }
 
@@ -167,6 +170,9 @@ internal object MindTables {
                             traces.get(MindState.Decision.WORK),
                             traces.get(MindState.Decision.REST),
                             dynamics,
+                            traces[Decision.FAMILY],
+                            traces[Decision.ARMY],
+                            traces[Decision.SCHOOL],
                         ),
                     )
                 }

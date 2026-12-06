@@ -6,11 +6,13 @@ import com.badlogic.gdx.graphics.g2d.BitmapFont
 import com.badlogic.gdx.graphics.g2d.TextureRegion
 import com.badlogic.gdx.math.Rectangle
 import com.colonystories.desktop.art.PixelArt
+import com.colonystories.desktop.art.SettlerDress
 import com.colonystories.desktop.ui.Theme
 import com.colonystories.simulation.colony.Colony
 import com.colonystories.simulation.colony.Colony.Placement
 import com.colonystories.simulation.colony.ColonySnapshot
 import com.colonystories.simulation.colony.ColonySnapshot.Building
+import com.colonystories.simulation.colony.population.Population
 import com.colonystories.simulation.colony.ColonySnapshot.DoorState
 import com.colonystories.simulation.construction.BuildingType
 import com.colonystories.simulation.construction.RoomPlan
@@ -181,6 +183,10 @@ internal class MapPainter(
                     rect(b, x(c), y(c), tile, 1f, "26392c38")
                     rect(b, x(c), y(c), 1f, tile, "26392c38")
                 }
+                if (c == colony.army.yard) {
+                    rect(b, x(c), y(c), tile, tile, "7997bd52")
+                    outline(b, c, "a1c2ee", 2f)
+                }
                 val filter = economy.stockpileAt(c)
                 if (filter != null) {
                     val tint =
@@ -306,9 +312,10 @@ internal class MapPainter(
                 for ((index, p) in settlers.withIndex()) {
                     if (selectedId == p.id) outline(b, c, "ffdf93", 2f)
                     val offset = settlerOffset(index, settlers.size)
+                    val dress = SettlerDress.forResident(colony, p.id, calendar.day.date)
                     sprite(
                         b,
-                        art.settlerPortrait(p.id),
+                        art.settlerPortrait(p.gender, dress),
                         x(c) + tile * .12f + offset,
                         y(c) + tile * .05f,
                         tile * .77f,
@@ -337,7 +344,7 @@ internal class MapPainter(
                     val height = if (sharing) .85f else 1f
                     val tint = if (soldier.attacking) "ffb196" else "ffffff"
                     sprite(
-                        b, art.valleySoldier, x(c) + tile * offset, y(c) + tile * .05f,
+                        b, art.valleySoldier(soldier.id), x(c) + tile * offset, y(c) + tile * .05f,
                         tile * width, tile * height, color(tint),
                     )
                 }
@@ -475,7 +482,12 @@ internal class MapPainter(
     }
 
     private fun drawExterior(b: Batch, site: Building, door: DoorState) {
-        buildingSprite(b, site.type, site.origin, site.rotation, Color.WHITE, site.definition)
+        val tint = when (site.type) {
+            BuildingType.FAMILY_HOME -> color("efd0bb")
+            BuildingType.SCHOOL -> color("bccee8")
+            else -> Color.WHITE
+        }
+        buildingSprite(b, site.type, site.origin, site.rotation, tint, site.definition)
         if (!scenery) outline(b, site.layout().door, if (door.open()) "a8ca99" else "b58f6e", 2f)
         if (site.needsRepair()) outline(b, site.layout().door, "f9a263", 3f)
     }
@@ -568,8 +580,9 @@ internal class MapPainter(
             site.rotation,
             Color.WHITE,
         )
-        if (site.type == BuildingType.CABIN) {
-            for (c in layout.inside) sprite(
+        if (site.type == BuildingType.CABIN || site.type == BuildingType.FAMILY_HOME) {
+            val beds = if (site.type == BuildingType.FAMILY_HOME) layout.inside.take(Population.FAMILY_PLACES) else layout.inside
+            for (c in beds) sprite(
                 b,
                 art.berth,
                 x(c) + tile * .15f,
@@ -577,6 +590,13 @@ internal class MapPainter(
                 tile * .7f,
                 tile * .85f,
             )
+        }
+        if (site.type == BuildingType.SCHOOL) {
+            for ((index, seat) in layout.inside.withIndex()) {
+                val inset = if (index == 0) .12f else .22f
+                rect(b, x(seat) + tile * inset, y(seat) + tile * .32f, tile * (1 - 2 * inset), tile * .32f, "6f4b35")
+                rect(b, x(seat) + tile * inset, y(seat) + tile * .51f, tile * (1 - 2 * inset), tile * .13f, "b7946b")
+            }
         }
         if (site.needsRepair()) outline(b, door, "f9a263", 3f)
     }

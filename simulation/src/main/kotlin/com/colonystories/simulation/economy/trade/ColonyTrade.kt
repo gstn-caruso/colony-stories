@@ -84,7 +84,7 @@ internal class ColonyTrade(
             operational && route?.partner == VALLE_DEL_SAUCE && embargo != null && conflict.reliefPostId != postId,
             post != null && conflict.tension >= Tension.WARNING,
             post?.condition == 0,
-            terms, largeCargo,
+            terms, largeCargo, site?.condition,
         )
     }
 
@@ -156,6 +156,7 @@ internal class ColonyTrade(
         seed: Long,
         load: TradeLoad,
     ): TradePolitics.Vote? {
+        if (people.size < 2) return null
         val offer = offer(postId, partner, people, tick, load)
         if (!offer.canVote || reserve !in 0..(offer.freeRations - offer.terms.rations)) return null
         val considerJuncoConcern = partner == PASO_DEL_JUNCO && conflict.tension != Tension.CALM
@@ -257,8 +258,13 @@ internal class ColonyTrade(
         )
     }
 
-    fun advance(tick: Long, allocateId: () -> Long, returnCargo: (PendingReturn) -> Unit) {
-        advanceConflict(tick, allocateId)
+    fun advance(
+        tick: Long,
+        allocateId: () -> Long,
+        returnCargo: (PendingReturn) -> Unit,
+        intercept: (TradeConflict.Raid, Long) -> Boolean,
+    ) {
+        advanceConflict(tick, allocateId, intercept)
         advanceShipment(tick, allocateId, returnCargo)
         val embargo = activeEmbargo() ?: return
         if (tick == embargo.reopensAt) {
@@ -274,7 +280,7 @@ internal class ColonyTrade(
         }
     }
 
-    private fun advanceConflict(tick: Long, allocateId: () -> Long) {
+    private fun advanceConflict(tick: Long, allocateId: () -> Long, intercept: (TradeConflict.Raid, Long) -> Boolean) {
         var next = conflict
         if (next.juncoSuspendedUntil == tick) next = next.copy(juncoSuspendedUntil = null)
         if (next.reliefPostId != null && !canOfferRelief(tick)) next = next.copy(reliefPostId = null)
@@ -282,7 +288,7 @@ internal class ColonyTrade(
             val tension = if (next.tension == Tension.WARNING) Tension.PROTEST else Tension.CALM
             next = next.copy(tension = tension, coolsAt = if (tension == Tension.CALM) null else tick + TradeConflict.QUIET_TICKS)
         }
-        next = raid.advance(next, tick, allocateId)
+        next = raid.advance(next, tick, allocateId, intercept)
         if (next !== conflict) conflict = next
     }
 

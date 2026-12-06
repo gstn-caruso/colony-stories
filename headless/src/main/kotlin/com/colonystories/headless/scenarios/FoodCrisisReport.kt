@@ -82,10 +82,11 @@ internal object FoodCrisisReport {
                 events.add(Event(frame.tick, "${meal.person} comió una ración."))
             }
             for (entry in colony.chronicle) {
-                if (entry.tick != frame.tick) continue
+                if (entry.tick != frame.tick || entry is ChronicleEntry.Milestone) continue
                 val actor = people.getValue(entry.actorId).name
                 val other = people.getValue(entry.otherId).name
                 val description = when (entry) {
+                    is ChronicleEntry.Milestone -> continue
                     is ChronicleEntry.Talk -> {
                         val outcome = if (entry.agreed) "estuvieron de acuerdo" else "discreparon"
                         "$actor y $other charlaron sobre ${entry.topic.label.lowercase()} y $outcome."

@@ -21,8 +21,7 @@ object WorldCalendar {
     private val RAIN_ON_WET_DAY = intArrayOf(14, 14, 12, 13, 9, 9, 7, 11, 9, 10, 11, 10)
 
     fun at(tick: Long, seed: Long): Reading {
-        val minute = tickOfDay(tick) * MINUTES_PER_DAY / TICKS_PER_DAY
-        return Reading(day(dayIndex(tick), seed), LocalTime.of(minute / 60, minute % 60))
+        return Reading(day(dayIndex(tick), seed), time(tick))
     }
 
     fun dayIndex(tick: Long): Long {
@@ -31,6 +30,13 @@ object WorldCalendar {
 
     private fun tickOfDay(tick: Long): Int {
         return (tick % TICKS_PER_DAY + START_TICK_OF_DAY).toInt() % TICKS_PER_DAY
+    }
+
+    fun date(tick: Long): LocalDate = START_DATE.plusDays(dayIndex(tick))
+
+    fun time(tick: Long): LocalTime {
+        val minute = tickOfDay(tick) * MINUTES_PER_DAY / TICKS_PER_DAY
+        return LocalTime.of(minute / 60, minute % 60)
     }
 
     fun day(index: Long, seed: Long): Day {

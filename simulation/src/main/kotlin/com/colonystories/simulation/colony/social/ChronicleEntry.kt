@@ -8,6 +8,18 @@ sealed interface ChronicleEntry {
     val actorTrustChange: Int
     val otherTrustChange: Int
 
+    data class Milestone(
+        override val tick: Long,
+        val kind: Kind,
+        override val actorId: Long,
+    ) : ChronicleEntry {
+        override val otherId: Long get() = 0
+        override val actorTrustChange: Int get() = 0
+        override val otherTrustChange: Int get() = 0
+
+        enum class Kind { ARRIVAL, BIRTH, ADULTHOOD, MILITARY_VICTORY }
+    }
+
     data class Talk(
         override val tick: Long,
         override val actorId: Long,

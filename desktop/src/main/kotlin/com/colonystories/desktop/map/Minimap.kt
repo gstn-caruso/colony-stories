@@ -104,7 +104,8 @@ internal class Minimap(private val camera: MapPainter, private val pixel: Textur
             batch.setColor(
                 if (site.complete)
                     when (site.type) {
-                        BuildingType.CABIN -> CABIN
+                        BuildingType.CABIN, BuildingType.FAMILY_HOME -> CABIN
+                        BuildingType.SCHOOL -> DEPOT
                         BuildingType.DEPOT -> DEPOT
                         BuildingType.COOP -> COOP
                         BuildingType.TRADE_POST -> TRADE_POST

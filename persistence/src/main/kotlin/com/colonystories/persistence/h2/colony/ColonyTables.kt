@@ -5,6 +5,7 @@ import com.colonystories.persistence.h2.colony.construction.StructureTables
 import com.colonystories.persistence.h2.colony.inventory.InventoryTables
 import com.colonystories.persistence.h2.colony.navigation.NavigationTables
 import com.colonystories.persistence.h2.colony.people.PeopleTables
+import com.colonystories.persistence.h2.colony.people.PopulationTables
 import com.colonystories.persistence.h2.colony.resources.ColonyResourceTables
 import com.colonystories.persistence.h2.colony.social.ChronicleTables
 import com.colonystories.persistence.h2.colony.social.RelationshipTables
@@ -17,6 +18,8 @@ import com.colonystories.persistence.h2.colony.work.WorkTables
 import com.colonystories.persistence.h2.jdbc.Columns
 import com.colonystories.persistence.h2.jdbc.RowChanges
 import com.colonystories.simulation.colony.ColonySnapshot
+import com.colonystories.simulation.colony.army.Army
+import com.colonystories.simulation.colony.population.Population
 import com.colonystories.simulation.content.ContentCatalog
 import com.colonystories.simulation.economy.trade.NeighborInventory
 import com.colonystories.simulation.economy.trade.TradeRelations
@@ -46,10 +49,10 @@ internal object ColonyTables {
         }
         InventoryTables.create(db)
         WorkTables.create(db)
-        upgradeTradeSchema(db)
+        upgradeSchema(db)
     }
 
-    fun upgradeTradeSchema(db: Connection) {
+    fun upgradeSchema(db: Connection) {
         db.createStatement().use { sql ->
             TradeTable.upgrade(sql)
             TradePoliticsTables.upgrade(sql)
@@ -59,6 +62,9 @@ internal object ColonyTables {
             TradeConflictTables.create(sql)
             TradeRouteTable.create(sql)
             TradeTable.createLoadingCrew(sql)
+            PeopleTables.addGender(sql)
+            PopulationTables.create(sql)
+            ChronicleTables.createMilestones(sql)
         }
     }
 
@@ -70,6 +76,7 @@ internal object ColonyTables {
         ColonyResourceTables.collect(changes, colony, width)
         StructureTables.collect(changes, colony, width)
         PeopleTables.collect(changes, colony.colonists, colony.professionSlots, width)
+        PopulationTables.collect(changes, colony.population, colony.army, width)
         NavigationTables.collect(changes, colony.navigation, width)
         RelationshipTables.collect(changes, colony)
         ChronicleTables.collect(changes, colony.chronicle)
@@ -96,6 +103,7 @@ internal object ColonyTables {
         hasTradeRoutes: Boolean,
         hasLoadingCrew: Boolean,
         hasTradePrecedents: Boolean,
+        hasPopulation: Boolean,
     ): ColonySnapshot? {
         db.createStatement().use { sql ->
             sql.executeQuery("SELECT world_id FROM colony").use { rows ->
@@ -106,7 +114,7 @@ internal object ColonyTables {
         val work = WorkTables.read(db, width, height)
         val land = ColonyResourceTables.read(db, width, height, catalog)
         val structures = StructureTables.read(db, width, height, catalog, inventory.materials)
-        val people = PeopleTables.read(db, width, height, inventory.cargo, work)
+        val people = PeopleTables.read(db, width, height, inventory.cargo, work, hasPopulation)
         val trade = TradeTable.read(db, inventory.trade, hasPartners, hasTradeConflict, hasLoadingCrew, width, height)
         val politics = TradePoliticsTables.read(db, width, height, hasPartners)
         val legacyRelations = if (hasPartners) TradeRelationsTables.read(db, hasEmbargoDeadline, hasTradeConflict) else {
@@ -118,8 +126,10 @@ internal object ColonyTables {
             )
         }
         val relations = if (hasTradeConflict) {
-            legacyRelations.copy(conflict = TradeConflictTables.read(db, width, height, hasTradePrecedents))
+            legacyRelations.copy(conflict = TradeConflictTables.read(db, width, height, hasTradePrecedents, hasPopulation))
         } else legacyRelations
+
+        val (population, army) = if (hasPopulation) PopulationTables.read(db, width, height) else Population() to Army()
 
         return ColonySnapshot(
             trees = land.trees,
@@ -137,12 +147,14 @@ internal object ColonyTables {
             navigation = NavigationTables.read(db, width, height),
             relationships = RelationshipTables.readRelationships(db),
             lastConversation = RelationshipTables.readConversation(db),
-            chronicle = ChronicleTables.read(db),
+            chronicle = ChronicleTables.read(db, hasPopulation),
             hens = HenTables.readHens(db, width, height),
             forageConsumed = HenTables.readForage(db, width, height),
             tradePact = trade,
             tradePolitics = politics,
             stockPriorities = inventory.priorities,
+            population = population,
+            army = army,
             tradeRelations = if (hasTradeRoutes) relations.copy(routes = TradeRouteTable.read(db)) else TradeRouteTable.migrate(relations, trade),
         )
     }

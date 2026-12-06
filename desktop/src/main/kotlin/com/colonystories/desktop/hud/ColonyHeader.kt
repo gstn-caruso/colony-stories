@@ -36,6 +36,7 @@ internal class ColonyHeader(
     private val dateAndSeason = ui.label("", ui.small, Theme.SOFT)
     private val clock = ui.label("", ui.button, Theme.WHITE)
     private val weather = ui.label("", ui.small, Theme.SOFT)
+    private val residents: TextButton
     private val play: TextButton
     private val speed: TextButton
 
@@ -43,7 +44,8 @@ internal class ColonyHeader(
         actor.add(Image(art.emblem)).size(22f, 30f).padRight(8f)
         val colonyName = ui.label(name, ui.hudTitle, Theme.WHITE).apply { setEllipsis(true) }
         actor.add(colonyName).minWidth(148f).prefWidth(158f).left().padRight(8f)
-        actor.add(ui.button("Habitantes · $inhabitants", residentsOpen) { onAction(Action.RESIDENTS) })
+        residents = ui.button("Habitantes · $inhabitants", residentsOpen) { onAction(Action.RESIDENTS) }
+        actor.add(residents)
             .height(34f).padRight(5f).getActor().pad(5f, 8f, 5f, 8f)
         actor.add(ui.button("Comercio", commerceOpen) { onAction(Action.COMMERCE) })
             .height(34f).padRight(8f).getActor().pad(5f, 8f, 5f, 8f)
@@ -67,6 +69,8 @@ internal class ColonyHeader(
     }
 
     fun update(reading: Reading, resources: ReadEconomy.View, playback: Playback.Status, inhabitants: Int) {
+        val people = "Habitantes · $inhabitants"
+        if (!people.contentEquals(residents.text)) residents.setText(people)
         val day = reading.day
         val conditions = when {
             day.rainMm > 0 -> "${day.rainMm} mm de lluvia"

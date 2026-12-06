@@ -90,6 +90,16 @@ internal class MapSelectionDetails {
             use = tradeStatus + storageText(selected, resources)
         } else if (site.type == BuildingType.COOP) {
             use = coopText(site, colony, resources)
+        } else if (site.type == BuildingType.SCHOOL) {
+            val group = colony.colonists.filter { it.job.buildingId == site.id && it.position == it.job.destination }
+            val teacher = group.firstOrNull { it.job.reason == ColonySnapshot.JobReason.TEACHING }
+            val students = group.count { it.job.reason == ColonySnapshot.JobReason.STUDYING }
+            val staff = teacher?.let { "Docencia · ${it.name}" } ?: "Sin docente en el aula"
+            use = "Clases de 08:00 a 17:00\n$staff\nEstudiantes en clase · $students / 5"
+        } else if (site.type == BuildingType.FAMILY_HOME) {
+            val family = colony.population.households.values.firstOrNull { it.homeId == site.id }
+            val names = family?.adults?.joinToString(" y ") { id -> colony.colonists.first { it.id == id }.name }
+            use = "Vivienda familiar · 5 plazas\n" + (names ?: "Disponible para un matrimonio")
         } else if (site.type == BuildingType.CABIN) {
             val occupants: Int = colony.colonists.count { it.position in inside }
             use = "Plazas ocupadas: " + occupants + " / 2"

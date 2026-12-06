@@ -18,11 +18,15 @@ internal data class DecisionStory(val headline: String, val explanation: String 
                 Decision.RATION -> DecisionStory("Todavía no tuvo que decidir qué hacer con la última porción.")
                 Decision.WORK -> DecisionStory("Todavía no eligió un trabajo.")
                 Decision.REST -> DecisionStory("Todavía no tuvo que decidir si parar a descansar.")
+                Decision.FAMILY -> DecisionStory("Todavía no tomó decisiones sobre formar un hogar o cuidar a su familia.")
+                Decision.ARMY -> DecisionStory("Todavía no tuvo tareas en la guarnición.")
+                Decision.SCHOOL -> DecisionStory("Todavía no participó en una clase.")
             }
             return when (decision) {
                 Decision.RATION -> previousFood(trace)
                 Decision.WORK -> work(trace)
                 Decision.REST -> rest(trace)
+                Decision.FAMILY, Decision.ARMY, Decision.SCHOOL -> DecisionStory(trace.outcome, trace.preconscious)
             }
         }
 

@@ -187,6 +187,11 @@ internal class TradeInspector(private val ui: Theme) {
         }
         return buildList {
             add(header)
+            offer.postCondition?.let { add("Estado del puesto · ${it / 100} %") }
+            if (offer.garrisonAssigned) add("Defensores en posición · ${offer.defendersInPosition}")
+            if (offer.partner == TradePartner.PASO_DEL_JUNCO && (offer.embargo != null || offer.risksEmbargo)) {
+                add(offer.conflict.nextDispatchRisk())
+            }
             offer.restriction?.let { add(it.description(snapshot)) }
             if (!route.readyForLargeShipments) {
                 add("Entregas completadas · ${route.completedShipments} / ${TradeRoute.DELIVERIES_FOR_LARGE_SHIPMENTS} para ampliar")

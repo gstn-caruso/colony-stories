@@ -171,7 +171,7 @@ internal class ColonistInspector(
     }
 
     fun updateStatus(person: Colonist, activity: Activity, economy: ReadEconomy.View) {
-        summaryRole.setText(person.role.label)
+        summaryRole.setText("${person.gender.label} · ${person.role.label}")
         task.setText(activity.description)
         optionalText(
             reasonRow,

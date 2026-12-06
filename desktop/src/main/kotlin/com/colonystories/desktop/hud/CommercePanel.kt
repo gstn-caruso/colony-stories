@@ -4,10 +4,10 @@ import com.badlogic.gdx.graphics.Color
 import com.badlogic.gdx.scenes.scene2d.ui.Cell as TableCell
 import com.badlogic.gdx.scenes.scene2d.ui.Label
 import com.badlogic.gdx.scenes.scene2d.ui.Table
-import com.colonystories.desktop.inspection.JUNCO_RAID_RISK
 import com.colonystories.desktop.inspection.JUNCO_WARNING
 import com.colonystories.desktop.inspection.description
 import com.colonystories.desktop.inspection.precedentsDescription
+import com.colonystories.desktop.inspection.nextDispatchRisk
 import com.colonystories.desktop.inspection.tradeDateAndTime
 import com.colonystories.desktop.inspection.tradeTravelTime
 import com.colonystories.desktop.ui.Theme
@@ -69,12 +69,12 @@ internal class CommercePanel(
         rows.add(posts).row()
     }
 
-    fun update(snapshot: WorldSnapshot) {
+    fun update(snapshot: WorldSnapshot, defendersInPosition: Int) {
         val colony = checkNotNull(snapshot.colony)
         updateShipment(colony, snapshot)
         updateRoutes(colony, snapshot)
         updateDiplomacy(colony, snapshot)
-        updatePosts(colony)
+        updatePosts(colony, defendersInPosition)
     }
 
     private fun updateShipment(colony: ColonySnapshot, snapshot: WorldSnapshot) {
@@ -152,11 +152,9 @@ internal class CommercePanel(
             colony.tradePolitics.activeReaction(person.id, snapshot.tick, conflict.tension)?.kind == JUNCO_CONCERN
         }
         val text = buildList {
+            if (colony.tradeRelations.embargo != null || colony.tradeRelations.valleyDispatched) add(conflict.nextDispatchRisk())
             conflict.precedentsDescription()?.let(::add)
             if (event.isNotEmpty()) add(event)
-            if (raid == null && conflict.tension != Tension.WARNING && conflict.nextJuncoDispatchTension == Tension.MOBILIZED) {
-                add(JUNCO_RAID_RISK)
-            }
             if (concerned.isNotEmpty()) add("Preocupación en el puesto del Junco · ${concerned.joinToString { it.name }}")
         }.joinToString("\n")
         if (text.contentEquals(diplomacy.text)) return
@@ -165,7 +163,7 @@ internal class CommercePanel(
         diplomacyRow.padBottom(if (text.isEmpty()) 0f else 8f)
     }
 
-    private fun updatePosts(colony: ColonySnapshot) {
+    private fun updatePosts(colony: ColonySnapshot, defendersInPosition: Int) {
         val current = colony.buildings.filter { it.type == BuildingType.TRADE_POST }.map { site ->
             val status = when {
                 site.id in colony.dismantling -> "En desmontaje"
@@ -174,7 +172,13 @@ internal class CommercePanel(
                 site.needsRepair() -> "Necesita reparación"
                 else -> "En servicio"
             }
-            Post(site.id, site.origin, status, colony.tradeRelations.routes[site.id])
+            val condition = if (site.complete) " · ${site.condition / 100} %" else ""
+            val garrison = when {
+                colony.army.postId != site.id -> ""
+                defendersInPosition == 0 -> "\nGuarnición asignada · sin defensores en posición"
+                else -> "\nDefensores en posición · $defendersInPosition"
+            }
+            Post(site.id, site.origin, status + condition + garrison, colony.tradeRelations.routes[site.id])
         }
         if (current == displayedPosts) return
         displayedPosts = current

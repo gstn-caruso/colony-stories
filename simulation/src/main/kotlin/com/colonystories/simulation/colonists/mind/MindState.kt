@@ -21,6 +21,9 @@ private constructor(
     val work: Trace?,
     val rest: Trace?,
     val dynamics: Dynamics = Dynamics.EMPTY,
+    val family: Trace? = null,
+    val army: Trace? = null,
+    val school: Trace? = null,
 ) {
     /** Identified trait and the fate of the representation of keeping food for oneself. */
     data class Dynamics(
@@ -97,6 +100,9 @@ private constructor(
         RATION,
         WORK,
         REST,
+        FAMILY,
+        ARMY,
+        SCHOOL,
     }
 
     data class Trace(
@@ -145,6 +151,9 @@ private constructor(
             Decision.RATION -> copy(ration = trace)
             Decision.WORK -> copy(work = trace)
             Decision.REST -> copy(rest = trace)
+            Decision.FAMILY -> copy(family = trace)
+            Decision.ARMY -> copy(army = trace)
+            Decision.SCHOOL -> copy(school = trace)
         }
     }
 
@@ -154,6 +163,9 @@ private constructor(
                 Decision.RATION -> ration
                 Decision.WORK -> work
                 Decision.REST -> rest
+                Decision.FAMILY -> family
+                Decision.ARMY -> army
+                Decision.SCHOOL -> school
             }
         return if (trace == null) this else withTrace(decision, trace.withOutcome(event))
     }
@@ -290,6 +302,9 @@ private constructor(
             work: Trace?,
             rest: Trace?,
             dynamics: Dynamics = Dynamics.EMPTY,
+            family: Trace? = null,
+            army: Trace? = null,
+            school: Trace? = null,
         ): MindState =
             MindState(
                 immutableList(food),
@@ -300,6 +315,9 @@ private constructor(
                 work,
                 rest,
                 dynamics,
+                family,
+                army,
+                school,
             )
 
         const val FOOD_MEMORY_LIMIT: Int = 4

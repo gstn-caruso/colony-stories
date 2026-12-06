@@ -28,6 +28,8 @@ data class TradeConflict(
 
     val strikeDamagePercent: Int get() = (juncoDispatches - 3).coerceIn(0L, 5L).toInt() + 5
 
+    val nextDispatchDamagePercent: Int get() = (juncoDispatches - 2).coerceIn(0L, 5L).toInt() + 5
+
     data class Raid(
         val postId: Long,
         val mobilizedAt: Long,
@@ -42,7 +44,7 @@ data class TradeConflict(
             require(postId > 0 && mobilizedAt > 0 && entersAt > mobilizedAt)
             require(
                 if (enteredAt == null) endsAt == null && soldiers.isEmpty()
-                else enteredAt >= entersAt && endsAt != null && endsAt > enteredAt && soldiers.size == 2,
+                else enteredAt >= entersAt && endsAt != null && endsAt > enteredAt && soldiers.size in 1..2,
             ) { "Plazo o dotación de la incursión inválidos" }
         }
     }
@@ -52,14 +54,17 @@ data class TradeConflict(
         val position: Cell,
         val route: List<Cell>? = null,
         val nextStrikeAt: Long? = null,
+        val interceptions: Int = 0,
     ) {
+        init { require(interceptions in 0 until INTERCEPTIONS_TO_RETREAT) }
+
         val attacking: Boolean get() = nextStrikeAt != null
     }
 
     data class Event(val tick: Long, val kind: Kind) {
         enum class Kind {
             RELIEF_REQUESTED, RELIEF_OFFERED, PROTEST, WARNING, MOBILIZED, TROOPS_ENTERED,
-            AGREEMENT, POST_DISABLED, POST_REMOVED, TROOPS_WITHDREW, DISPATCH_DURING_RAID,
+            AGREEMENT, POST_DISABLED, POST_REMOVED, TROOPS_WITHDREW, DISPATCH_DURING_RAID, MILITARY_VICTORY, ACCESS_BLOCKED,
         }
     }
 
@@ -67,6 +72,7 @@ data class TradeConflict(
         copy(history = immutableList(history.takeLast(HISTORY_LIMIT - 1) + Event(tick, kind)))
 
     internal companion object {
+        const val INTERCEPTIONS_TO_RETREAT = 4
         const val QUIET_TICKS = 5L * WorldCalendar.TICKS_PER_DAY
         const val HISTORY_LIMIT = 32
     }

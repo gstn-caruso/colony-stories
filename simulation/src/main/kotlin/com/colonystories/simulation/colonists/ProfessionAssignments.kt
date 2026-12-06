@@ -9,6 +9,7 @@ internal class ProfessionAssignments(
     initialLimits: Map<Role, Int>,
     private val people: MutableMap<Long, Colonist>,
     private val seed: Long,
+    private val eligible: (Long) -> Boolean,
 ) {
     private val limits = EnumMap<Role, Int>(Role::class.java).apply { putAll(initialLimits) }
     val slots: Map<Role, Int> get() = limits
@@ -67,14 +68,14 @@ internal class ProfessionAssignments(
         }
     }
 
-    private fun fillProfessionVacancies(distanceToWork: (Colonist, Role) -> Int) {
+    fun fillProfessionVacancies(distanceToWork: (Colonist, Role) -> Int) {
         while (true) {
             var best: ProfessionCandidate? = null
             for (entry in limits.entries) {
                 val role: Role = entry.key
                 if (occupiedSlots(role) >= entry.value) continue
                 for (person in people.values) {
-                    if (person.role != Role.FREE) continue
+                    if (person.role != Role.FREE || !eligible(person.id)) continue
                     val distance = distanceToWork(person, role)
                     val candidate =
                         ProfessionCandidate(person, role, professionFit(person, role), distance)

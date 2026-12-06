@@ -100,17 +100,18 @@ class H2SaveRepository : SaveRepository {
                     ColonyTables.create(connection)
                 } else if (schema < SCHEMA_VERSION) {
                     // H2 commits DDL separately. The version and all save data still commit together below.
-                    ColonyTables.upgradeTradeSchema(connection)
+                    ColonyTables.upgradeSchema(connection)
                 }
                 connection.autoCommit = false
                 try {
-                    if (existingSave && CatalogTables.read(connection) != snapshot.catalog) {
+                    if (existingSave && CatalogTables.read(connection, allowLegacyDefinitions = schema < POPULATION_SCHEMA_VERSION) != snapshot.catalog) {
                         throw SaveException("El catálogo de la instantánea difiere del catálogo de la partida")
                     }
                     if (!existingSave) {
                         CatalogTables.clear(connection)
                         CatalogTables.write(connection, snapshot.catalog)
                     }
+                    if (schema != null && schema < POPULATION_SCHEMA_VERSION) CatalogTables.addPopulationDefinitions(connection)
                     val changes = RowChanges()
                     WorldTables.collect(changes, snapshot, SCHEMA_VERSION, CatalogTables.CONTENT_VERSION)
                     ColonyTables.collect(changes, snapshot.colony, snapshot.map.width)
@@ -167,7 +168,7 @@ class H2SaveRepository : SaveRepository {
                             val schema = row.getInt("schema_version")
                             val content = row.getInt("content_version")
                             verifyVersions(schema, content)
-                            val catalog = CatalogTables.read(connection)
+                            val catalog = CatalogTables.read(connection, allowLegacyDefinitions = schema < POPULATION_SCHEMA_VERSION)
                             val width = row.getInt("map_width")
                             val height = row.getInt("map_height")
                             val tick = row.getLong("world_tick")
@@ -191,6 +192,7 @@ class H2SaveRepository : SaveRepository {
                                         hasTradeRoutes = schema >= TRADE_ROUTES_SCHEMA_VERSION,
                                         hasLoadingCrew = schema >= TRADE_CREW_SCHEMA_VERSION,
                                         hasTradePrecedents = schema >= TRADE_PRECEDENTS_SCHEMA_VERSION,
+                                        hasPopulation = schema >= POPULATION_SCHEMA_VERSION,
                                     ),
                                     catalog,
                                     identifyStacks = false,
@@ -263,7 +265,8 @@ class H2SaveRepository : SaveRepository {
         private const val TRADE_ROUTES_SCHEMA_VERSION = 29
         private const val TRADE_CREW_SCHEMA_VERSION = 30
         private const val TRADE_PRECEDENTS_SCHEMA_VERSION = 31
-        private const val SCHEMA_VERSION = TRADE_PRECEDENTS_SCHEMA_VERSION
+        private const val POPULATION_SCHEMA_VERSION = 32
+        private const val SCHEMA_VERSION = POPULATION_SCHEMA_VERSION
         private const val TRADE_PARTNERS_SCHEMA_VERSION = 26
         private const val VALLEY_INVENTORY_SCHEMA_VERSION = 25
         private const val OLDEST_SCHEMA_VERSION = 24

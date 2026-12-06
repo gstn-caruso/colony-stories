@@ -320,6 +320,35 @@ pila conserva su ID al trasladarse entera a un lugar vacío, incluida la carga
 de un colono y el material entregado a una obra. Al dividirse, la porción
 separada recibe un ID nuevo. Una fusión conserva el ID de la pila receptora.
 
+## Familias, escuela y ejército
+
+En **Habitantes → Colonos** podés recibir dos adultos por semana si hay
+plazas de descanso accesibles y una ración de reserva por persona. Desde
+el mismo panel podés casar a dos adultos sin parentesco cercano cuando
+ambos tengan al menos 2 puntos de confianza mutua. Construí una **Vivienda
+familiar** desde **Refugio** para darles cinco plazas privadas. Con la
+vivienda, una plaza disponible y comida suficiente, el matrimonio puede
+iniciar una gestación de nueve meses. Un adulto lleva las raciones del
+bebé durante su primer año. La **Crónica** registra las llegadas, los
+nacimientos y el paso a la adultez al cumplir 18 años.
+
+Construí una **Escuela** desde **Servicios** y abrí un cupo de **Docencia**
+en **Habitantes → Oficios**. Un docente puede atender a cinco estudiantes
+de 6 a 17 años de 08:00 a 17:00. Las clases aportan experiencia civil al
+alcanzar la adultez. **Habitantes** muestra el género de cada persona.
+En el inspector de colonos, **Decisiones** muestra los motivos familiares,
+escolares y militares en el aparato psíquico.
+
+Desde **Habitantes → Ejército** podés alistar adultos, designar un patio
+en el mapa y asignar un puesto comercial. Cada recluta necesita dos
+unidades de madera del acopio y 360 ticks efectivos de práctica. Cuando
+el Valle moviliza una incursión, los soldados entrenados se posicionan
+junto al puesto. **Comercio** muestra la condición del puesto, los
+defensores en posición y el riesgo al despachar otro envío al Junco. La
+colonia puede seguir comerciando después de una victoria. Cada despacho
+después del tercero aumenta un punto porcentual el daño por golpe
+hasta llegar al 10 %.
+
 ## Guardar y recuperar
 
 Al fundar una colonia, el juego crea su archivo H2 (`.mv.db`) en `saves/`.
@@ -339,8 +368,8 @@ guardado confirmado. Los cambios que seguían en memoria pueden perderse.
 
 **Recuperar partida** muestra una entrada por partida, con la fecha y hora local
 del último guardado, incluidos los segundos. Las entradas aparecen de más
-reciente a más antigua. El juego abre partidas H2 de las versiones 24 a 31.
-El siguiente guardado exitoso actualiza las versiones anteriores a la 31.
+reciente a más antigua. El juego abre partidas H2 de las versiones 24 a 32.
+El siguiente guardado exitoso actualiza las versiones anteriores a la 32.
 Al cargar v24 o v25, el comercio previo queda atribuido a Valle del Sauce y Paso
 del Junco se incorpora con sus existencias iniciales. Los embargos ya iniciados
 en v26 conservan su plazo de cinco días y los de v27, su fecha guardada. Las
@@ -358,7 +387,10 @@ condiciones acordadas, el socio y las entregas de cada puesto, el embargo, la
 tensión, los antecedentes comerciales, los plazos y las rutas de los soldados
 durante una incursión. En las partidas anteriores a v31, los antecedentes se
 reconstruyen a partir de los despachos que quedaron registrados en la Crónica
-del conflicto y del nivel de tensión guardado.
+del conflicto y del nivel de tensión guardado. La versión 32 agrega géneros,
+fechas, matrimonios, gestaciones, escolaridad, instrucción y defensa. Los
+residentes de las versiones anteriores se cargan como adultos con un
+género inicial reproducible y un ejército vacío.
 También conserva las búsquedas pendientes, el trayecto restante y el avance de
 cada paso en curso de colonos y gallinas. La fecha y el clima se reconstruyen con
 el tick y la semilla.
