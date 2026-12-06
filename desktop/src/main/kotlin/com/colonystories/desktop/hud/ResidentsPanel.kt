@@ -7,6 +7,7 @@ import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane
 import com.badlogic.gdx.scenes.scene2d.ui.Table
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton
 import com.colonystories.desktop.art.PixelArt
+import com.colonystories.desktop.art.SettlerDress
 import com.colonystories.desktop.ui.Theme
 import com.colonystories.simulation.colony.ColonySnapshot
 import com.colonystories.simulation.colony.ColonySnapshot.Role
@@ -35,7 +36,7 @@ internal class ResidentsPanel(
     private var familyRows: Table? = null
     private var newArrival: Label? = null
     private var acceptArrival: TextButton? = null
-    private var knownResidents = emptyList<Long>()
+    private var knownResidents = emptyMap<Long, SettlerDress>()
     private var knownFamilies: FamilyView? = null
     private var inspectResident: (Long) -> Unit = {}
     private var marry: (Long, Long) -> Unit = { _, _ -> }
@@ -98,15 +99,16 @@ internal class ResidentsPanel(
         val roster = residentRows ?: return
         val colony = checkNotNull(snapshot.colony)
         val date = WorldCalendar.date(snapshot.tick)
-        val ids = colony.colonists.map { it.id }
-        if (ids != knownResidents) {
-            knownResidents = ids
+        val clothing = colony.colonists.associate { it.id to SettlerDress.forResident(colony, it.id, date) }
+        if (clothing != knownResidents) {
+            knownResidents = clothing
             roster.clear()
             residentNeeds.clear()
             for (person in colony.colonists) {
                 val needs = ui.label("", ui.small, Theme.SOFT)
                 residentNeeds[person.id] = needs
-                val row = ui.illustratedChoice(person.name, needs, art.settlerPortrait(person.id), false) {
+                val portrait = art.settlerPortrait(person.gender, clothing.getValue(person.id))
+                val row = ui.illustratedChoice(person.name, needs, portrait, false) {
                     inspectResident(person.id)
                 }
                 roster.add(row).growX().height(52f).padBottom(5f).row()

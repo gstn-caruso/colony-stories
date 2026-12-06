@@ -7,6 +7,7 @@ import com.badlogic.gdx.graphics.Texture
 import com.badlogic.gdx.graphics.g2d.TextureRegion
 import com.badlogic.gdx.utils.Disposable
 import com.badlogic.gdx.utils.GdxRuntimeException
+import com.colonystories.simulation.colony.ColonySnapshot.Gender
 import com.colonystories.simulation.construction.BuildingType
 import com.colonystories.simulation.map.Terrain
 import com.colonystories.usecases.economy.ReadEconomy.Goods
@@ -40,9 +41,12 @@ internal class PixelArt : Disposable {
     val ground: Array<Array<TextureRegion>>
     val trails: Array<TextureRegion>
     val forest: Array<TextureRegion>
-    private val settlers: Array<TextureRegion>
+    private val settlers: Map<SettlerDress, Map<Gender, TextureRegion>>
+    private val valleySoldiers: Map<Gender, TextureRegion>
 
-    fun settlerPortrait(id: Long): TextureRegion = settlers[((id - 1) % settlers.size).toInt()]
+    fun settlerPortrait(gender: Gender, dress: SettlerDress): TextureRegion = settlers.getValue(dress).getValue(gender)
+
+    fun valleySoldier(id: Long): TextureRegion = valleySoldiers.getValue(Gender.forFounder(id))
     val lettuces: Array<TextureRegion>
     val commands: EnumMap<CommandIcon, TextureRegion> =
         EnumMap<CommandIcon, TextureRegion>(CommandIcon::class.java)
@@ -66,8 +70,10 @@ internal class PixelArt : Disposable {
     val boulder: TextureRegion
     val stoneFloor: TextureRegion
     val tradePost: TextureRegion
-    val valleySoldier: TextureRegion
     val storageIcon: TextureRegion
+
+    private val alliedUniform = Uniform("324b76", "527eb9", "f1d17c")
+    private val opposingUniform = Uniform("812d36", "c75156", "f7aa83")
 
     init {
         ground =
@@ -77,8 +83,12 @@ internal class PixelArt : Disposable {
                 Array(8) { variant -> local ?: tile(terrain, variant) }
             }
         forest = arrayOf(conifer(false), conifer(true), broadleaf(false), broadleaf(true))
-        settlers = arrayOf(settler(false), settler(true))
-        valleySoldier = valleySoldier()
+        settlers = mapOf(
+            SettlerDress.CIVILIAN to Gender.entries.associateWith(::civilian),
+            SettlerDress.CHILD to Gender.entries.associateWith(::child),
+            SettlerDress.MILITARY to Gender.entries.associateWith { soldier(it, alliedUniform) },
+        )
+        valleySoldiers = listOf(Gender.FEMININE, Gender.MASCULINE).associateWith { soldier(it, opposingUniform) }
         logs = wood()
         berries = berries()
         bush = bush()
@@ -93,7 +103,7 @@ internal class PixelArt : Disposable {
         closedDoor = closedDoor()
         berth = bed()
         for (type in BuildingType.ROOFED) {
-                        val sprite = when (type) {
+            val sprite = when (type) {
                 BuildingType.FAMILY_HOME -> BuildingType.CABIN
                 BuildingType.SCHOOL -> BuildingType.DEPOT
                 else -> type
@@ -505,23 +515,87 @@ internal class PixelArt : Disposable {
         return finish(c)
     }
 
-    private fun settler(blue: Boolean): TextureRegion {
+    private fun civilian(gender: Gender): TextureRegion {
         val c = Canvas(18, 23)
         c.oval(1, 18, 16, 4, "37483980")
-        c.box(5, 14, 8, 7, "3d443d")
-        c.box(7, 17, 3, 4, "75815d")
+        c.box(5, 15, 8, 6, "3d443d")
         c.box(4, 20, 4, 2, "514437")
         c.box(10, 20, 4, 2, "514437")
-        c.box(4, 9, 10, 8, if (blue) "45676d" else "a05942")
-        c.box(5, 10, 7, 5, if (blue) "71a29e" else "d58556")
-        c.box(3, 13, 2, 3, "d69f75")
+        c.box(3, 12, 2, 4, "d69f75")
         c.box(13, 12, 2, 4, "edbd8c")
-        c.box(6, 3, 7, 7, "e6b689")
-        c.box(5, 4, 2, 5, "855d42")
-        c.box(11, 5, 1, 2, "514437")
-        c.box(4, 2, 10, 3, if (blue) "553f31" else "c5a25f")
-        c.box(6, 0, 6, 3, if (blue) "6d4a35" else "ead08b")
-        if (!blue) c.box(2, 4, 14, 2, "a67e48")
+        when (gender) {
+            Gender.MASCULINE -> {
+                c.box(4, 9, 10, 8, "345e68")
+                c.box(5, 10, 7, 5, "61929a")
+                c.box(5, 15, 7, 2, "735840")
+                c.box(6, 3, 7, 7, "e6b689")
+                c.box(5, 4, 2, 4, "855d42")
+                c.box(11, 6, 1, 2, "514437")
+                c.box(4, 2, 10, 3, "82643f")
+                c.box(6, 0, 6, 3, "b49059")
+                c.box(7, 4, 8, 1, "634d33")
+            }
+            Gender.FEMININE -> {
+                c.box(5, 9, 8, 7, "a4773f")
+                c.box(4, 15, 10, 4, "a4773f")
+                c.box(6, 11, 6, 7, "d8b76b")
+                c.box(5, 3, 8, 6, "e6b689")
+                c.box(4, 2, 8, 3, "674535")
+                c.box(4, 4, 2, 5, "674535")
+                c.box(3, 7, 2, 6, "89553d")
+                c.box(3, 12, 2, 1, "e4bc6d")
+                c.box(11, 5, 1, 2, "514437")
+            }
+            Gender.NON_BINARY -> {
+                c.box(4, 9, 10, 9, "515477")
+                c.box(6, 12, 7, 5, "8285a5")
+                c.box(5, 9, 7, 2, "d8aa6f")
+                c.box(7, 10, 2, 5, "d8aa6f")
+                c.box(6, 3, 7, 6, "e6b689")
+                c.box(5, 3, 2, 4, "513b36")
+                c.box(5, 2, 8, 2, "78604d")
+                c.box(7, 0, 4, 2, "78604d")
+                c.box(11, 5, 1, 2, "514437")
+            }
+        }
+        return finish(c)
+    }
+
+    private fun child(gender: Gender): TextureRegion {
+        val c = Canvas(18, 23)
+        c.oval(3, 19, 12, 3, "37483980")
+        c.box(6, 17, 2, 4, "655649")
+        c.box(10, 17, 2, 4, "655649")
+        c.box(6, 14, 6, 4, "e6b689")
+        c.box(5, 8, 8, 6, "edbd8c")
+        c.box(11, 10, 1, 2, "514437")
+        when (gender) {
+            Gender.MASCULINE -> {
+                c.box(5, 13, 8, 4, "527445")
+                c.box(6, 13, 6, 2, "97ad61")
+                c.box(4, 14, 2, 3, "a2794c")
+                c.box(5, 7, 7, 2, "63472f")
+                c.box(7, 6, 3, 2, "926545")
+            }
+            Gender.FEMININE -> {
+                c.box(6, 13, 6, 3, "755781")
+                c.box(5, 16, 8, 3, "755781")
+                c.box(7, 14, 4, 4, "b397c0")
+                c.box(5, 7, 8, 2, "553d36")
+                c.box(4, 8, 2, 6, "765442")
+                c.box(12, 8, 2, 5, "765442")
+                c.box(4, 12, 2, 1, "d8b4d5")
+                c.box(12, 11, 2, 1, "d8b4d5")
+            }
+            Gender.NON_BINARY -> {
+                c.box(5, 13, 8, 5, "6a623d")
+                c.box(6, 13, 6, 3, "c9a253")
+                c.box(9, 15, 1, 2, "f1d588")
+                c.box(5, 8, 2, 4, "504243")
+                c.box(6, 6, 6, 3, "6e5652")
+                c.box(8, 5, 2, 2, "6e5652")
+            }
+        }
         return finish(c)
     }
 
@@ -539,22 +613,43 @@ internal class PixelArt : Disposable {
         return finish(c)
     }
 
-    private fun valleySoldier(): TextureRegion {
+    private data class Uniform(val coat: String, val facing: String, val emblem: String)
+
+    private fun soldier(gender: Gender, uniform: Uniform): TextureRegion {
         val c = Canvas(18, 23)
-        c.oval(1, 19, 16, 4, "3a302a80")
-        c.box(5, 15, 8, 7, "3a3739")
-        c.box(5, 19, 3, 3, "60555a")
-        c.box(11, 19, 3, 3, "60555a")
-        c.box(4, 9, 11, 8, "693d44")
-        c.box(9, 10, 5, 5, "a75658")
-        c.box(5, 5, 8, 5, "bf8d6e")
-        c.box(4, 3, 10, 4, "59616a")
-        c.box(6, 1, 6, 3, "929aa0")
+        c.oval(1, 19, 16, 4, "34363780")
+        c.box(5, 15, 8, 7, "323a45")
+        c.box(5, 19, 3, 3, "58606a")
+        c.box(11, 19, 3, 3, "58606a")
+        c.box(4, 9, 11, 8, uniform.coat)
+        c.box(8, 10, 6, 5, uniform.facing)
+        c.box(5, 5, 8, 5, "d5a47e")
         c.box(11, 7, 1, 2, "433235")
-        c.box(1, 11, 7, 7, "3a353e")
-        c.box(2, 12, 5, 5, "ad6350")
-        c.box(4, 13, 1, 3, "e0b67f")
-        c.box(15, 2, 1, 16, "9d7a64")
+        when (gender) {
+            Gender.FEMININE -> {
+                c.box(6, 1, 6, 2, "a7b0bc")
+                c.box(4, 3, 10, 3, "64717f")
+                c.box(4, 5, 3, 5, "523d3b")
+                c.box(3, 8, 3, 5, "745149")
+                c.box(4, 12, 2, 1, uniform.emblem)
+            }
+            Gender.MASCULINE -> {
+                c.box(5, 1, 8, 2, "a7b0bc")
+                c.box(3, 3, 11, 4, "64717f")
+                c.box(4, 6, 2, 3, "64717f")
+            }
+            Gender.NON_BINARY -> {
+                c.box(6, 0, 4, 2, uniform.emblem)
+                c.box(5, 2, 8, 2, "a7b0bc")
+                c.box(4, 4, 10, 2, "64717f")
+                c.box(3, 6, 3, 3, "55423c")
+            }
+        }
+        c.box(1, 12, 7, 7, "323a45")
+        c.box(2, 13, 5, 5, uniform.facing)
+        c.box(4, 13, 1, 3, uniform.emblem)
+        c.box(3, 14, 3, 1, uniform.emblem)
+        c.box(15, 2, 1, 16, "96795f")
         c.box(15, 0, 1, 4, "cbd2d2")
         return finish(c)
     }

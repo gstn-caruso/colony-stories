@@ -6,6 +6,7 @@ import com.badlogic.gdx.graphics.g2d.BitmapFont
 import com.badlogic.gdx.graphics.g2d.TextureRegion
 import com.badlogic.gdx.math.Rectangle
 import com.colonystories.desktop.art.PixelArt
+import com.colonystories.desktop.art.SettlerDress
 import com.colonystories.desktop.ui.Theme
 import com.colonystories.simulation.colony.Colony
 import com.colonystories.simulation.colony.Colony.Placement
@@ -311,9 +312,10 @@ internal class MapPainter(
                 for ((index, p) in settlers.withIndex()) {
                     if (selectedId == p.id) outline(b, c, "ffdf93", 2f)
                     val offset = settlerOffset(index, settlers.size)
+                    val dress = SettlerDress.forResident(colony, p.id, calendar.day.date)
                     sprite(
                         b,
-                        art.settlerPortrait(p.id),
+                        art.settlerPortrait(p.gender, dress),
                         x(c) + tile * .12f + offset,
                         y(c) + tile * .05f,
                         tile * .77f,
@@ -342,7 +344,7 @@ internal class MapPainter(
                     val height = if (sharing) .85f else 1f
                     val tint = if (soldier.attacking) "ffb196" else "ffffff"
                     sprite(
-                        b, art.valleySoldier, x(c) + tile * offset, y(c) + tile * .05f,
+                        b, art.valleySoldier(soldier.id), x(c) + tile * offset, y(c) + tile * .05f,
                         tile * width, tile * height, color(tint),
                     )
                 }

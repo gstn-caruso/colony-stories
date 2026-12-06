@@ -1,7 +1,11 @@
 package com.colonystories.desktop.hud
 
+import com.badlogic.gdx.scenes.scene2d.ui.Image
 import com.badlogic.gdx.scenes.scene2d.ui.Label
 import com.badlogic.gdx.scenes.scene2d.ui.Table
+import com.badlogic.gdx.utils.Scaling
+import com.colonystories.desktop.art.PixelArt
+import com.colonystories.desktop.art.SettlerDress
 import com.colonystories.desktop.ui.Theme
 import com.colonystories.simulation.colony.army.Army
 import com.colonystories.simulation.construction.BuildingType
@@ -10,6 +14,7 @@ import com.colonystories.simulation.world.WorldSnapshot
 
 internal class ArmyPanel(
     private val ui: Theme,
+    private val art: PixelArt,
     scrollGutter: Float,
     private val chooseYard: () -> Unit,
     private val assignPost: (Long) -> Unit,
@@ -65,6 +70,9 @@ internal class ArmyPanel(
             for (person in roster) {
                 val isEnlisted = person.id in army.recruits
                 val row = ui.panel(Theme.ROW).pad(6f)
+                val dress = SettlerDress.forResident(colony, person.id, date)
+                val portrait = Image(art.settlerPortrait(person.gender, dress)).apply { setScaling(Scaling.fit) }
+                row.add(portrait).size(24f, 29f).padRight(4f)
                 row.add(ui.compactButton(person.name, false) { inspect(person.id) }).growX().height(29f).padRight(4f)
                 val action = if (isEnlisted) "Licenciar" else "Alistar"
                 row.add(ui.compactButton(action, false) {
@@ -73,7 +81,7 @@ internal class ArmyPanel(
                 if (isEnlisted) {
                     val detail = wrapped()
                     status[person.id] = detail
-                    row.add(detail).colspan(2).growX().padTop(4f).row()
+                    row.add(detail).colspan(3).growX().padTop(4f).row()
                 }
                 residents.add(row).growX().padBottom(4f).row()
             }

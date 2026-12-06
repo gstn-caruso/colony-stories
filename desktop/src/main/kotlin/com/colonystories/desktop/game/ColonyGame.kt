@@ -21,11 +21,13 @@ import com.badlogic.gdx.scenes.scene2d.ui.Label
 import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane
 import com.badlogic.gdx.scenes.scene2d.ui.Table
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton
+import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable
 import com.badlogic.gdx.utils.Align
 import com.badlogic.gdx.utils.Scaling
 import com.badlogic.gdx.utils.viewport.ScreenViewport
 import com.colonystories.desktop.art.PixelArt
 import com.colonystories.desktop.art.PixelArt.CommandIcon
+import com.colonystories.desktop.art.SettlerDress
 import com.colonystories.desktop.hud.description
 import com.colonystories.desktop.hud.ColonyHeader
 import com.colonystories.desktop.hud.ArmyPanel
@@ -148,6 +150,7 @@ internal class ColonyGame(
     private val selectionDetails = MapSelectionDetails()
     private lateinit var tradeInspector: TradeInspector
     private var colonistInspector: ColonistInspector? = null
+    private var inspectorPortrait: Image? = null
     private lateinit var map: MapPainter
     private lateinit var scenery: MapPainter
     private lateinit var minimap: Minimap
@@ -392,6 +395,7 @@ internal class ColonyGame(
         details = null
         tradeInspector.clearControls()
         colonistInspector = null
+        inspectorPortrait = null
         val residents = residentsView
         if (commerceOpen) {
             buildCommerce()
@@ -487,7 +491,7 @@ internal class ColonyGame(
             ResidentsView.PROFESSIONS -> content.professions(colonyView, snapshot.catalog, ::setProfessionSlots)
             ResidentsView.CHRONICLE -> content.chronicle()
             ResidentsView.ARMY -> ArmyPanel(
-                ui, SCROLL_GUTTER, ::chooseTrainingYard, ::assignDefense,
+                ui, art, SCROLL_GUTTER, ::chooseTrainingYard, ::assignDefense,
                 { changeMilitaryService(it, enlist = true) }, { changeMilitaryService(it, enlist = false) }, ::inspectPerson,
             ).also { armyPanel = it }.scroll
         }
@@ -588,12 +592,14 @@ internal class ColonyGame(
         val handle = dragHandle(panel, contextPosition)
         val titleLabel = ui.label(title, ui.hudTitle, Theme.WHITE).apply { setEllipsis(true) }
         val sprite = when {
-            personId != 0L -> art.settlerPortrait(personId)
+            personId != 0L -> portraitOf(currentPerson())
             tool == Tool.STOCK -> art.storageIcon
             else -> null
         }
         if (sprite != null) {
-            handle.add(Image(sprite).apply { setScaling(Scaling.fit) }).size(26f, 31f).padRight(8f)
+            val portrait = Image(sprite).apply { setScaling(Scaling.fit) }
+            if (personId != 0L) inspectorPortrait = portrait
+            handle.add(portrait).size(26f, 31f).padRight(8f)
         }
         handle.add(titleLabel).minWidth(0f).growX()
         heading.add(handle).grow()
@@ -1057,12 +1063,21 @@ internal class ColonyGame(
         }
     }
 
+    private fun portraitOf(person: Colonist) =
+        art.settlerPortrait(person.gender, SettlerDress.forResident(colonyView, person.id, reading.day.date))
+
     private fun updateInspector() {
         details?.setText(inspectorText())
         inspectorSubject?.setText(if (drawingRoom) "Plano activo · Cuarto" else "Plano activo · ${blueprint.label}")
 
         val inspector = colonistInspector ?: return
         val person = currentPerson()
+        inspectorPortrait?.let { portrait ->
+            val next = portraitOf(person)
+            if ((portrait.drawable as? TextureRegionDrawable)?.region !== next) {
+                portrait.drawable = TextureRegionDrawable(next)
+            }
+        }
         val position = person.position
         map.centerOn(position.x + .5f, position.y + .5f)
         when (inspector.section) {
