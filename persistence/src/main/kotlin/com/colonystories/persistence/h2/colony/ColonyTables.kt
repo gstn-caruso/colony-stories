@@ -8,6 +8,7 @@ import com.colonystories.persistence.h2.colony.people.PeopleTables
 import com.colonystories.persistence.h2.colony.resources.ColonyResourceTables
 import com.colonystories.persistence.h2.colony.social.ChronicleTables
 import com.colonystories.persistence.h2.colony.social.RelationshipTables
+import com.colonystories.persistence.h2.colony.trade.NeighborInventoryTable
 import com.colonystories.persistence.h2.colony.trade.TradePoliticsTables
 import com.colonystories.persistence.h2.colony.trade.TradeTable
 import com.colonystories.persistence.h2.colony.work.WorkTables
@@ -15,6 +16,7 @@ import com.colonystories.persistence.h2.jdbc.Columns
 import com.colonystories.persistence.h2.jdbc.RowChanges
 import com.colonystories.simulation.colony.ColonySnapshot
 import com.colonystories.simulation.content.ContentCatalog
+import com.colonystories.simulation.economy.trade.NeighborInventory
 import java.sql.Connection
 
 /** Ordena los cambios de los habitantes, sus recursos y sus vínculos. */
@@ -41,6 +43,7 @@ internal object ColonyTables {
         }
         InventoryTables.create(db)
         WorkTables.create(db)
+        NeighborInventoryTable.create(db)
     }
 
     fun collect(changes: RowChanges, colony: ColonySnapshot?, width: Int) {
@@ -57,11 +60,19 @@ internal object ColonyTables {
         HenTables.collect(changes, colony, width)
         TradeTable.collect(changes, colony.tradePact)
         TradePoliticsTables.collect(changes, colony.tradePolitics, width)
+        NeighborInventoryTable.collect(changes, colony.neighborInventory)
         InventoryTables.collect(changes, colony, width)
         WorkTables.collect(changes, colony.colonists, width)
     }
 
-    fun read(db: Connection, width: Int, height: Int, catalog: ContentCatalog): ColonySnapshot? {
+    fun read(
+        db: Connection,
+        width: Int,
+        height: Int,
+        catalog: ContentCatalog,
+        tick: Long,
+        hasNeighborInventory: Boolean,
+    ): ColonySnapshot? {
         db.createStatement().use { sql ->
             sql.executeQuery("SELECT world_id FROM colony").use { rows ->
                 if (!rows.next()) return null
@@ -72,6 +83,9 @@ internal object ColonyTables {
         val land = ColonyResourceTables.read(db, width, height, catalog)
         val structures = StructureTables.read(db, width, height, catalog, inventory.materials)
         val people = PeopleTables.read(db, width, height, inventory.cargo, work)
+        val trade = TradeTable.read(db, inventory.trade)
+        val neighborInventory = if (hasNeighborInventory) NeighborInventoryTable.read(db)
+            else NeighborInventory.fromLegacySave(trade, tick)
 
         return ColonySnapshot(
             trees = land.trees,
@@ -92,9 +106,10 @@ internal object ColonyTables {
             chronicle = ChronicleTables.read(db),
             hens = HenTables.readHens(db, width, height),
             forageConsumed = HenTables.readForage(db, width, height),
-            tradePact = TradeTable.read(db, inventory.trade),
+            tradePact = trade,
             tradePolitics = TradePoliticsTables.read(db, width, height),
             stockPriorities = inventory.priorities,
+            neighborInventory = neighborInventory,
         )
     }
 }

@@ -30,18 +30,21 @@ internal class ColonyTrade(
         private set
     var politics = state.tradePolitics
         private set
+    var neighborInventory = state.neighborInventory
+        private set
 
     fun offer(postId: Long, people: Collection<Colonist>): TradeOffer {
         val post = buildings[postId]
         val pact = pact
         if (post == null || post.type != BuildingType.TRADE_POST || !post.complete ||
             buildings.isDismantling(post) || !navigation.passable(post.origin)
-        ) return TradeOffer(0, pact, false)
+        ) return TradeOffer(0, pact, false, neighborInventory)
 
         val free = freeDepotRations(post.origin)
         val canVote = free >= TradePact.RATIONS && (pact == null || pact.received) &&
+            neighborInventory.hasWoodForTrade && neighborInventory.hasRoomForRations &&
             people.any { navigation.routesFrom(it.position).distance(post.origin) >= 0 }
-        return TradeOffer(free, pact, canVote)
+        return TradeOffer(free, pact, canVote, neighborInventory)
     }
 
     private fun freeDepotRations(origin: Cell, owner: Long = 0): Int {
@@ -130,20 +133,28 @@ internal class ColonyTrade(
         )
     }
 
+    fun finishDay() {
+        neighborInventory = neighborInventory.finishDay()
+    }
+
     fun advance(tick: Long, allocateStackId: () -> Long) {
         val pact = pact ?: return
         if (pact.received || pact.stagedRations != TradePact.RATIONS) return
         val destination = buildings.requireSite(pact.postId).origin
-        if (!navigation.passable(destination)) return
         val arrival = pact.arrivalTick
         if (arrival == null) {
-            if (freeDepotRations(destination) >= pact.reserve) {
+            if (navigation.passable(destination) && freeDepotRations(destination) >= pact.reserve) {
                 this.pact = pact.dispatch(tick, allocateStackId())
+                neighborInventory = neighborInventory.dispatch()
                 politics = politics.withDeparture(TradePolitics.Departure(tick, destination))
             }
             return
         }
-        if (tick >= arrival && economy.deliver(destination, Resource.WOOD, TradePact.WOOD, 0, TradePact.WOOD, pact.incomingId)) {
+        // The valley receives its rations at arrival even if the wood must wait at the local post.
+        if (tick == arrival) neighborInventory = neighborInventory.receive()
+        if (tick >= arrival && navigation.passable(destination) &&
+            economy.deliver(destination, Resource.WOOD, TradePact.WOOD, 0, TradePact.WOOD, pact.incomingId)
+        ) {
             this.pact = pact.copy(received = true, incomingId = 0)
         }
     }

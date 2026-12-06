@@ -11,11 +11,13 @@ import com.colonystories.simulation.construction.BuildingType
 import com.colonystories.simulation.economy.ItemStack
 import com.colonystories.simulation.economy.Resource
 import com.colonystories.simulation.economy.production.Bush
+import com.colonystories.simulation.economy.trade.NeighborInventory
 import com.colonystories.simulation.economy.trade.TradePact
 import com.colonystories.simulation.economy.trade.TradePolitics.Reaction
 import com.colonystories.simulation.map.Cell
 import com.colonystories.simulation.map.MapSnapshot
 import com.colonystories.simulation.map.Terrain
+import com.colonystories.simulation.world.WorldCalendar
 import com.colonystories.simulation.world.WorldCommand.SetTerrain
 import com.colonystories.simulation.world.WorldSnapshot
 import com.colonystories.simulation.world.WorldState
@@ -23,6 +25,7 @@ import com.colonystories.usecases.UseCases
 import com.colonystories.usecases.construction.Blueprints
 import com.colonystories.usecases.economy.Trade
 import java.nio.file.Path
+import java.sql.DriverManager
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -50,6 +53,7 @@ internal class TradeAcceptanceTest {
         advanceUntil(world) { world.colony().buildingAt(post)?.complete == true }
 
         assertEquals(16, useCases.execute(Trade.OFFER, request).freeRations)
+        assertEquals(NeighborInventory.INITIAL, useCases.execute(Trade.OFFER, request).neighborInventory)
         assertFalse(checkNotNull(vote(world, postId, reserve = 0)).approved)
         assertEquals(null, world.snapshot().colony!!.tradePact)
         assertTrue(checkNotNull(vote(world, postId, reserve = 6)).approved)
@@ -64,6 +68,7 @@ internal class TradeAcceptanceTest {
         val dispatched = world.snapshot()
         val arrival = checkNotNull(dispatched.colony!!.tradePact!!.arrivalTick)
         assertEquals(dispatched.tick + TradePact.TRAVEL_TICKS, arrival)
+        assertEquals(NeighborInventory(8, 0), dispatched.colony!!.neighborInventory)
         assertEquals(10, dispatched.colony!!.unitsAt(firstFood, Resource.FOOD) +
             dispatched.colony!!.unitsAt(secondFood, Resource.FOOD))
         assertFalse(useCases.execute(Trade.CANCEL, request))
@@ -72,9 +77,11 @@ internal class TradeAcceptanceTest {
         val inTransit = roundTrip(world, "viaje")
         verifyContinuation(world, inTransit, TradePact.TRAVEL_TICKS - 1)
         assertEquals(0, world.snapshot().colony!!.unitsAt(post, Resource.WOOD))
+        assertEquals(NeighborInventory(8, 0), world.snapshot().colony!!.neighborInventory)
         verifyContinuation(world, inTransit, 1)
         assertTrue(world.snapshot().colony!!.tradePact!!.received)
         assertEquals(TradePact.WOOD, world.snapshot().colony!!.unitsAt(post, Resource.WOOD))
+        assertEquals(NeighborInventory(8, 6), world.snapshot().colony!!.neighborInventory)
         advanceUntil(world) { world.snapshot().colony!!.piles.any { (cell, pile) ->
             cell != post && pile.importedWood > 0
         } }
@@ -123,12 +130,103 @@ internal class TradeAcceptanceTest {
         assertTrue(useCases.execute(Trade.CANCEL, request))
         assertEquals(staged, world.snapshot().colony!!.unitsAt(post, Resource.FOOD))
         assertEquals(null, world.snapshot().colony!!.tradePact)
+        assertEquals(NeighborInventory.INITIAL, world.snapshot().colony!!.neighborInventory)
         val resumed = roundTrip(world, "cancelado")
         verifyContinuation(world, resumed, TradePact.TRAVEL_TICKS)
         val state = world.snapshot().colony!!
         assertEquals(16, state.piles.values.filter { it.resource == Resource.FOOD }.sumOf { it.units } +
             state.colonists.filter { it.cargoType == Resource.FOOD }.sumOf { it.cargo })
         assertTrue(state.piles.values.none { it.resource == Resource.WOOD })
+        assertEquals(NeighborInventory.INITIAL, state.neighborInventory)
+    }
+
+    @Test
+    fun anOfferReopensAtTheDayChangeWhenTheValleyHasWoodAndRoom() {
+        for ((initial, afterProduction) in listOf(
+            NeighborInventory(6, 6) to NeighborInventory(8, 4),
+            NeighborInventory(8, 8) to NeighborInventory(10, 6),
+        )) {
+            val world = fixture(existingPost = true, neighborInventory = initial)
+            val request = Trade.Request(world, 4)
+            val offer = useCases.execute(Trade.OFFER, request)
+            assertEquals(initial, offer.neighborInventory)
+            assertFalse(offer.canVote)
+            assertEquals(null, vote(world, 4, reserve = 6))
+            val dayChange = (1L..WorldCalendar.TICKS_PER_DAY).first { WorldCalendar.dayIndex(it) == 1L }
+
+            world.advanceTicks(dayChange - 1)
+            assertFalse(useCases.execute(Trade.OFFER, request).canVote)
+            assertEquals(initial, world.snapshot().colony!!.neighborInventory)
+            world.advanceTicks(1)
+            assertEquals(afterProduction, useCases.execute(Trade.OFFER, request).neighborInventory)
+            assertTrue(useCases.execute(Trade.OFFER, request).canVote)
+            assertTrue(checkNotNull(vote(world, 4, reserve = 6)).approved)
+        }
+    }
+
+    @Test
+    fun dailyProductionUsesOnlyTheRationsAndStorageAvailable() {
+        val dayChange = (1L..WorldCalendar.TICKS_PER_DAY).first { WorldCalendar.dayIndex(it) == 1L }
+        for ((initial, afterProduction) in listOf(
+            NeighborInventory(6, 1) to NeighborInventory(7, 0),
+            NeighborInventory(15, 5) to NeighborInventory(16, 4),
+        )) {
+            val world = fixture(existingPost = true, neighborInventory = initial)
+            world.advanceTicks(dayChange + WorldCalendar.TICKS_PER_DAY)
+            assertEquals(afterProduction, world.snapshot().colony!!.neighborInventory)
+        }
+    }
+
+    @Test
+    fun theValleyReceivesRationsOnceEvenIfTheLocalPostIsBlocked() {
+        val world = fixture(existingPost = true)
+        val arrival = dispatch(world)
+        world.schedule(world.snapshot().tick + 10, SetTerrain(post.x, post.y, Terrain.WATER))
+        world.advanceTicks(20)
+        assertEquals(Terrain.WATER, world.snapshot().map.terrainAt(post.x, post.y))
+        val inTransit = roundTrip(world, "viaje al puesto bloqueado")
+
+        verifyContinuation(world, inTransit, arrival - world.snapshot().tick - 1)
+        assertEquals(NeighborInventory(8, 0), world.snapshot().colony!!.neighborInventory)
+        verifyContinuation(world, inTransit, 1)
+        assertEquals(NeighborInventory(8, 6), world.snapshot().colony!!.neighborInventory)
+        assertFalse(world.snapshot().colony!!.tradePact!!.received)
+        assertEquals(0, world.snapshot().colony!!.unitsAt(post, Resource.WOOD))
+
+        val blocked = roundTrip(inTransit, "madera retenida")
+        verifyContinuation(world, blocked, TradePact.TRAVEL_TICKS)
+        assertEquals(NeighborInventory(10, 4), world.snapshot().colony!!.neighborInventory)
+        assertFalse(world.snapshot().colony!!.tradePact!!.received)
+        for (session in listOf(world, blocked)) {
+            session.schedule(session.snapshot().tick + 1, SetTerrain(post.x, post.y, Terrain.GRASS))
+        }
+        verifyContinuation(world, blocked, 1)
+        assertEquals(TradePact.WOOD, world.snapshot().colony!!.unitsAt(post, Resource.WOOD))
+        assertTrue(world.snapshot().colony!!.tradePact!!.received)
+        assertEquals(NeighborInventory(10, 4), world.snapshot().colony!!.neighborInventory)
+    }
+
+    @Test
+    fun version24ReconstructsPendingShipmentsAndKeepsCompletedTradesAsHistory() {
+        val world = fixture(existingPost = true)
+        val arrival = dispatch(world)
+        val inTransit = migrateVersion24(world, "v24 en viaje")
+        assertEquals(NeighborInventory(8, 0), inTransit.snapshot().colony!!.neighborInventory)
+
+        for (session in listOf(world, inTransit)) {
+            session.schedule(arrival, SetTerrain(post.x, post.y, Terrain.WATER))
+        }
+        verifyContinuation(world, inTransit, TradePact.TRAVEL_TICKS)
+        val overdue = migrateVersion24(world, "v24 con puesto bloqueado")
+        assertEquals(NeighborInventory(8, 6), overdue.snapshot().colony!!.neighborInventory)
+        verifyContinuation(world, overdue, 1)
+
+        world.schedule(world.snapshot().tick + 1, SetTerrain(post.x, post.y, Terrain.GRASS))
+        world.advanceTicks(1)
+        val completed = migrateVersion24(world, "v24 con entrega completada").snapshot().colony!!
+        assertTrue(completed.tradePact!!.received)
+        assertEquals(world.snapshot().colony!!.tradePolitics, completed.tradePolitics)
+        assertEquals(NeighborInventory.INITIAL, completed.neighborInventory)
     }
 
     @Test
@@ -166,6 +264,7 @@ internal class TradeAcceptanceTest {
         hunger: Int = 0,
         role: Role = Role.HAUL,
         bushes: List<Cell> = emptyList(),
+        neighborInventory: NeighborInventory = NeighborInventory.INITIAL,
     ): WorldState {
         val map = MapSnapshot(18, 12, List(18 * 12) { Terrain.GRASS })
         val buildings = mutableListOf(finished(3, BuildingType.DEPOT, Cell(2, 2)))
@@ -182,6 +281,7 @@ internal class TradeAcceptanceTest {
             stockpiles = emptyMap(),
             buildings = buildings,
             colonists = listOf(worker(1, "Alba", firstFood, hunger, role), worker(2, "Bruno", Cell(14, 9), hunger, role)),
+            neighborInventory = neighborInventory,
         )
         return WorldState.restore(WorldSnapshot("Valle del Sauce", 0, 5, 42, 42, 1, map, emptyList(), colony))
     }
@@ -198,6 +298,33 @@ internal class TradeAcceptanceTest {
         val loaded = saves.load(file)
         assertEquals(world.snapshot(), loaded)
         return WorldState.restore(loaded)
+    }
+
+    private fun dispatch(world: WorldState): Long {
+        assertTrue(checkNotNull(vote(world, 4, reserve = 6)).approved)
+        advanceUntil(world) { world.snapshot().colony!!.tradePact!!.arrivalTick != null }
+        return checkNotNull(world.snapshot().colony!!.tradePact!!.arrivalTick)
+    }
+
+    private fun migrateVersion24(world: WorldState, name: String): WorldState {
+        val base = directory.resolve(name)
+        val file = directory.resolve("$name.mv.db")
+        saves.save(file, world.snapshot())
+        DriverManager.getConnection("jdbc:h2:file:$base", "sa", "").use { connection ->
+            connection.createStatement().use { sql ->
+                sql.execute("DROP TABLE trade_neighbor_inventory")
+                sql.executeUpdate("UPDATE world_metadata SET schema_version = 24")
+            }
+        }
+        assertTrue(saves.colonies(directory).any { it.file == file })
+        val legacy = saves.openForEditing(file).use { edit ->
+            val loaded = edit.load()
+            edit.save(loaded)
+            loaded
+        }
+        val migrated = saves.load(file)
+        assertEquals(legacy, migrated)
+        return WorldState.restore(migrated)
     }
 
     private fun advanceUntil(world: WorldState, resumed: WorldState? = null, condition: () -> Boolean) {

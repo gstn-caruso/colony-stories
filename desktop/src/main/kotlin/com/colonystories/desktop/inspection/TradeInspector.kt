@@ -5,6 +5,7 @@ import com.badlogic.gdx.scenes.scene2d.ui.Table
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton
 import com.colonystories.desktop.ui.Theme
 import com.colonystories.simulation.colony.Colony.TradeOffer
+import com.colonystories.simulation.economy.trade.NeighborInventory
 import com.colonystories.simulation.economy.trade.TradePact
 import com.colonystories.simulation.economy.trade.TradePolitics
 import com.colonystories.simulation.world.WorldCalendar
@@ -82,11 +83,13 @@ internal class TradeInspector(private val ui: Theme) {
                 color.a = if (isDisabled) .6f else 1f
             }
         }
+        val stock = offer.neighborInventory
         val header = "${TradePact.NEIGHBOR}\n${TradePact.RATIONS} raciones por ${TradePact.WOOD} de madera" +
+            "\nMadera del valle · ${stock.wood} / ${NeighborInventory.WOOD_CAPACITY}" +
+            "\nRaciones del valle · ${stock.rations} / ${NeighborInventory.RATION_CAPACITY}" +
             "\nRaciones libres en depósitos conectados · ${offer.freeRations}"
         val needed = (TradePact.RATIONS + proposedReserve - offer.freeRations).coerceAtLeast(0)
         val detail = when {
-            !active && needed > 0 -> "Faltan $needed raciones para votar esta propuesta"
             pact == null || (pact.postId != postId && pact.received) ->
                 "Entrega un día después de la salida"
             pact.postId != postId -> "Hay un trueque en curso en otro puesto"
@@ -104,7 +107,15 @@ internal class TradeInspector(private val ui: Theme) {
                 else "Madera en camino\nLlegada · ${COLONY_DATE.format(date.day.date)} ${date.time}"
             }
         }
-        return "$header\n$detail"
+        return buildString {
+            appendLine(header)
+            if (!active) {
+                if (needed > 0) appendLine("Faltan $needed raciones locales para votar esta propuesta")
+                if (!stock.hasWoodForTrade) appendLine("El valle necesita ${TradePact.WOOD} de madera para comerciar")
+                if (!stock.hasRoomForRations) appendLine("El valle necesita espacio para recibir ${TradePact.RATIONS} raciones")
+            }
+            append(detail)
+        }
     }
 
     private companion object {

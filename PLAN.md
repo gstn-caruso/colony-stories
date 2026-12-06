@@ -145,19 +145,24 @@ terminar cada operación. H2 confirma las instrucciones DDL por separado. El
 primer guardado crea las tablas y después confirma la versión, el catálogo y
 la instantánea en una sola transacción.
 
-| Tablas de H2 v24 | Contenido |
+| Tablas de H2 v25 | Contenido |
 | --- | --- |
 | `world_metadata`, `map_cells`, `pending_commands` | Versiones, reloj, contadores, semilla, casillas y órdenes técnicas |
 | `catalog_*` | Definiciones que conserva la partida desde el primer guardado |
 | `item_stacks`, `stack_locations`, `stockpile_cells` | Identidad, cantidades, procedencia, ubicación, filtros y prioridades |
 | `work_assignments`, `action_plans`, `work_reservations` | Trabajos, pasos de ejecución y reservas activas |
 | `buildings`, `colonists`, `food_plots` y tablas asociadas | Obras, habitantes, producción, rutas, comercio y animales |
+| `trade_neighbor_inventory` | Existencias de madera y raciones de Valle del Sauce |
 
 Para el mapa inicial se usan filas por casilla. Los bloques binarios se evaluarán
 solo si las mediciones justifican cambiar esa representación. El esquema usa
 claves foráneas y restricciones `CHECK` de H2; esas reglas complementan la
 validación del dominio al guardar y cargar.
-El repositorio admite un solo esquema de guardado.
+El repositorio lista y abre partidas del esquema v24. El primer guardado
+confirmado registra el inventario de Valle del Sauce y la versión v25 en la
+misma transacción que el resto de la partida. La apertura de una partida v24
+reconstruye las existencias iniciales y aplica cualquier envío despachado que
+siga pendiente según el tick de llegada.
 
 **Acceso mediante JDBC:** `com.h2database:h2:2.5.252` es la dependencia de producción
 del adaptador y contiene el motor embebido y su controlador JDBC. El acceso queda
