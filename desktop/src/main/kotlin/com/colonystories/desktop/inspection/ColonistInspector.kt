@@ -35,8 +35,10 @@ internal class ColonistInspector(
         PROFESSION("Oficio"),
         RELATIONSHIPS("Vínculos"),
         DECISIONS("Decisiones"),
+        HISTORY("Historia"),
     }
 
+    val history = ui.label("", ui.small, Theme.SOFT).apply { setWrap(true) }
     val tabs = Table()
     val pane: ScrollPane
     var section = Section.STATUS
@@ -128,13 +130,14 @@ internal class ColonistInspector(
         professionBody.add(professions(ui, person.professionInterests(seed), textWidth)).row()
 
         val sections = mapOf(
+            Section.HISTORY to sectionBody().apply { add(history).row() },
             Section.STATUS to body,
             Section.PROFESSION to professionBody,
             Section.RELATIONSHIPS to relationshipsBody,
             Section.DECISIONS to decisionsBody,
         )
         val sectionButtons = EnumMap<Section, TextButton>(Section::class.java)
-        tabs.defaults().uniformX().growX().height(32f).padRight(4f)
+        tabs.defaults().growX().height(32f).padRight(4f)
         for (item in Section.entries) {
             val button = ui.compactOption(item.label) {
                 section = item

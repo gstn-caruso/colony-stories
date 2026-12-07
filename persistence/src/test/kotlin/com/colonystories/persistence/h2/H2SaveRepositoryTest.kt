@@ -188,7 +188,7 @@ internal class H2SaveRepositoryTest {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = [24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34])
+    @ValueSource(ints = [24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35])
     fun aLegacySaveStaysListedAndReadableIfTheFirstUpgradeSaveFails(schema: Int) {
         val file = directory!!.resolve("migracion.mv.db")
         val world = newColony("Anterior", 42)
@@ -196,7 +196,13 @@ internal class H2SaveRepositoryTest {
         repository.save(file, original)
         rawConnection(file).use { connection ->
             connection.createStatement().use { sql ->
-                sql.execute("DROP TABLE raid_proximity_damage")
+                sql.execute("DROP TABLE lifetime_experience, personal_events, deceased")
+                sql.execute("DROP TABLE person_ids CASCADE")
+                sql.execute("ALTER TABLE work_assignments DROP COLUMN infant_id")
+                sql.execute("DELETE FROM catalog_buildings WHERE id = 'CEMETERY'")
+                sql.execute("ALTER TABLE households ADD FOREIGN KEY (first_id) REFERENCES colonists(id)")
+                sql.execute("ALTER TABLE households ADD FOREIGN KEY (second_id) REFERENCES colonists(id)")
+                if (schema < 35) sql.execute("DROP TABLE raid_proximity_damage")
                 if (schema < 34) {
                     sql.execute("ALTER TABLE buildings DROP COLUMN teacher_slots")
                     sql.execute("ALTER TABLE colonists DROP COLUMN teaching_school_id")
@@ -282,7 +288,7 @@ internal class H2SaveRepositoryTest {
                 sql.executeQuery("SELECT schema_version, wood, rations, junco_wood, junco_rations FROM world_metadata JOIN trade_neighbor_inventory " +
                     "ON singleton = world_id").use { row ->
                     assertTrue(row.next())
-                    assertEquals(35, row.getInt("schema_version"))
+                    assertEquals(36, row.getInt("schema_version"))
                     assertEquals(16, row.getInt("wood"))
                     assertEquals(0, row.getInt("rations"))
                     assertEquals(12, row.getInt("junco_wood"))

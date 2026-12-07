@@ -36,6 +36,8 @@ import com.colonystories.desktop.hud.DamagePanel
 import com.colonystories.desktop.hud.HudPanelPosition
 import com.colonystories.desktop.hud.ResidentsPanel
 import com.colonystories.desktop.hud.ResidentsPanel.View as ResidentsView
+import com.colonystories.simulation.world.WorldCalendar
+import com.colonystories.desktop.inspection.Biography
 import com.colonystories.desktop.inspection.ColonistInspector
 import com.colonystories.desktop.inspection.EMBARGO_REOPENED
 import com.colonystories.desktop.inspection.EMBARGO_REOPENED_EARLY
@@ -125,7 +127,7 @@ internal class ColonyGame(
         ),
         SERVICES(
             "Servicios", BuildingType.DEPOT, BuildingType.COOP, BuildingType.TRADE_POST,
-            BuildingType.SCHOOL, BuildingType.REPAIR_WORKSHOP,
+            BuildingType.SCHOOL, BuildingType.REPAIR_WORKSHOP, BuildingType.CEMETERY,
         ),
     }
 
@@ -196,6 +198,7 @@ internal class ColonyGame(
     private var floorShape = TraceShape.FILL
     private var drawingRoom = false
     private var roomDraft: RoomPlan? = null
+    private var biographyId = 0L
     private var personId: Long = 0
     private var henId: Long = 0
     private var buildingId: Long = 0
@@ -360,6 +363,7 @@ internal class ColonyGame(
         planting = Crop.VEGETABLE
         buildingId = 0
         personId = buildingId
+        biographyId = 0L
         henId = 0
         residentsView = null
         overview = null
@@ -411,7 +415,7 @@ internal class ColonyGame(
             buildDamage()
         } else if (residents != null) {
             buildResidents(residents)
-        } else if (tool != Tool.INSPECT || selected != null || personId != 0L || henId != 0L) {
+        } else if (tool != Tool.INSPECT || selected != null || biographyId != 0L || personId != 0L || henId != 0L) {
             buildInspector()
         }
 
@@ -609,6 +613,10 @@ internal class ColonyGame(
         val handle = dragHandle(panel, contextPosition)
         val titleLabel = ui.label(title, ui.hudTitle, Theme.WHITE).apply { setEllipsis(true) }
         val sprite = when {
+            biographyId != 0L -> colonyView.population.deceased.getValue(biographyId).let { dead ->
+                val age = dead.resident.ageOn(WorldCalendar.date(dead.deathTick))
+                art.settlerPortrait(dead.gender, SettlerDress.forAge(age, dead.military))
+            }
             personId != 0L -> portraitOf(currentPerson())
             tool == Tool.STOCK -> art.storageIcon
             else -> null
@@ -676,6 +684,7 @@ internal class ColonyGame(
             tool.isGathering() -> "Recolectar"
             tool == Tool.STOCK -> "Acopio exterior"
             tool != Tool.INSPECT -> tool.label
+            biographyId != 0L -> colonyView.population.deceased.getValue(biographyId).name
             personId != 0L -> currentPerson().name
             henId != 0L -> "Gallina #$henId"
             buildingId != 0L -> {
@@ -713,7 +722,7 @@ internal class ColonyGame(
         }
         details = paragraph("").apply { setWidth(RIGHT_CONTENT_WIDTH - SCROLL_GUTTER) }
         content.add(details).row()
-        inspectorControls(content)
+        if (biographyId == 0L) inspectorControls(content)
         addRightScroll(panel, ui.verticalScroll(content))
     }
 
@@ -917,6 +926,13 @@ internal class ColonyGame(
             side.add<Table?>(doors).padTop(8f).row()
         }
         val dismantling = colonyView.dismantling.containsKey(buildingId)
+        if (site.type == BuildingType.CEMETERY) {
+            val occupied = colonyView.population.deceased.filterValues { it.grave?.cemetery == site.id && it.buriedOn != null }
+            occupied.entries.firstOrNull { it.value.location == selected }?.let { (id, _) ->
+                side.add(ui.button("Abrir biografía", false) { inspectPerson(id) }).height(36f).padTop(8f).row()
+            }
+            if (occupied.isNotEmpty()) return
+        }
         if (site.workplaceRole != null && !dismantling) {
             val controls = Table()
             controls.add(ui.label("Cupo máximo", ui.small, Theme.SOFT)).left().expandX().padRight(8f)
@@ -1125,6 +1141,7 @@ internal class ColonyGame(
                 val reaction = active ?: politics.lastReaction(person.id)
                 inspector.updateTradeReaction(reaction?.description(), active?.kind?.workMotive)
             }
+            ColonistInspector.Section.HISTORY -> inspector.history.setText(Biography.describe(colonyView, person.id, reading.day.date))
             ColonistInspector.Section.PROFESSION -> inspector.updateProfession(person)
             ColonistInspector.Section.RELATIONSHIPS -> inspector.updateRelationships(person, colonyView)
             ColonistInspector.Section.DECISIONS -> {
@@ -1136,6 +1153,7 @@ internal class ColonyGame(
     }
 
     private fun inspectorText(): String {
+        if (biographyId != 0L) return "Historia\n\n" + Biography.describe(colonyView, biographyId, reading.day.date)
         val hover = hover
         val selected = selected
         if (tool == Tool.BUILD) {
@@ -1178,6 +1196,7 @@ internal class ColonyGame(
                     BuildingType.FAMILY_HOME -> "Cinco plazas reservadas para un matrimonio y sus hijos."
                     BuildingType.DEPOT -> "Las casillas interiores guardan madera, piedra y comida."
                     BuildingType.COOP -> "Ponedoras iniciales · ${snapshot.catalog.hens.perCoop}. Dejá pasto libre cerca de la entrada."
+                    BuildingType.CEMETERY -> "Seis sepulturas y un pasillo central. Usá R para girar el plano."
                     BuildingType.SCHOOL -> "Cinco plazas para menores de 6 a 17 años. Elegí el cupo de docentes al inspeccionar la escuela terminada."
                     BuildingType.REPAIR_WORKSHOP -> "Mantiene caminos y edificios. Elegí el cupo al inspeccionar el taller terminado."
                     BuildingType.TRADE_POST -> "Intercambia raciones del depósito por madera."
@@ -1272,7 +1291,8 @@ internal class ColonyGame(
     private fun inspectPerson(id: Long) {
         tool = Tool.INSPECT
         choosingTrainingYard = false
-        personId = id
+        biographyId = id.takeIf { it in colonyView.population.deceased } ?: 0L
+        personId = if (biographyId == 0L) id else 0L
         henId = 0
         buildingId = 0
         residentsView = null
@@ -1293,6 +1313,7 @@ internal class ColonyGame(
         roomDraft = null
         buildingId = 0
         personId = buildingId
+        biographyId = 0L
         henId = 0
         showInterior = false
         selected = null
@@ -1461,6 +1482,7 @@ internal class ColonyGame(
                     return
                 }
                 personId = 0
+                biographyId = 0L
                 henId = selection.henId
                 selected = selection.cell
                 if (buildingId != selection.buildingId) showInterior = false
@@ -1753,11 +1775,16 @@ internal class ColonyGame(
             val history = colonyView.tradeRelations.conflict.history
             if (history != previous.tradeRelations.conflict.history) history.lastOrNull()?.let { feedback = it.description() }
             if (previous.lastConversation != colonyView.lastConversation) residentsPanel?.updateConversation(colonyView)
-            if (buildingId != 0L && colonyView.buildings.none { it.id == buildingId }) {
+            if (personId in colonyView.population.deceased) {
+                inspectPerson(personId)
+            } else if (buildingId != 0L && colonyView.buildings.none { it.id == buildingId }) {
                 var exposed = layerAt(false)
                 if (exposed == null) exposed = layerAt(true)
                 buildingId = if (exposed == null) 0 else exposed.id
                 showInterior = false
+                hud()
+            } else if (buildingId != 0L && currentBuilding().type == BuildingType.CEMETERY &&
+                previous.population.deceased.values.count { it.buriedOn != null } != colonyView.population.deceased.values.count { it.buriedOn != null }) {
                 hud()
             } else if (wasPlan && currentBuilding().complete) {
                 hud()

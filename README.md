@@ -339,27 +339,73 @@ pila conserva su ID al trasladarse entera a un lugar vacío, incluida la carga
 de un colono y el material entregado a una obra. Al dividirse, la porción
 separada recibe un ID nuevo. Una fusión conserva el ID de la pila receptora.
 
-## Familias, escuela y ejército
+## Edad, familias y escuela
+
+Cada día dura 120 ticks. La edad cambia a medianoche en el cumpleaños. Quienes
+nacieron el 29 de febrero cumplen el 28 en años comunes. Los fundadores tienen
+entre 24 y 34 años.
+
+| Edad cumplida | Etapa | Actividad |
+| --- | --- | --- |
+| 0 | Lactancia | Un adulto acerca las raciones al bebé. |
+| 1–5 | Primera infancia | Puede buscar comida en una emergencia. |
+| 6–12 | Niñez escolar | Puede asistir a la escuela. |
+| 13–17 | Adolescencia | Continúa la escuela y puede recolectar comida de emergencia. |
+| 18–64 | Adultez | Accede a los oficios, el ejército y el voto. Las clases cursadas se convierten en experiencia civil al cumplir 18. |
+| Desde 65 | Vejez | Realiza tres de cada cuatro ticks de trabajo físico, incluidos el traslado de cargas y los entierros. Conserva la experiencia y el rendimiento por tarea. La docencia, el cuidado y las necesidades básicas conservan su ritmo. |
+
+El mapa y los retratos muestran el crecimiento, las canas y la postura a los
+0, 1, 3, 6, 10, 13, 16, 18, 35, 50, 65, 75 y 85 años. Quienes se alistan
+llevan uniforme a partir de la adultez.
 
 En **Habitantes → Colonos** podés recibir dos adultos por semana si hay
 plazas de descanso accesibles y una ración de reserva por persona. Desde
 el mismo panel podés casar a dos adultos sin parentesco cercano cuando
 ambos tengan al menos 2 puntos de confianza mutua. Construí una **Vivienda
 familiar** desde **Refugio** para darles cinco plazas privadas. Con la
-vivienda, una plaza disponible y comida suficiente, el matrimonio puede
-iniciar una gestación de nueve meses. Un adulto lleva las raciones del
-bebé durante su primer año. La **Crónica** registra las llegadas, los
-nacimientos y el paso a la adultez al cumplir 18 años.
+vivienda, una plaza disponible, confianza y comida suficientes, el matrimonio
+puede iniciar una gestación de nueve meses si ambos tienen entre 18 y 44 años.
+Un adulto lleva las raciones del bebé durante su primer año. La **Crónica** registra las llegadas, los
+nacimientos y el paso a la adultez al cumplir 18 años. Una gestación continúa
+mientras viva al menos uno de los progenitores. Si faltan ambos, otro adulto
+accesible puede alimentar al bebé. Si el bebé queda como único habitante,
+puede buscar comida de emergencia. Quien enviuda puede volver a casarse.
+Los menores a cargo tienen prioridad para las plazas familiares.
 
 Construí una **Escuela** desde **Servicios** y seleccionala con **Inspección**
 para elegir el cupo máximo de docentes con **+** y **-**. Los adultos libres se
 postulan según sus preferencias, experiencia y acceso a la escuela. Un docente
 por vez atiende hasta cinco estudiantes de 6 a 17 años de 08:00 a 17:00. Si el
 docente a cargo no está disponible, otro del mismo plantel puede reemplazarlo.
-Las clases aportan experiencia civil al alcanzar la adultez. **Habitantes**
-muestra el género de cada persona.
+**Habitantes** muestra la edad y el género de cada persona.
 En el inspector de colonos, **Decisiones** muestra los motivos familiares,
 escolares y militares en el aparato psíquico.
+
+## Cementerio e historia personal
+
+La semilla de la partida y el ID de cada persona determinan su edad de muerte
+por vejez, entre los 75 y los 90 años inclusive. Al comenzar ese cumpleaños
+se liberan su cama, sus reservas y sus puestos. Los materiales vuelven a la
+colonia y los restos quedan donde falleció.
+
+En **Construir → Servicios → Cementerio** podés colocar un recinto de 4 × 3
+casillas y girarlo con **R**. Cada uno cuesta 12 de piedra, requiere 48
+unidades de trabajo y tiene seis sepulturas junto a un pasillo. Los civiles
+adultos disponibles atienden primero sus necesidades y el cuidado infantil.
+Para cada entierro eligen el fallecimiento pendiente más antiguo que puedan
+atender y reservan una sepultura accesible por el trayecto más corto. Si el
+traslado se interrumpe, los restos quedan en su última ubicación y la plaza
+se libera. Podés construir más cementerios y desmontar los que estén vacíos.
+
+Seleccioná una lápida para ver el nombre, la edad y las fechas de muerte y
+entierro. **Abrir biografía** muestra el retrato a la edad del fallecimiento.
+También podés consultar las biografías en **Habitantes → Colonos**, bajo
+**Fallecidos**. La pestaña **Historia** del inspector conserva los hitos
+personales, la escolaridad y la experiencia. Una colonia vacía sigue
+recibiendo ofertas semanales si hay acceso desde el borde, plazas públicas
+y raciones suficientes para quienes llegan.
+
+## Ejército
 
 Desde **Habitantes → Ejército** podés alistar adultos, designar un patio
 en el mapa y asignar un puesto comercial. Cada recluta necesita dos
@@ -390,8 +436,8 @@ guardado confirmado. Los cambios que seguían en memoria pueden perderse.
 
 **Recuperar partida** muestra una entrada por partida, con la fecha y hora local
 del último guardado, incluidos los segundos. Las entradas aparecen de más
-reciente a más antigua. El juego abre partidas H2 de las versiones 24 a 32.
-El siguiente guardado exitoso actualiza las versiones anteriores a la 32.
+reciente a más antigua. El juego abre partidas H2 de las versiones 24 a 36.
+El siguiente guardado exitoso actualiza las versiones anteriores a la 36.
 Al cargar v24 o v25, el comercio previo queda atribuido a Valle del Sauce y Paso
 del Junco se incorpora con sus existencias iniciales. Los embargos ya iniciados
 en v26 conservan su plazo de cinco días y los de v27, su fecha guardada. Las
@@ -412,7 +458,11 @@ reconstruyen a partir de los despachos que quedaron registrados en la Crónica
 del conflicto y del nivel de tensión guardado. La versión 32 agrega géneros,
 fechas, matrimonios, gestaciones, escolaridad, instrucción y defensa. Los
 residentes de las versiones anteriores se cargan como adultos con un
-género inicial reproducible y un ejército vacío.
+género inicial reproducible y un ejército vacío. El esquema 36 conserva las
+biografías, los fallecidos, las sepulturas y los traslados en curso. Al abrir una
+partida v24–v35 se conservan las fechas conocidas, se reconstruyen los hitos
+disponibles y se incorpora el cementerio al catálogo. Si falta la fecha de
+nacimiento, la edad inicial de 24 a 34 años se calcula en la fecha del guardado.
 También conserva las búsquedas pendientes, el trayecto restante y el avance de
 cada paso en curso de colonos y gallinas. La fecha y el clima se reconstruyen con
 el tick y la semilla.

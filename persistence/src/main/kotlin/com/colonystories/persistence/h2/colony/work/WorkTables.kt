@@ -97,7 +97,7 @@ internal object WorkTables {
     }
 
     fun collect(changes: RowChanges, people: List<Colonist>, width: Int) {
-        val assignments = changes.table("work_assignments", "colonist_id, suspended", "task, site_id, reason")
+        val assignments = changes.table("work_assignments", "colonist_id, suspended", "task, site_id, reason, infant_id")
         val plans = changes.table(
             "action_plans", "colonist_id, suspended", "step, source_cell, destination_cell, requested_units, kind, remembered_stack",
         )
@@ -110,7 +110,7 @@ internal object WorkTables {
             collectJob(assignments, plans, person.id, true, person.pausedJob, width)
             person.job.reservation()?.let {
                 reservations.add(person.id, it.pickup.index(width), it.stackId.nonzero(), it.storage.index(width),
-                    it.stand.index(width), it.buildingId.nonzero(), it.units, it.resource?.name)
+                    it.stand.index(width), it.buildingId.nonzero().takeUnless { person.job.reason == JobReason.INFANT_CARE }, it.units, it.resource?.name)
             }
         }
     }
@@ -124,14 +124,15 @@ internal object WorkTables {
         width: Int,
     ) {
         if (job == Job.IDLE) return
-        assignments.add(owner, suspended, job.assignment.task.name, job.assignment.buildingId.nonzero(), job.assignment.reason.name)
+        val infant = job.buildingId.takeIf { job.reason == JobReason.INFANT_CARE }
+        assignments.add(owner, suspended, job.assignment.task.name, job.buildingId.nonzero().takeIf { infant == null }, job.reason.name, infant)
         plans.add(owner, suspended, job.plan.step.name, job.plan.source.index(width), job.plan.destination.index(width),
             job.units, job.resource?.name, job.sourceStackId.nonzero())
     }
 
     data class State(val jobs: Map<Long, Job>, val paused: Map<Long, Job>)
 
-    fun read(db: Connection, width: Int, height: Int): State {
+    fun read(db: Connection, width: Int, height: Int, hasLifeHistory: Boolean): State {
         val jobs = mutableMapOf<Long, Job>()
         val paused = mutableMapOf<Long, Job>()
         db.createStatement().use { sql ->
@@ -143,7 +144,8 @@ internal object WorkTables {
                 while (rows.next()) {
                     val job = Job(
                         Action.valueOf(rows.getString("step") ?: throw SaveException("Falta el plan de acciones")),
-                        rows.getLong("site_id"), Columns.cell(rows, "source_cell", width, height),
+                        if (hasLifeHistory && rows.getString("reason") == JobReason.INFANT_CARE.name) rows.getLong("infant_id") else rows.getLong("site_id"),
+                        Columns.cell(rows, "source_cell", width, height),
                         Columns.requiredCell(rows, "destination_cell", width, height),
                         rows.getInt("requested_units"), rows.resource(), JobReason.valueOf(rows.getString("reason")),
                         rows.getLong("remembered_stack"),
@@ -161,7 +163,8 @@ internal object WorkTables {
                         Columns.cell(rows, "pickup_cell", width, height), rows.getLong("pile_id"),
                         Columns.cell(rows, "storage_cell", width, height),
                         Columns.cell(rows, "stand_cell", width, height),
-                        rows.getLong("site_id"), rows.getInt("units"), rows.resource(),
+                        jobs[rows.getLong("colonist_id")]?.takeIf { hasLifeHistory && it.reason == JobReason.INFANT_CARE }?.buildingId
+                            ?: rows.getLong("site_id"), rows.getInt("units"), rows.resource(),
                     )
                 }
             }

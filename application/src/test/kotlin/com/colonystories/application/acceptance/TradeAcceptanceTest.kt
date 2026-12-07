@@ -417,10 +417,14 @@ internal class TradeAcceptanceTest {
         for (session in listOf(world, inTransit)) {
             session.schedule(arrival, SetTerrain(post.x, post.y, Terrain.WATER))
         }
-        verifyContinuation(world, inTransit, VALLE_DEL_SAUCE.terms.travelTicks)
+        world.advanceTicks(VALLE_DEL_SAUCE.terms.travelTicks)
+        inTransit.advanceTicks(VALLE_DEL_SAUCE.terms.travelTicks)
+        assertLegacyTradeState(world, inTransit)
         val overdue = migrateVersion24(world, "v24 con puesto bloqueado")
         assertEquals(NeighborInventory(8, 6), overdue.snapshot().colony!!.tradeRelations.valleyInventory)
-        verifyContinuation(world, overdue, 1)
+        world.advanceTicks(1)
+        overdue.advanceTicks(1)
+        assertLegacyTradeState(world, overdue)
 
         world.schedule(world.snapshot().tick + 1, SetTerrain(post.x, post.y, Terrain.GRASS))
         world.advanceTicks(1)
@@ -794,7 +798,7 @@ internal class TradeAcceptanceTest {
         assertEquals(1L, conflict(world).juncoDispatches)
 
         val resumed = migrateLegacyTrade(world, "Antecedentes con el Valle en v30", 30)
-        assertEquals(world.snapshot(), resumed.snapshot())
+        assertLegacyTradeState(world, resumed)
         dispatch(resumed, PASO_DEL_JUNCO)
         assertEquals(Tension.WARNING, conflict(resumed).tension)
         advanceTo(resumed, checkNotNull(conflict(resumed).coolsAt))
@@ -851,7 +855,7 @@ internal class TradeAcceptanceTest {
         world.advanceTicks(1)
         assertTrue(checkNotNull(conflict(world).raid).soldiers.all { !it.route.isNullOrEmpty() })
         val fromVersion31 = migrateLegacyTrade(world, "Incursión en v31", 31)
-        assertEquals(world.snapshot(), fromVersion31.snapshot())
+        assertLegacyTradeState(world, fromVersion31)
         val marchSave = roundTrip(world, "Soldados con rutas en marcha")
         advanceUntil(world, marchSave) { checkNotNull(conflict(world).raid).soldiers.all { it.attacking } }
         val marchFile = directory.resolve("Soldados con rutas en marcha.mv.db")
@@ -1150,6 +1154,10 @@ internal class TradeAcceptanceTest {
         saves.save(file, world.snapshot())
         DriverManager.getConnection("jdbc:h2:file:$base", "sa", "").use { connection ->
             connection.createStatement().use { sql ->
+                sql.execute("DROP TABLE lifetime_experience, personal_events, deceased")
+                sql.execute("DROP TABLE person_ids CASCADE")
+                sql.execute("ALTER TABLE work_assignments DROP COLUMN infant_id")
+                sql.execute("DELETE FROM catalog_buildings WHERE id = 'CEMETERY'")
                 sql.execute("DROP TABLE raid_proximity_damage")
                 sql.execute("DROP TABLE army_recruits, resident_dates, households, settlement_population, colony_milestones")
                 sql.execute("ALTER TABLE colonists DROP COLUMN gender_name")
@@ -1202,6 +1210,20 @@ internal class TradeAcceptanceTest {
             }
         }
         assertTrue(condition(), "La colonia no completó el paso esperado")
+    }
+
+    private fun assertLegacyTradeState(original: WorldState, migrated: WorldState) {
+        // Saves before v32 reconstruct missing birthdays relative to the date of migration.
+        val expected = original.colony().snapshot()
+        val actual = migrated.colony().snapshot()
+        assertEquals(original.snapshot().tick, migrated.snapshot().tick)
+        assertEquals(expected.colonists, actual.colonists)
+        assertEquals(expected.buildings, actual.buildings)
+        assertEquals(expected.piles, actual.piles)
+        assertEquals(expected.tradePact, actual.tradePact)
+        assertEquals(expected.tradeRelations, actual.tradeRelations)
+        assertEquals(expected.tradePolitics, actual.tradePolitics)
+        assertEquals(expected.chronicle, actual.chronicle)
     }
 
     private fun verifyContinuation(world: WorldState, resumed: WorldState, ticks: Long) {

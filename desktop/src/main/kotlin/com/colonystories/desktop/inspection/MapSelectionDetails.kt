@@ -92,6 +92,21 @@ internal class MapSelectionDetails {
         val use: String
         if (site.type == BuildingType.TRADE_POST) {
             use = tradeStatus + storageText(selected, resources)
+        } else if (site.type == BuildingType.CEMETERY) {
+            val deceased = colony.population.deceased.values
+            val here = deceased.filter { it.grave?.cemetery == site.id }
+            val grave = here.firstOrNull { it.buriedOn != null && it.location == selected }
+            use = buildString {
+                append("Sepulturas ocupadas · ").append(here.count { it.buriedOn != null }).append(" / 6")
+                append("\nReservadas · ").append(here.count { it.carrier != null })
+                append("\nEntierros pendientes en la colonia · ").append(deceased.count { it.buriedOn == null })
+                if (grave != null) {
+                    val death = com.colonystories.simulation.world.WorldCalendar.date(grave.deathTick)
+                    append("\n\n").append(grave.name).append(" · ").append(grave.resident.ageOn(death)).append(" años")
+                    append("\nFallecimiento · ").append(death.format(Biography.dateFormat))
+                    append("\nEntierro · ").append(grave.buriedOn?.format(Biography.dateFormat))
+                }
+            }
         } else if (site.type == BuildingType.COOP) {
             use = coopText(site, colony, resources)
         } else if (site.type == BuildingType.REPAIR_WORKSHOP) {
@@ -105,7 +120,7 @@ internal class MapSelectionDetails {
                 "\nClases de 08:00 a 17:00\n$staff\nEstudiantes en clase · $students / 5"
         } else if (site.type == BuildingType.FAMILY_HOME) {
             val family = colony.population.households.values.firstOrNull { it.homeId == site.id }
-            val names = family?.adults?.joinToString(" y ") { id -> colony.colonists.first { it.id == id }.name }
+            val names = family?.adults?.joinToString(" y ") { id -> checkNotNull(colony.residentName(id)) }
             use = "Vivienda familiar · 5 plazas\n" + (names ?: "Disponible para un matrimonio")
         } else if (site.type == BuildingType.CABIN) {
             val occupants: Int = colony.colonists.count { it.position in inside }

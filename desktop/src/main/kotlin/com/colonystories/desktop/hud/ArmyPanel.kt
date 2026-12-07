@@ -29,7 +29,7 @@ internal class ArmyPanel(
     private val residents = Table().top()
     private val status = mutableMapOf<Long, Label>()
     private var shownPosts = emptyList<Triple<Long, String, Boolean>>()
-    private var shownResidents: List<Pair<Long, Boolean>>? = null
+    private var shownResidents: List<Pair<Long, SettlerDress>>? = null
 
     init {
         rows.defaults().growX().left()
@@ -62,7 +62,7 @@ internal class ArmyPanel(
         val date = WorldCalendar.date(snapshot.tick)
         val roster = colony.colonists.filter { colony.population.adult(it.id, date) }
             .sortedByDescending { it.id in army.recruits }
-        val keys = roster.map { it.id to (it.id in army.recruits) }
+        val keys = roster.map { it.id to SettlerDress.forResident(colony, it.id, date) }
         if (keys != shownResidents) {
             shownResidents = keys
             residents.clear()

@@ -37,6 +37,11 @@ internal class ColonyTrade(
     private val raid: ColonyRaid,
     private val woodStackLimit: Int,
 ) {
+    fun removeWorker(id: Long) {
+        val active = pact ?: return
+        if (id in active.loadingCrew) pact = active.copy(loadingCrew = active.loadingCrew - id)
+    }
+
     var pact = state.tradePact
         private set
     var politics = state.tradePolitics
@@ -156,7 +161,7 @@ internal class ColonyTrade(
         seed: Long,
         load: TradeLoad,
     ): TradePolitics.Vote? {
-        if (people.size < 2) return null
+        if (people.isEmpty()) return null
         val offer = offer(postId, partner, people, tick, load)
         if (!offer.canVote || reserve !in 0..(offer.freeRations - offer.terms.rations)) return null
         val considerJuncoConcern = partner == PASO_DEL_JUNCO && conflict.tension != Tension.CALM

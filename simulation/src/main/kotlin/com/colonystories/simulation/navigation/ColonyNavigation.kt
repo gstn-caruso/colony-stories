@@ -22,6 +22,8 @@ internal class ColonyNavigation(
         navigators[personId] = Navigator(state, trailDistances)
     }
 
+    fun remove(personId: Long) { navigators.remove(personId) }
+
     fun navigator(personId: Long): Navigator = navigators.getValue(personId)
 
     fun passable(cell: Cell): Boolean = entryTicks(cell) >= 0

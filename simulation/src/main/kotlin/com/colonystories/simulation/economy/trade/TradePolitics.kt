@@ -50,7 +50,7 @@ data class TradePolitics private constructor(
         val approved: Boolean get() = support > ballots.size / 2
 
         init {
-            require(tick >= 0 && reserve >= 0 && ballots.size >= 2 &&
+            require(tick >= 0 && reserve >= 0 && ballots.isNotEmpty() &&
                 ballots.map(Ballot::colonistId).distinct().size == ballots.size &&
                 (partner == TradePartner.PASO_DEL_JUNCO || ballots.none(Ballot::fearsEmbargo))
             ) { "Votación comercial inválida" }
