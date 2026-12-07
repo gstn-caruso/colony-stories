@@ -72,6 +72,14 @@ private constructor(
     val population: Population,
     val army: Army,
 ) {
+    internal fun withFoundingDates(tick: Long, seed: Long): ColonySnapshot {
+        if (colonists.all { it.id in population.histories && it.id in population.residents }) return this
+        return copy(population = population.withFoundingDates(colonists.map { it.id }, WorldCalendar.date(tick), seed,
+            chronicle.filterIsInstance<ChronicleEntry.Milestone>()))
+    }
+
+    fun residentName(id: Long): String? = population.deceased[id]?.name ?: colonists.firstOrNull { it.id == id }?.name
+
     internal fun withRocks(rocks: Map<Cell, Rock>): ColonySnapshot =
         copy(rocks = sortedSnapshot(rocks))
 
@@ -140,7 +148,6 @@ private constructor(
 
     /** Check cross-entity references once at the save/load boundary, outside the tick loop. */
     fun validate(map: MapSnapshot, nextId: Long, tick: Long, catalog: ContentCatalog = ContentCatalog.STANDARD) {
-        require(colonists.size >= 2) { "Se esperaban al menos dos colonos" }
         val ids: MutableSet<Long> = HashSet<Long>()
         val occupied: MutableSet<Cell> = HashSet<Cell>()
         val floors: MutableSet<Cell> = HashSet<Cell>()
@@ -315,7 +322,7 @@ private constructor(
             }
             // Storage jobs can share a destination. A bed needs an exclusive reservation.
             if (job.action != Action.IDLE && job.action != Action.EAT && job.reason != JobReason.INFANT_CARE &&
-                job.reason != JobReason.MILITARY_TRAINING && job.reason != JobReason.MILITARY_DEFENSE) {
+                job.reason != JobReason.MILITARY_TRAINING && job.reason != JobReason.MILITARY_DEFENSE && job.reason != JobReason.BURIAL) {
                 val other = reservedStands.putIfAbsent(job.destinationCell, job.action)
                 require(!(other != null && (other == Action.REST || job.action == Action.REST))) {
                     "Plaza de descanso reservada dos veces"
@@ -478,7 +485,8 @@ private constructor(
             "Reserva comercial duplicada"
         }
         validatePopulationAndArmy(peopleById, sites, ids, map, nextId, tick)
-        tradePolitics.validate(peopleById.keys, tick, map)
+        val identities = peopleById.keys + population.deceased.keys
+        tradePolitics.validate(identities, tick, map)
         tradeRelations.embargo?.let { embargo ->
             require(embargo.startedAt <= tick && (embargo.outcome?.tick ?: 0) <= tick &&
                 embargo.reopened == (tick >= embargo.actualReopening)
@@ -487,12 +495,12 @@ private constructor(
         require(tradePact == null || peopleById.keys.containsAll(tradePact.loadingCrew)) { "Colono de carga desconocido" }
         validateTradeConflict(tick, map, nextId, sites, ids)
         for (person in colonists) {
-            validateScarcity(person, peopleById, map, tick)
-            validateMind(person, peopleById, map, tick)
+            validateScarcity(person, peopleById, identities, map, tick)
+            validateMind(person, identities, map, tick)
         }
         for (entry in relationships) {
             val direction = entry.key
-            require(direction.fromId in peopleById && direction.toId in peopleById) {
+            require(direction.fromId in identities && direction.toId in identities) {
                 "Vínculo con colono desconocido"
             }
             val gesture = entry.value.lastFoodGesture
@@ -502,8 +510,8 @@ private constructor(
         }
         if (lastConversation != null) {
             require(
-                lastConversation.initiatorId in peopleById &&
-                    lastConversation.listenerId in peopleById
+                lastConversation.initiatorId in identities &&
+                    lastConversation.listenerId in identities
             ) {
                 "Charla con colono desconocido"
             }
@@ -514,8 +522,8 @@ private constructor(
             val validActors = when (entry) {
                 is ChronicleEntry.Milestone ->
                     if (entry.kind == ChronicleEntry.Milestone.Kind.MILITARY_VICTORY) entry.actorId in 1 until nextId
-                    else entry.actorId in peopleById
-                else -> entry.actorId in peopleById && entry.otherId in peopleById && entry.actorId != entry.otherId
+                    else entry.actorId in identities
+                else -> entry.actorId in identities && entry.otherId in identities && entry.actorId != entry.otherId
             }
             require(validActors) {
                 "Participantes de la crónica inválidos"
@@ -537,8 +545,9 @@ private constructor(
 
     private fun validInfantCare(carerId: Long, job: Job, date: java.time.LocalDate): Boolean {
         val child = population.residents[job.buildingId] ?: return false
-        val household = population.households[child.householdId] ?: return false
-        return child.infantOn(date) && carerId in household.adults
+        val parents = population.households[child.householdId]?.adults.orEmpty()
+        return child.infantOn(date) && (carerId in parents ||
+            parents.all { it in population.deceased } && population.adult(carerId, date))
     }
 
     private fun validatePopulationAndArmy(
@@ -552,17 +561,43 @@ private constructor(
         val date = WorldCalendar.date(tick)
         require(population.lastImmigrationWeek in 0..(WorldCalendar.dayIndex(tick) / Population.DAYS_PER_ARRIVAL))
         require(people.keys.containsAll(population.residents.keys) && people.keys.containsAll(army.recruits.keys))
+        val known = people.keys + population.deceased.keys
+        val graves = mutableSetOf<com.colonystories.simulation.colony.population.Grave>()
+        val carriers = mutableSetOf<Long>()
+        for ((id, dead) in population.deceased) {
+            checkId(ids, id, nextId)
+            checkCell(map, dead.location)
+            require(dead.deathTick in 0..tick && dead.resident.bornOn <= WorldCalendar.date(dead.deathTick))
+            val grave = dead.grave
+            require((grave != null) == (dead.carrier != null || dead.buriedOn != null))
+            require(!dead.carrying || dead.carrier != null)
+            if (grave != null) {
+                val site = sites.getValue(grave.cemetery)
+                require(graves.add(grave) && site.complete && site.type == BuildingType.CEMETERY && site.id !in dismantling)
+                if (dead.buriedOn != null) require(dead.carrier == null && dead.location == site.layout().blocked[grave.slot] &&
+                    dead.buriedOn in WorldCalendar.date(dead.deathTick)..date)
+                dead.carrier?.let { carrier ->
+                    val person = requireNotNull(people[carrier])
+                    require(carriers.add(carrier) && person.job.reason == JobReason.BURIAL && population.adult(carrier, date) && carrier !in army.recruits)
+                    if (dead.carrying) require(dead.location == person.position && person.job.destination == site.layout().graveAccess(grave.slot))
+                }
+            }
+        }
+        require(people.values.none { it.job.reason == JobReason.BURIAL && it.id !in carriers || it.pausedJob.reason == JobReason.BURIAL })
+        require(population.histories.all { (id, events) -> id in known && events.all {
+            (it.relative == null || it.relative in known) && (it.date == null || it.date <= date)
+        } })
         val partners = mutableSetOf<Long>()
         val homes = mutableSetOf<Long>()
         for ((id, household) in population.households) {
             checkId(ids, id, nextId)
-            require(household.adults.all { it in people && population.adult(it, date) && partners.add(it) })
+            require(household.adults.all { it in population.deceased || it in people && population.adult(it, date) })
+            if (household.adults.none { it in population.deceased }) require(household.adults.all(partners::add))
+            if (household.dueOn != null) require(household.adults.any { it in people })
             household.homeId?.let { homeId ->
                 require(homes.add(homeId) && homeId !in dismantling &&
                     sites[homeId]?.let { it.type == BuildingType.FAMILY_HOME && it.complete } == true)
             }
-            val minors = population.residents.values.count { it.householdId == id && !it.adultOn(date) }
-            require(minors <= 1 && (minors == 0 || household.dueOn == null))
             require(household.dueOn?.isAfter(date) != false)
         }
         for ((id, resident) in population.residents) {
@@ -742,7 +777,8 @@ private constructor(
         MILITARY_TRAINING,
         MILITARY_DEFENSE,
         TEACHING,
-        STUDYING;
+        STUDYING,
+        BURIAL;
 
         internal fun isEmergencyHarvest(): Boolean {
             return this == EMERGENCY_HARVEST || this == FOOD_SHORTAGE
@@ -830,6 +866,14 @@ private constructor(
 
         fun nextGoal(): Cell? {
             return plan.nextGoal()
+        }
+
+        fun physicalWork(): Boolean = when (action) {
+            Action.MOVE -> true
+            Action.PICK_UP, Action.DELIVER -> reason != JobReason.INFANT_CARE
+            Action.HARVEST -> !reason.isEmergencyHarvest()
+            Action.CHOP, Action.QUARRY, Action.WORK, Action.REPAIR_TRAIL, Action.DISMANTLE -> true
+            Action.IDLE, Action.EAT, Action.REST, Action.SHELTER -> false
         }
 
         fun transfers(): Boolean {
@@ -1355,7 +1399,11 @@ private constructor(
                 tradePolitics,
                 sortedSnapshot(stockPriorities.filterValues { it != StockPriority.NORMAL }),
                 tradeRelations.copy(routes = immutableMap(tradeRelations.routes)),
-                population.copy(residents = sortedSnapshot(population.residents), households = sortedSnapshot(population.households)),
+                population.copy(
+                    residents = sortedSnapshot(population.residents), households = sortedSnapshot(population.households),
+                    deceased = sortedSnapshot(population.deceased.mapValues { (_, dead) -> dead.copy(experience = immutableMap(dead.experience)) }),
+                    histories = sortedSnapshot(population.histories.mapValues { immutableList(it.value) }),
+                ),
                 army.copy(recruits = sortedSnapshot(army.recruits)),
             )
 
@@ -1470,7 +1518,8 @@ private constructor(
 
         private fun validateScarcity(
             person: Colonist,
-            people: MutableMap<Long, Colonist>,
+            people: Map<Long, Colonist>,
+            identities: Set<Long>,
             map: MapSnapshot,
             tick: Long,
         ) {
@@ -1481,7 +1530,7 @@ private constructor(
                 "Recuerdo de hambre posterior a la partida"
             }
             for (giver in memory.sharesReceived.keys) {
-                require(!(giver == person.id || !people.containsKey(giver))) {
+                require(!(giver == person.id || giver !in identities)) {
                     "Donante de ración inválido"
                 }
             }
@@ -1489,12 +1538,12 @@ private constructor(
             if (decision == null) return
             checkCell(map, decision.ration)
             val other = people[decision.otherId]
-            require(!(decision.tick > tick || other == null || other.id == person.id)) {
+            require(!(decision.tick > tick || decision.otherId !in identities || decision.otherId == person.id)) {
                 "Decisión sobre la última ración inválida"
             }
             require(
                 !(decision.status == RationDecision.Status.PENDING &&
-                    (other.job.action != Action.EAT || other.job.destination != decision.ration))
+                    (other?.job?.action != Action.EAT || other.job.destination != decision.ration))
             ) {
                 "Cesión pendiente sin reserva de comida"
             }
@@ -1507,7 +1556,7 @@ private constructor(
 
         private fun validateMind(
             person: Colonist,
-            people: MutableMap<Long, Colonist>,
+            identities: Set<Long>,
             map: MapSnapshot,
             tick: Long,
         ) {
@@ -1533,7 +1582,7 @@ private constructor(
                     dynamics.identificationTick > tick ||
                     (figure > 0 &&
                         (figure == person.id ||
-                            !people.containsKey(figure) ||
+                            figure !in identities ||
                             person.scarcity.sharesReceived.getOrDefault(figure, 0) < 2)) ||
                     after(mind.ration, tick) ||
                     after(mind.work, tick) ||

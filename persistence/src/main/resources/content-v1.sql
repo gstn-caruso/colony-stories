@@ -1,6 +1,7 @@
 INSERT INTO catalog_terrain VALUES ('SOIL', 1), ('GRASS', 1), ('SAND', 2), ('STONE', 2), ('WATER', -1);
 INSERT INTO catalog_items VALUES ('WOOD', 'madera', 16, 4), ('FOOD', 'comida', 16, 4), ('STONE', 'piedra', 16, 4);
 INSERT INTO catalog_buildings VALUES
+    ('CEMETERY', 'Cementerio', 4, 3, 'STONE', 12, 48),
     ('REPAIR_WORKSHOP', 'Taller de reparación', 4, 3, 'WOOD', 10, 40),
     ('SCHOOL', 'Escuela', 5, 4, 'WOOD', 16, 64),
     ('FAMILY_HOME', 'Vivienda familiar', 5, 4, 'WOOD', 14, 56),

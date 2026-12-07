@@ -15,7 +15,7 @@ import com.colonystories.simulation.colony.population.Population
 import com.colonystories.simulation.content.ContentCatalog
 import com.colonystories.simulation.world.WorldCalendar
 import com.colonystories.simulation.world.WorldSnapshot
-import java.time.Period
+import com.colonystories.simulation.colony.population.LifeStage
 import java.time.format.DateTimeFormatter
 
 /** Construye y actualiza las vistas de colonos, cupos de oficio y crónica del panel de habitantes. */
@@ -37,6 +37,8 @@ internal class ResidentsPanel(
     private var newArrival: Label? = null
     private var acceptArrival: TextButton? = null
     private var knownResidents = emptyMap<Long, SettlerDress>()
+    private var knownDeaths = emptySet<Long>()
+    private var pendingBurials = 0
     private var knownFamilies: FamilyView? = null
     private var inspectResident: (Long) -> Unit = {}
     private var marry: (Long, Long) -> Unit = { _, _ -> }
@@ -100,7 +102,10 @@ internal class ResidentsPanel(
         val colony = checkNotNull(snapshot.colony)
         val date = WorldCalendar.date(snapshot.tick)
         val clothing = colony.colonists.associate { it.id to SettlerDress.forResident(colony, it.id, date) }
-        if (clothing != knownResidents) {
+        val pending = colony.population.deceased.values.count { it.buriedOn == null }
+        if (clothing != knownResidents || knownDeaths != colony.population.deceased.keys || pending != pendingBurials) {
+            pendingBurials = pending
+            knownDeaths = colony.population.deceased.keys
             knownResidents = clothing
             roster.clear()
             residentNeeds.clear()
@@ -112,6 +117,17 @@ internal class ResidentsPanel(
                     inspectResident(person.id)
                 }
                 roster.add(row).growX().height(52f).padBottom(5f).row()
+            }
+            if (knownDeaths.isNotEmpty()) {
+                val heading = if (pending == 0) "Fallecidos" else "Fallecidos · Entierros pendientes: $pending"
+                roster.add(ui.label(heading, ui.button, Theme.WHITE)).left().padTop(6f).row()
+            }
+            for ((id, dead) in colony.population.deceased) {
+                val age = dead.resident.ageOn(WorldCalendar.date(dead.deathTick))
+                val portrait = art.settlerPortrait(dead.gender, SettlerDress.forAge(age, dead.military))
+                val subtitle = ui.label("$age años · Historia", ui.small, Theme.SOFT)
+                roster.add(ui.illustratedChoice(dead.name, subtitle, portrait, false) { inspectResident(id) })
+                    .growX().height(52f).padBottom(5f).row()
             }
         }
         if (immigration != null) {
@@ -132,11 +148,11 @@ internal class ResidentsPanel(
             val resident = colony.population.residents[person.id]
             val occupation = when {
                 resident?.infantOn(date) == true -> "Lactante"
-                resident != null && !resident.adultOn(date) -> "${Period.between(resident.bornOn, date).years} años"
+                resident != null && !resident.adultOn(date) -> LifeStage.at(resident.ageOn(date)).label
                 person.id in colony.army.recruits -> "Ejército"
                 else -> person.role.label
             }
-            val description = "${person.gender.label} · $occupation"
+            val description = "${person.gender.label} · ${resident?.ageOn(date)} años · $occupation"
             val text = if (concern.isEmpty()) description else "$concern · $description"
             if (!text.contentEquals(label.text)) {
                 label.setText(text)
@@ -151,8 +167,8 @@ internal class ResidentsPanel(
         val colony = checkNotNull(snapshot.colony)
         val date = WorldCalendar.date(snapshot.tick)
         val population = colony.population
-        val names = colony.colonists.associate { it.id to it.name }
-        val adults = names.keys.filter { population.adult(it, date) }
+        val names = colony.colonists.associate { it.id to it.name } + population.deceased.mapValues { it.value.name }
+        val adults = population.residents.keys.filter { population.adult(it, date) }
         val couples = buildList {
             for ((order, first) in adults.withIndex()) {
                 for (second in adults.drop(order + 1)) {
@@ -161,7 +177,7 @@ internal class ResidentsPanel(
                 }
             }
         }
-        val summaries = population.households.map { (id, family) ->
+        val summaries = population.households.filterValues { it.adults.any { id -> id !in population.deceased } || it.homeId != null }.map { (id, family) ->
             val couple = family.adults.joinToString(" y ") { names.getValue(it) }
             val children = population.residents.filterValues { it.householdId == id }.keys
             val members = if (children.isEmpty()) couple else "$couple · Hijos: ${children.joinToString { names.getValue(it) }}"
@@ -226,11 +242,11 @@ internal class ResidentsPanel(
     private fun conversationText(colony: ColonySnapshot): String {
         val conversation = colony.lastConversation ?: return ""
         val topic = conversation.topic
-        val initiator = colony.colonists.first { it.id == conversation.initiatorId }
-        val listener = colony.colonists.first { it.id == conversation.listenerId }
+        val initiator = colony.residentName(conversation.initiatorId)
+        val listener = colony.residentName(conversation.listenerId)
         return "Última charla · ${topic.label}\n" +
-            "${initiator.name} · ${topic.stance(conversation.initiatorFavorsIdeal)}\n" +
-            "${listener.name} · ${topic.stance(conversation.listenerFavorsIdeal)}"
+            "$initiator · ${topic.stance(conversation.initiatorFavorsIdeal)}\n" +
+            "$listener · ${topic.stance(conversation.listenerFavorsIdeal)}"
     }
 
     fun updateConversation(colony: ColonySnapshot) {

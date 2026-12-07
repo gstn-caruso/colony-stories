@@ -4,6 +4,7 @@ import com.colonystories.persistence.h2.colony.animals.HenTables
 import com.colonystories.persistence.h2.colony.construction.StructureTables
 import com.colonystories.persistence.h2.colony.inventory.InventoryTables
 import com.colonystories.persistence.h2.colony.navigation.NavigationTables
+import com.colonystories.persistence.h2.colony.people.LifeTables
 import com.colonystories.persistence.h2.colony.people.PeopleTables
 import com.colonystories.persistence.h2.colony.people.PopulationTables
 import com.colonystories.persistence.h2.colony.resources.ColonyResourceTables
@@ -72,6 +73,7 @@ internal object ColonyTables {
             StructureTables.addWorkplaceSlots(sql)
             PeopleTables.addWorkplaces(sql)
             WorkTables.allowTrailRepairs(sql)
+            LifeTables.create(sql)
         }
     }
 
@@ -80,10 +82,12 @@ internal object ColonyTables {
         if (colony == null) return
         settlement.add(1)
 
+        LifeTables.identities(changes, colony.population)
         ColonyResourceTables.collect(changes, colony, width)
         StructureTables.collect(changes, colony, width)
         PeopleTables.collect(changes, colony.colonists, colony.professionSlots, width)
         PopulationTables.collect(changes, colony.population, colony.army, width)
+        LifeTables.collect(changes, colony.population, width)
         NavigationTables.collect(changes, colony.navigation, width)
         RelationshipTables.collect(changes, colony)
         ChronicleTables.collect(changes, colony.chronicle)
@@ -114,6 +118,7 @@ internal object ColonyTables {
         hasRepairWorkshops: Boolean,
         hasSchoolStaff: Boolean,
         hasRaidProximityDamage: Boolean,
+        hasLifeHistory: Boolean,
     ): ColonySnapshot? {
         db.createStatement().use { sql ->
             sql.executeQuery("SELECT world_id FROM colony").use { rows ->
@@ -121,7 +126,7 @@ internal object ColonyTables {
             }
         }
         val inventory = InventoryTables.read(db, width, height)
-        val work = WorkTables.read(db, width, height)
+        val work = WorkTables.read(db, width, height, hasLifeHistory)
         val land = ColonyResourceTables.read(db, width, height, catalog)
         val storedStructures = StructureTables.read(db, width, height, catalog, inventory.materials, hasRepairWorkshops, hasSchoolStaff)
         val storedPeople = PeopleTables.read(db, width, height, inventory.cargo, work, hasPopulation, hasRepairWorkshops, hasSchoolStaff)
@@ -168,7 +173,10 @@ internal object ColonyTables {
             tradePact = trade,
             tradePolitics = politics,
             stockPriorities = inventory.priorities,
-            population = population,
+            population = if (hasLifeHistory) LifeTables.read(db, population, width, height).also { restored ->
+                require(restored.residents.keys == people.colonists.map { it.id }.toSet() &&
+                    restored.histories.keys == restored.residents.keys + restored.deceased.keys) { "Historia personal incompleta" }
+            } else population,
             army = army,
             tradeRelations = if (hasTradeRoutes) relations.copy(routes = TradeRouteTable.read(db)) else TradeRouteTable.migrate(relations, trade),
         )

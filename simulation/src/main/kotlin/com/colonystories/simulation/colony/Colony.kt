@@ -22,6 +22,7 @@ import com.colonystories.simulation.colony.army.ColonyArmy
 import com.colonystories.simulation.colony.education.ColonySchools
 import com.colonystories.simulation.colony.population.ColonyPopulation
 import com.colonystories.simulation.colony.population.Population
+import com.colonystories.simulation.colony.population.ColonyBurials
 import com.colonystories.simulation.colony.social.ChronicleEntry.Milestone
 import com.colonystories.simulation.colony.social.ColonySocial
 import com.colonystories.simulation.colony.social.Relationship.FoodGesture
@@ -84,6 +85,7 @@ internal constructor(
     private val buildings = ColonyBuildings(state, map.width, map.height)
     private val people = TreeMap<Long, Colonist>()
     private val population: ColonyPopulation
+    private val burials: ColonyBurials
     private val army: ColonyArmy
     private val schools: ColonySchools
     private val professions = ProfessionAssignments(state.professionSlots, people, seed, ::canWork)
@@ -109,10 +111,11 @@ internal constructor(
                 ::allocateStackId,
             )
         population = ColonyPopulation(
-            state.population, currentTick, people, navigation, economy, ::borderCells, ::restPlaces,
+            state.population, currentTick, seed, people, navigation, economy, ::borderCells, ::restPlaces,
             social::trust, ::allocateStackId, ::addResident, ::recordMilestone, ::familyDecision,
         )
-        army = ColonyArmy(state.army, people, buildings, economy, navigation, seed)
+        army = ColonyArmy(state.army, people, buildings, economy, navigation, seed, population::skipsPhysicalWork)
+        burials = ColonyBurials(population, people, buildings, navigation, ::canWork, ::applyJob)
         schools = ColonySchools(people, buildings, navigation, economy, population::schoolAge, population::recordLesson)
         val raid = ColonyRaid(map.width, map.height, { movementTicks(it, canOpenDoors = false) >= 0 }, buildings)
         trade = ColonyTrade(state, buildings, economy, navigation, reservations, raid, catalog.items.getValue(Resource.WOOD).stackLimit)
@@ -193,7 +196,7 @@ internal constructor(
         postId: Long,
         partner: TradePartner = TradePartner.VALLE_DEL_SAUCE,
         load: TradeLoad = TradeLoad.STANDARD,
-    ): TradeOffer = trade.offer(postId, partner, people.values, currentTick, load).copy(
+    ): TradeOffer = trade.offer(postId, partner, people.values.filter { population.adult(it.id) }, currentTick, load).copy(
         garrisonAssigned = army.assignedTo(postId),
         defendersInPosition = army.inPosition(postId),
     )
@@ -223,6 +226,9 @@ internal constructor(
 
     private fun updateJob(previous: Colonist, proposed: Colonist): Colonist {
         var next = proposed
+        if (previous.job.reason == JobReason.BURIAL && next.job.reason != JobReason.BURIAL) burials.release(previous.id)
+        if (next.pausedJob.reason == JobReason.BURIAL) next = next.clearPausedJob()
+        if (previous.position != next.position && next.job.reason == JobReason.BURIAL) burials.moved(next.id, next.position)
         if (previous.job != next.job) {
             val job = next.job
             val claim = job.reservation()
@@ -774,6 +780,10 @@ internal constructor(
             if (trade.relations.conflict.raid?.postId != id && site.condition > 0) return false
             if (pact.arrivalTick == null) cancelTrade(id)
         }
+        if (site.type == BuildingType.CEMETERY) {
+            if (burials.occupied(id)) return false
+            burials.close(id)
+        }
         buildings.setDismantlingProgress(id, 0)
         if (site.workplaceRole != null) releaseWorkplaceStaff(site, 0)
         if (site.type == BuildingType.FAMILY_HOME) population.releaseHome(id)
@@ -1015,7 +1025,7 @@ internal constructor(
 
     fun tick(tick: Long) {
         currentTick = tick
-        if (population.advanceDate(tick, ::endInfantCare, ::finishEducation)) professions.fillProfessionVacancies(::distanceToWork)
+        if (population.advanceDate(tick, ::endInfantCare, ::finishEducation, ::die)) professions.fillProfessionVacancies(::distanceToWork)
         buildings.clearDoorUse()
         henDangers.clear()
         pendingReturns.removeIf { pending: PendingReturn -> this.tryReturn(pending) }
@@ -1024,7 +1034,7 @@ internal constructor(
             val updated = person.updateNeeds(tick, seed)
             if (population.infant(id)) updated else observeFood(updated, tick)
         }
-        for (person in people.values) if (!population.infant(person.id)) seekFood(person, tick)
+        for (person in people.values) if (!population.infant(person.id) || people.size == 1) seekFood(person, tick)
         people.replaceAll { id: Long, person: Colonist ->
             updateJob(person, stepAside(if (population.infant(id)) person else seekRest(person, tick)))
         }
@@ -1032,9 +1042,10 @@ internal constructor(
         army.plan(tick, trade.relations.conflict.raid, ::applyJob)
         recruitWorkplaceStaff()
         schools.plan(tick, ::applyJob)
+        burials.plan()
         for (role in Role.PROFESSIONS) claimWork(role, tick)
         claimWork(Role.FREE, tick)
-        for (person in people.values) if (!population.infant(person.id)) seekForage(person)
+        for (person in people.values) if (!population.infant(person.id) || people.size == 1) seekForage(person)
         people.replaceAll { id: Long, person: Colonist -> updateJob(person, execute(person, tick)) }
         if (!flock.isEmpty()) {
             val closingFootprints = buildings.all
@@ -1101,7 +1112,7 @@ internal constructor(
         val job = person.job
         val foraging = job.reason == JobReason.FOOD_SHORTAGE
         val hungry = person.hunger >= ColonySnapshot.HUNGER_CRITICAL
-        if (person.cargo > 0 || job.action.interruptsWork() || job.action == Action.MOVE) return
+        if (person.cargo > 0 || job.action.interruptsWork() || (job.action == Action.MOVE && job.reason != JobReason.BURIAL)) return
         if (!foraging && job.action == Action.HARVEST) return
         if (!foraging && !hungry && job.action != Action.IDLE && job.action != Action.SHELTER) return
 
@@ -1132,6 +1143,20 @@ internal constructor(
         people[person.id] = updateJob(person, person.assign(harvest.withReason(JobReason.FOOD_SHORTAGE)))
     }
 
+    private fun die(id: Long) {
+        val person = people.getValue(id)
+        if (person.job.action == Action.EAT) resolveSharing(person, false, currentTick)
+        population.died(person, army.enlisted(id), currentTick)
+        burials.release(id)
+        army.discharge(id)
+        trade.removeWorker(id)
+        reservations.replace(id, null)
+        navigation.remove(id)
+        buildings.all.filter { it.ownerId == id }.forEach { buildings.update(it.withOwner(0)) }
+        if (person.cargo > 0) returnResidentCargo(person)
+        people.remove(id)
+    }
+
     private fun finishEducation(id: Long, lessons: Int) {
         val person = people.getValue(id)
         val points = (lessons / ColonySchools.TICKS_PER_LEARNING_POINT).coerceAtMost(ColonySchools.MAX_LEARNING_POINTS)
@@ -1154,15 +1179,16 @@ internal constructor(
     }
 
     private fun seekInfantCare(tick: Long) {
-        for ((family, child) in population.householdsWithInfants()) {
+        for ((parentIds, child) in population.householdsWithInfants()) {
             if (child.hunger < ColonySnapshot.HUNGER_CRITICAL) continue
-            val adults = family.adults.map(people::getValue)
+            val parents = parentIds.mapNotNull(people::get)
+            val adults = parents.ifEmpty { people.values.filter { population.adult(it.id) } }
             if (adults.any { person ->
                     listOf(person.job, person.pausedJob).any { it.reason == JobReason.INFANT_CARE && it.buildingId == child.id }
                 }) continue
             val carers = adults.filter {
                 !it.job.action.interruptsWork() && it.job.reason != JobReason.INFANT_CARE &&
-                    (it.job.action != Action.MOVE || it.job.reason == JobReason.MILITARY_DEFENSE) &&
+                    (it.job.action != Action.MOVE || it.job.reason in listOf(JobReason.MILITARY_DEFENSE, JobReason.BURIAL)) &&
                     it.cargo == 0 && it.hunger < ColonySnapshot.HUNGER_CRITICAL && it.health > 0
             }.sortedWith(compareByDescending<Colonist> { social.trust(it.id, child.id) }
                 .thenBy { army.enlisted(it.id) }.thenBy { it.position.distanceTo(child.position) })
@@ -1172,7 +1198,7 @@ internal constructor(
                 val meal = economy.meal(carer, access::distance) ?: continue
                 val job = Job(Action.PICK_UP, child.id, meal, child.position, 1, Resource.FOOD, JobReason.INFANT_CARE)
                 val trace = MindState.Trace(
-                    tick, "Su hijo necesita comer", "Recuerda dónde hay raciones", "Deseo de cuidar a su familia",
+                    tick, "El bebé necesita comer", "Recuerda dónde hay raciones", "Deseo de cuidar a su familia",
                     "Puede ir al acopio y volver al alojamiento.", "Reservó una ración para ${child.name}.",
                 )
                 applyJob(carer, carer.assign(job).withMind(carer.mind.withTrace(Decision.FAMILY, trace)))
@@ -1883,6 +1909,7 @@ internal constructor(
     private fun execute(person: Colonist, tick: Long): Colonist {
         var person = person
         val job = person.job
+        if (job.physicalWork() && population.skipsPhysicalWork(person.id, tick)) return person
         if (job.action == Action.REPAIR_TRAIL && !canRepairTrail(person, job)) return person.assign(Job.IDLE)
         if (job.action == Action.WORK) {
             val site = buildings.requireSite(job.buildingId)
@@ -2069,7 +2096,11 @@ internal constructor(
                 person.assign(Job.IDLE).gainExperience(Role.REPAIR, 1).learnFrom(job, seed, 1)
             }
             Action.DISMANTLE -> dismantle(person)
-            Action.MOVE -> if (job.reason == JobReason.MILITARY_DEFENSE) person else person.assign(Job.IDLE)
+            Action.MOVE -> when (job.reason) {
+                JobReason.BURIAL -> burials.arrive(person, tick)
+                JobReason.MILITARY_DEFENSE -> person
+                else -> person.assign(Job.IDLE)
+            }
             Action.IDLE -> person.assign(Job.IDLE)
         }
     }
@@ -2102,11 +2133,11 @@ internal constructor(
         var eater = eater
         if (eater.mind.keptMealTick != 0L) {
             val own = checkNotNull(eater.scarcity.lastDecision)
-            val other: Colonist = people.get(own.otherId)!!
-            val otherHungrier = other.hunger > eater.hunger
+            val other = people[own.otherId]
+            val otherHungrier = other != null && other.hunger > eater.hunger
             eater = eater.withMind(eater.mind.settleOwnRation(ate, otherHungrier, tick))
             if (
-                ate && own.otherHungrier && other.hunger >= ColonySnapshot.HUNGER_CRITICAL &&
+                ate && other != null && own.otherHungrier && other.hunger >= ColonySnapshot.HUNGER_CRITICAL &&
                     withinTwoWalkableSteps(other.position, eater.position)
             ) {
                 social.recordFoodGesture(other.id, eater.id, tick, FoodGesture.Kind.WITNESSED_RATION_KEPT)
@@ -2395,7 +2426,7 @@ internal constructor(
                 Action.WORK -> (if (site!!.complete) "Reparando " else "Construyendo ") + target
                 Action.REPAIR_TRAIL -> "Manteniendo el sendero"
                 Action.DISMANTLE -> "Desmontando " + target
-                Action.MOVE -> "Despejando la obra"
+                Action.MOVE -> if (job.reason == JobReason.BURIAL) "Atendiendo un entierro" else "Despejando la obra"
                 Action.SHELTER -> when (job.reason) {
                     JobReason.STUDYING -> if (person.position == job.destination) "En clase" else "Yendo a la escuela"
                     JobReason.TEACHING -> if (person.position == job.destination) "Enseñando" else "Yendo a enseñar"
@@ -2451,9 +2482,10 @@ internal constructor(
             JobReason.SECURE_CARGO -> "Busca un lugar donde dejar su carga"
             JobReason.EMERGENCY_HARVEST -> "Cedió la última ración y busca otra fuente de comida"
             JobReason.FOOD_SHORTAGE -> "Busca comida porque se agotaron las raciones accesibles"
-            JobReason.INFANT_CARE -> "Lleva una ración a su hijo"
+            JobReason.INFANT_CARE -> "Lleva una ración al bebé"
             JobReason.MILITARY_TRAINING -> "Se dirige al patio de instrucción"
             JobReason.MILITARY_DEFENSE -> "Ocupa su posición en la guarnición"
+            JobReason.BURIAL -> "Traslada los restos a una sepultura reservada"
             JobReason.STUDYING -> "Asiste a clase en la escuela"
             JobReason.TEACHING -> "Da clase en la escuela"
         }

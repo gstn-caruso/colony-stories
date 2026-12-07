@@ -38,7 +38,7 @@ internal class ChroniclePanel(private val ui: Theme) {
         displayedPolitics = politics
         displayedEmbargo = embargo
         displayedConflict = conflict
-        val names = colony.colonists.associate { it.id to it.name }
+        val names = colony.colonists.associate { it.id to it.name } + colony.population.deceased.mapValues { it.value.name }
         rows.clear()
         val embargoHistory = buildList {
             if (embargo != null) {

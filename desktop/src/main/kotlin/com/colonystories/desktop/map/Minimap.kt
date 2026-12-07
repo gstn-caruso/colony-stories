@@ -105,7 +105,7 @@ internal class Minimap(private val camera: MapPainter, private val pixel: Textur
                 if (site.complete)
                     when (site.type) {
                         BuildingType.CABIN, BuildingType.FAMILY_HOME -> CABIN
-                        BuildingType.SCHOOL -> DEPOT
+                        BuildingType.CEMETERY, BuildingType.SCHOOL -> DEPOT
                         BuildingType.DEPOT -> DEPOT
                         BuildingType.COOP -> COOP
                         BuildingType.TRADE_POST, BuildingType.REPAIR_WORKSHOP -> TRADE_POST

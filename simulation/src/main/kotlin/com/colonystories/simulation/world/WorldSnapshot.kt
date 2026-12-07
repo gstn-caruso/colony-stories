@@ -84,7 +84,7 @@ private constructor(
                 nextCommandSequence,
                 map,
                 immutableList(pendingCommands.sorted()),
-                colony,
+                colony?.withFoundingDates(tick, generationSeed),
                 catalog,
             ).let { if (identifyStacks) it.withStackIds() else it }
     }

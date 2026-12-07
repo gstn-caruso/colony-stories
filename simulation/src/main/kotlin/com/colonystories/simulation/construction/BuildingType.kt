@@ -26,7 +26,8 @@ enum class BuildingType(
     TRADE_POST("Puesto comercial", 1, 1, 4, 16),
     FAMILY_HOME("Vivienda familiar", 5, 4, 14, 56),
     SCHOOL("Escuela", 5, 4, 16, 64),
-    REPAIR_WORKSHOP("Taller de reparación", 4, 3, 10, 40);
+    REPAIR_WORKSHOP("Taller de reparación", 4, 3, 10, 40),
+    CEMETERY("Cementerio", 4, 3, 12, 48, Resource.STONE);
 
     fun definition() = ContentCatalog.BuildingDefinition(label, width, height, material, materialUnits, work)
 
@@ -78,6 +79,7 @@ enum class BuildingType(
         val approach: Cell?,
         val blocked: List<Cell>,
         val workStands: List<Cell>,
+        val graveStands: List<Cell> = emptyList(),
     ) {
         fun needsClearingAt(cell: Cell?): Boolean {
             return cell == approach || footprint.contains(cell)
@@ -86,7 +88,11 @@ enum class BuildingType(
         fun outsideStands(): List<Cell> =
             footprint.flatMap(Cell::neighbors).distinct().filterNot(footprint::contains)
 
+        // For a cemetery, blocked cells are the graves in stable row-major order.
+        fun graveAccess(slot: Int): Cell = graveStands[slot]
+
         internal fun entrances(): List<Cell> {
+            if (graveStands.isNotEmpty()) return inside
             if (approach != null) return listOf(approach)
             if (door != null) return listOf(door)
             if (footprint.size > 1) return bedEntrances()
@@ -99,6 +105,13 @@ enum class BuildingType(
 
     fun layout(origin: Cell, rotation: Int, definition: ContentCatalog.BuildingDefinition = definition()): Layout {
         require(!(rotation < 0 || rotation > 3)) { "Giro inválido" }
+        if (this == CEMETERY) {
+            val cells = (0..2).flatMap { y -> (0..3).map { x -> rotate(origin, x, y, rotation) } }
+            val graves = listOf(0, 1, 2, 8, 9, 10).map(cells::get)
+            val paths = cells - graves.toSet()
+            val stands = listOf(4, 5, 6, 4, 5, 6).map(cells::get)
+            return Layout(cells, emptyList(), paths, null, null, graves, paths, stands)
+        }
         if (!hasRoof()) return pieceLayout(origin, rotation)
         val footprint: MutableList<Cell> = ArrayList<Cell>()
         val walls: MutableList<Cell> = ArrayList<Cell>()

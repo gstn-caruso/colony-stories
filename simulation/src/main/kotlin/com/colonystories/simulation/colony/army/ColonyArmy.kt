@@ -23,6 +23,7 @@ internal class ColonyArmy(
     private val economy: Economy,
     private val navigation: ColonyNavigation,
     private val seed: Long,
+    private val skipsPhysicalWork: (Long, Long) -> Boolean,
 ) {
     private val recruits = initial.recruits.toSortedMap()
     private var yard = initial.yard
@@ -135,6 +136,7 @@ internal class ColonyArmy(
         if (person.position != yard) {
             return describe(person.assign(Job(Action.MOVE, 0, null, yard, 0, reason = JobReason.MILITARY_TRAINING)), Duty.TO_YARD, tick)
         }
+        if (skipsPhysicalWork(person.id, tick)) return describe(person.clearMilitaryJob(), Duty.TRAINING, tick)
         val practiced = recruit.copy(practiceTicks = recruit.practiceTicks + 1)
         recruits[person.id] = practiced
         return describe(person.clearMilitaryJob(), if (practiced.trained) Duty.READY else Duty.TRAINING, tick)

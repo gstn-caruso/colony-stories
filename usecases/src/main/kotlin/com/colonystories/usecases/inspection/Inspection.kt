@@ -99,7 +99,7 @@ object Inspection {
         val dynamics = state.dynamics
         val identification =
             if (dynamics.identificationFigure > 0) {
-                input.colony.colonists.first { it.id == dynamics.identificationFigure }.name
+                input.colony.residentName(dynamics.identificationFigure).orEmpty()
             } else {
                 ""
             }
@@ -130,7 +130,7 @@ object Inspection {
             }
         }
         val decision = latest ?: return null
-        val other = input.colony.colonists.first { it.id == decision.otherId }.name
+        val other = checkNotNull(input.colony.residentName(decision.otherId))
         val summary =
             if (decision.status == RationDecision.Status.KEPT) {
                 "${chooser.name} se guardó la última porción"

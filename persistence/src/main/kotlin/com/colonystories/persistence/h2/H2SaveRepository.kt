@@ -113,6 +113,7 @@ class H2SaveRepository : SaveRepository {
                     }
                     if (schema != null && schema < POPULATION_SCHEMA_VERSION) CatalogTables.addPopulationDefinitions(connection)
                     if (schema != null && schema < REPAIR_SCHEMA_VERSION) CatalogTables.addRepairDefinitions(connection)
+                    if (schema != null && schema < 36) CatalogTables.addCemetery(connection)
                     val changes = RowChanges()
                     WorldTables.collect(changes, snapshot, SCHEMA_VERSION, CatalogTables.CONTENT_VERSION)
                     ColonyTables.collect(changes, snapshot.colony, snapshot.map.width)
@@ -196,6 +197,7 @@ class H2SaveRepository : SaveRepository {
                                         hasPopulation = schema >= POPULATION_SCHEMA_VERSION,
                                         hasRepairWorkshops = schema >= REPAIR_SCHEMA_VERSION,
                                         hasSchoolStaff = schema >= SCHOOL_STAFF_SCHEMA_VERSION,
+                                        hasLifeHistory = schema >= 36,
                                         hasRaidProximityDamage = schema >= RAID_DAMAGE_SCHEMA_VERSION,
                                     ),
                                     catalog,
@@ -273,7 +275,7 @@ class H2SaveRepository : SaveRepository {
         private const val REPAIR_SCHEMA_VERSION = 33
         private const val SCHOOL_STAFF_SCHEMA_VERSION = 34
         private const val RAID_DAMAGE_SCHEMA_VERSION = 35
-        private const val SCHEMA_VERSION = RAID_DAMAGE_SCHEMA_VERSION
+        private const val SCHEMA_VERSION = 36
         private const val TRADE_PARTNERS_SCHEMA_VERSION = 26
         private const val VALLEY_INVENTORY_SCHEMA_VERSION = 25
         private const val OLDEST_SCHEMA_VERSION = 24
@@ -308,6 +310,7 @@ class H2SaveRepository : SaveRepository {
             connection,
             allowLegacyDefinitions = schema < POPULATION_SCHEMA_VERSION,
             allowLegacyRepairs = schema < REPAIR_SCHEMA_VERSION,
+            allowLegacyCemetery = schema < 36,
         )
 
         @Throws(SQLException::class)

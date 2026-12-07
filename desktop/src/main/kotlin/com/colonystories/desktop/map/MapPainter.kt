@@ -206,6 +206,8 @@ internal class MapPainter(
                 }
             }
         }
+        val graves = colony.population.deceased.values.filter { it.buriedOn != null }.mapTo(mutableSetOf()) { it.location }
+        val remains = colony.population.deceased.values.filter { it.buriedOn == null }.mapTo(mutableSetOf()) { it.location }
         val hensByCell = colony.hens.groupBy { it.position }
         val settlersByCell = colony.colonists.groupBy { it.position }
         val raid = colony.tradeRelations.conflict.raid
@@ -228,7 +230,9 @@ internal class MapPainter(
             } else if (site.type.isFloor) {
                 continue
             } else if (!site.type.hasRoof()) {
-                if (site.type == BuildingType.DOOR && colony.doors.getValue(site.id).open()) {
+                if (site.type == BuildingType.CEMETERY) {
+                    drawCemetery(b, site.layout(), Color.WHITE, graves)
+                } else if (site.type == BuildingType.DOOR && colony.doors.getValue(site.id).open()) {
                     drawDoor(b, art.door, origin, site.rotation, Color.WHITE)
                 } else {
                     drawPiece(b, site.type, origin, site.rotation, Color.WHITE)
@@ -303,6 +307,7 @@ internal class MapPainter(
                         small.draw(b, pile.units.toString(), x(c) + tile - 16, y(c) + 14)
                     }
                 }
+                if (c in remains) sprite(b, art.shroud, x(c), y(c), tile, tile * .67f)
                 val hens = hensByCell[c].orEmpty()
                 for ((index, hen) in hens.withIndex()) {
                     if (hen.id == selectedId) outline(b, c, "ffdf93", 2f)
@@ -373,8 +378,8 @@ internal class MapPainter(
         }
         val conversation = colony.lastConversation
         if (!scenery && conversation != null && world.tick - conversation.tick < CHAT_MARKER_TICKS) {
-            val position = colony.colonists.first { it.id == conversation.initiatorId }.position
-            if (position.x in x0..x1 && position.y in y0..y1) {
+            val position = colony.colonists.firstOrNull { it.id == conversation.initiatorId }?.position
+            if (position != null && position.x in x0..x1 && position.y in y0..y1) {
                 val settlers = settlersByCell.getValue(position)
                 val index = settlers.indexOfFirst { it.id == conversation.initiatorId }
                 val center = x(position) + tile * .5f + settlerOffset(index, settlers.size)
@@ -511,6 +516,12 @@ internal class MapPainter(
         )
     }
 
+    private fun drawCemetery(b: Batch, layout: BuildingType.Layout, tint: Color, occupied: Set<Cell>) {
+        b.setColor(tint)
+        for (cell in layout.inside) b.draw(art.stoneFloor, x(cell), y(cell), tile, tile)
+        for (cell in layout.blocked) b.draw(if (cell in occupied) art.headstone else art.emptyGrave, x(cell), y(cell), tile, tile)
+    }
+
     private fun drawPiece(
         b: Batch,
         type: BuildingType?,
@@ -520,6 +531,7 @@ internal class MapPainter(
     ) {
         b.setColor(tint)
         when (type) {
+            BuildingType.CEMETERY -> drawCemetery(b, type.layout(checkNotNull(origin), rotation), tint, emptySet())
             BuildingType.WALL -> b.draw(art.wall, x(origin), y(origin!!), tile, tile)
             BuildingType.DOOR -> drawDoor(b, art.closedDoor, origin, rotation, tint)
             BuildingType.WOOD_FLOOR -> b.draw(art.floor, x(origin), y(origin!!), tile, tile)

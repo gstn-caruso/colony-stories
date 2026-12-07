@@ -63,7 +63,7 @@ internal class ArmyPopulationAcceptanceTest {
     @Test
     fun twoImmigrantsDefendAnOpenTradeRouteAsRetaliationEscalates() {
         val world = admitImmigrants()
-        val recruits = state(world).population.residents.keys.toList()
+        val recruits = state(world).population.residents.filterValues { it.arrivedOn != null }.keys.toList()
         val initialWood = stockWood(world)
         recruits.forEach { assertTrue(operations.execute(Colonists.ENLIST, Colonists.Resident(world, it))) }
         assertTrue(operations.execute(Colonists.SET_YARD, Colonists.TrainingYard(world, yard)))
@@ -139,7 +139,7 @@ internal class ArmyPopulationAcceptanceTest {
     @Test
     fun aChildOfAnImmigrantUsesTheFamilyHomeAndJoinsOnlyAfterTurningEighteen() {
         val world = admitImmigrants()
-        val immigrant = state(world).population.residents.keys.first()
+        val immigrant = state(world).population.residents.entries.first { it.value.arrivedOn != null }.key
         assertFalse(operations.execute(Colonists.MARRY, Colonists.Marriage(world, 1, immigrant)))
         val mutual = mapOf(Relationship.Direction(1, immigrant) to Relationship(2), Relationship.Direction(immigrant, 1) to Relationship(2))
         val marriage = prepareAt(world, world.snapshot().tick, relationships = mutual)
@@ -259,7 +259,7 @@ internal class ArmyPopulationAcceptanceTest {
         assertTrue(operations.execute(Colonists.ACCEPT_IMMIGRANTS, world))
         assertFalse(operations.execute(Colonists.ACCEPT_IMMIGRANTS, world))
         val colony = state(world)
-        val arrived = colony.colonists.filter { it.id in colony.population.residents }
+        val arrived = colony.colonists.filter { colony.population.residents.getValue(it.id).arrivedOn != null }
         assertEquals(2, arrived.size)
         assertEquals(2, arrived.map { it.gender }.distinct().size)
         assertTrue(arrived.all { it.position.x == 0 || it.position.x == 21 || it.position.y == 0 || it.position.y == 15 })
@@ -318,7 +318,10 @@ internal class ArmyPopulationAcceptanceTest {
         val prepared = ColonySnapshot(
             colony.trees, colony.bushes, colony.piles, colony.stockpiles, colony.buildings, people,
             rocks = colony.rocks, relationships = relationships, chronicle = colony.chronicle,
-            population = colony.population,
+            population = colony.population.copy(households = colony.population.households.mapValues { (_, family) ->
+                // This fixture jumps between birthdays without simulating the intervening pregnancies.
+                family.copy(dueOn = family.dueOn?.takeIf { it > WorldCalendar.date(tick) })
+            }),
         )
         return WorldState.restore(WorldSnapshot(
             source.name, tick, source.nextEntityId, source.generationSeed, source.randomState, source.nextCommandSequence,

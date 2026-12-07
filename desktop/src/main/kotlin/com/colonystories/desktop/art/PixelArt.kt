@@ -31,7 +31,7 @@ internal class PixelArt : Disposable {
         ROOF,
     }
 
-    private val atlas = Pixmap(512, 256, Pixmap.Format.RGBA8888)
+    private val atlas = Pixmap(512, 512, Pixmap.Format.RGBA8888)
     private val texture = Texture(atlas)
     private val buildings = EnumMap<BuildingType, Array<TextureRegion>>(BuildingType::class.java)
     private var nextX = 0
@@ -70,6 +70,9 @@ internal class PixelArt : Disposable {
     val boulder: TextureRegion
     val stoneFloor: TextureRegion
     val tradePost: TextureRegion
+    val headstone: TextureRegion
+    val emptyGrave: TextureRegion
+    val shroud: TextureRegion
     val storageIcon: TextureRegion
 
     private val alliedUniform = Uniform("324b76", "527eb9", "f1d17c")
@@ -83,12 +86,38 @@ internal class PixelArt : Disposable {
                 Array(8) { variant -> local ?: tile(terrain, variant) }
             }
         forest = arrayOf(conifer(false), conifer(true), broadleaf(false), broadleaf(true))
-        settlers = mapOf(
-            SettlerDress.CIVILIAN to Gender.entries.associateWith(::civilian),
-            SettlerDress.CHILD to Gender.entries.associateWith(::child),
-            SettlerDress.MILITARY to Gender.entries.associateWith { soldier(it, alliedUniform) },
-        )
-        valleySoldiers = listOf(Gender.FEMININE, Gender.MASCULINE).associateWith { soldier(it, opposingUniform) }
+        settlers = buildMap {
+            for (age in SettlerDress.ages) {
+                val civilian = SettlerDress(age, false)
+                put(civilian, Gender.entries.associateWith { ageSprite(it, civilian) })
+                if (age >= 18) {
+                    val uniform = SettlerDress(age, true)
+                    put(uniform, Gender.entries.associateWith { ageSprite(it, uniform) })
+                }
+            }
+        }
+        valleySoldiers = listOf(Gender.FEMININE, Gender.MASCULINE).associateWith { finish(soldier(it, opposingUniform)) }
+        emptyGrave = finish(Canvas(20, 20).apply {
+            oval(3, 9, 14, 9, "69513c")
+            oval(4, 8, 13, 8, "a78964")
+            box(6, 10, 7, 1, "bf9f73")
+        })
+        headstone = finish(Canvas(20, 20).apply {
+            oval(2, 12, 15, 6, "625443")
+            box(5, 5, 10, 10, "586466")
+            box(6, 3, 8, 11, "bac2ae")
+            box(7, 2, 6, 2, "d9dcc5")
+            box(7, 7, 5, 1, "788782")
+            box(8, 9, 3, 1, "788782")
+            box(4, 14, 12, 2, "899687")
+            box(13, 15, 2, 2, "e9b46e")
+        })
+        shroud = finish(Canvas(18, 12).apply {
+            oval(1, 5, 16, 6, "555544")
+            oval(2, 3, 14, 6, "d1c9ad")
+            box(5, 4, 1, 4, "978c72")
+            box(11, 4, 1, 4, "978c72")
+        })
         logs = wood()
         berries = berries()
         bush = bush()
@@ -144,6 +173,7 @@ internal class PixelArt : Disposable {
     fun blueprintSprite(type: BuildingType): TextureRegion = when (type) {
         BuildingType.CABIN, BuildingType.DEPOT, BuildingType.COOP, BuildingType.FAMILY_HOME,
         BuildingType.SCHOOL, BuildingType.REPAIR_WORKSHOP -> building(type, 0)
+        BuildingType.CEMETERY -> headstone
         BuildingType.WALL -> wall
         BuildingType.DOOR -> closedDoor
         BuildingType.BED -> berth
@@ -517,7 +547,7 @@ internal class PixelArt : Disposable {
         return finish(c)
     }
 
-    private fun civilian(gender: Gender): TextureRegion {
+    private fun civilian(gender: Gender): Canvas {
         val c = Canvas(18, 23)
         c.oval(1, 18, 16, 4, "37483980")
         c.box(5, 15, 8, 6, "3d443d")
@@ -560,10 +590,10 @@ internal class PixelArt : Disposable {
                 c.box(11, 5, 1, 2, "514437")
             }
         }
-        return finish(c)
+        return c
     }
 
-    private fun child(gender: Gender): TextureRegion {
+    private fun child(gender: Gender): Canvas {
         val c = Canvas(18, 23)
         c.oval(3, 19, 12, 3, "37483980")
         c.box(6, 17, 2, 4, "655649")
@@ -598,7 +628,58 @@ internal class PixelArt : Disposable {
                 c.box(8, 5, 2, 2, "6e5652")
             }
         }
-        return finish(c)
+        return c
+    }
+
+    private fun ageSprite(gender: Gender, look: SettlerDress): TextureRegion {
+        val age = look.age
+        val source = when {
+            look.military -> soldier(gender, alliedUniform)
+            age < 13 -> child(gender)
+            else -> civilian(gender)
+        }
+        val result = Canvas(18, 23)
+        val hair = if (look.military || gender == Gender.MASCULINE) 5 else 4
+        if (age >= 35) source.box(hair, 5, 1, 1, "ac9980")
+        if (age >= 50) source.box(hair, 5, 2, 3, "b6afa1")
+        if (age >= 65) source.box(hair - 1, 4, 3, 3, "d0cdba")
+        if (age >= 75) source.box(hair, 3, 5, 2, "dad8cc")
+        if (age >= 85) source.box(hair - 1, 4, 4, 4, "eee8d6")
+
+        val height = when (age) {
+            0 -> 8
+            1 -> 10
+            3 -> 12
+            6 -> 15
+            10 -> 17
+            13 -> 19
+            16, 65 -> 21
+            75 -> 20
+            85 -> 18
+            else -> 22
+        }
+        val child = age < 13
+        val headTop = if (child) 5 else 0
+        val shoulders = if (child) 13 else 10
+        val headHeight = if (child) minOf(height - 3, 7) else 10
+        val width = if (child) minOf(18, height + 4) else 18
+        val lean = when (age) { 65 -> 1; 75, 85 -> 2; else -> 0 }
+        val top = 22 - height
+        val left = (18 - width) / 2
+        result.map.setFilter(Pixmap.Filter.NearestNeighbour)
+        result.map.drawPixmap(source.map, 0, headTop, 18, shoulders - headTop, left + lean, top, width, headHeight)
+        if (age == 0) {
+            result.oval(4, 17, 10, 5, "c7bd99")
+            result.box(6, 17, 6, 2, "f1e4c4")
+        } else {
+            result.map.drawPixmap(source.map, 0, shoulders, 18, 23 - shoulders, left, top + headHeight, width, height - headHeight)
+        }
+        if (age >= 75 && !look.military) {
+            result.box(14, 14, 2, 1, "8c7450")
+            result.box(15, 15, 1, 7, "715d43")
+        }
+        source.map.dispose()
+        return finish(result)
     }
 
     private fun wood(): TextureRegion {
@@ -617,7 +698,7 @@ internal class PixelArt : Disposable {
 
     private data class Uniform(val coat: String, val facing: String, val emblem: String)
 
-    private fun soldier(gender: Gender, uniform: Uniform): TextureRegion {
+    private fun soldier(gender: Gender, uniform: Uniform): Canvas {
         val c = Canvas(18, 23)
         c.oval(1, 19, 16, 4, "34363780")
         c.box(5, 15, 8, 7, "323a45")
@@ -653,7 +734,7 @@ internal class PixelArt : Disposable {
         c.box(3, 14, 3, 1, uniform.emblem)
         c.box(15, 2, 1, 16, "96795f")
         c.box(15, 0, 1, 4, "cbd2d2")
-        return finish(c)
+        return c
     }
 
     private fun berries(): TextureRegion {
