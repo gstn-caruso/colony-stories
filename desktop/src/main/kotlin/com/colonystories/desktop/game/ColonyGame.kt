@@ -52,8 +52,6 @@ import com.colonystories.desktop.saves.ColonySaveWriter
 import com.colonystories.desktop.saves.ColonySaveWriter.Destination
 import com.colonystories.desktop.ui.Theme
 import com.colonystories.desktop.window.WindowDisplay
-import com.colonystories.simulation.colony.Colony
-import com.colonystories.simulation.colony.Colony.Placement
 import com.colonystories.simulation.colony.Colony.TraceShape
 import com.colonystories.simulation.colony.ColonySnapshot
 import com.colonystories.simulation.colony.ColonySnapshot.Building
@@ -65,7 +63,6 @@ import com.colonystories.simulation.economy.trade.TradeEmbargo
 import com.colonystories.simulation.economy.trade.TradePartner
 import com.colonystories.simulation.map.Cell
 import com.colonystories.simulation.world.WorldSnapshot
-import com.colonystories.simulation.world.WorldState
 import com.colonystories.usecases.UseCases
 import com.colonystories.usecases.colonies.Colonies
 import com.colonystories.usecases.colonies.Colonies.ActiveColony
@@ -76,9 +73,7 @@ import com.colonystories.usecases.construction.Blueprints.BedOwnership
 import com.colonystories.usecases.construction.Blueprints.Cancellation
 import com.colonystories.usecases.construction.Blueprints.DismantlingRequest
 import com.colonystories.usecases.construction.Blueprints.DoorRequest
-import com.colonystories.usecases.construction.Blueprints.PlacementRequest
 import com.colonystories.usecases.construction.Blueprints.RoomRequest
-import com.colonystories.usecases.construction.Blueprints.TraceRequest
 import com.colonystories.usecases.economy.Designations
 import com.colonystories.usecases.economy.Designations.AreaRequest
 import com.colonystories.usecases.economy.Designations.Crop
@@ -187,18 +182,14 @@ internal class ColonyGame(
     private var showInterior = false
     private var residentsView: ResidentsView? = null
     private var overview: Overview? = null
-    private var rotation = 0
     private val display = WindowDisplay(useXWayland)
     private var tool = Tool.INSPECT
     private var gatheringTool = Tool.HARVEST
     private var stockFilter = StockFilter.WOOD
     private var stockPriority = StockPriority.NORMAL
     private var planting = Crop.VEGETABLE
-    private var blueprint = BuildingType.CABIN
+    private var construction = ConstructionTool()
     private var buildCategory = BuildCategory.SHELTER
-    private var floorShape = TraceShape.FILL
-    private var drawingRoom = false
-    private var roomDraft: RoomPlan? = null
     private var biographyId = 0L
     private var personId: Long = 0
     private var henId: Long = 0
@@ -206,8 +197,6 @@ internal class ColonyGame(
     private var selected: Cell? = null
     private var hover: Cell? = null
     private var dragStart: Cell? = null
-    private var traceAnchor: Cell? = null
-    private var tracePlacedAt: Cell? = null
     private var previewShift = false
     private var inspectorSubject: Label? = null
     private var details: Label? = null
@@ -236,8 +225,6 @@ internal class ColonyGame(
             field = value
             feedbackTime = if (value.isEmpty()) 0f else FEEDBACK_SECONDS
         }
-    private var placement: Placement? = null
-    private var trace: Colony.Trace? = null
 
     override fun create() {
         stage = object : Stage(viewport) {
@@ -357,7 +344,7 @@ internal class ColonyGame(
         embargoFeedbackTime = 0f
         tool = Tool.INSPECT
         gatheringTool = Tool.HARVEST
-        blueprint = BuildingType.CABIN
+        construction = ConstructionTool()
         buildCategory = BuildCategory.SHELTER
         stockFilter = StockFilter.WOOD
         stockPriority = StockPriority.NORMAL
@@ -373,11 +360,6 @@ internal class ColonyGame(
         showRoofs = false
         hover = null
         selected = hover
-        drawingRoom = false
-        roomDraft = null
-        floorShape = TraceShape.FILL
-        resetTrace()
-        rotation = 0
         grid = false
         feedback =
             if (fresh) "Marcá bayas desde Recolectar o plantá una huerta. Después pulsá Reanudar."
@@ -763,9 +745,8 @@ internal class ColonyGame(
                         "Construir gallinero",
                         false,
                         {
-                            blueprint = BuildingType.COOP
+                            construction.chooseBlueprint(BuildingType.COOP)
                             buildCategory = BuildCategory.SERVICES
-                            drawingRoom = false
                             setTool(Tool.BUILD)
                         },
                     )
@@ -804,20 +785,19 @@ internal class ColonyGame(
     }
 
     private fun buildCatalog(side: Table) {
-        if (!drawingRoom && blueprint.isFloor) {
+        if (!construction.drawingRoom && construction.blueprint.isFloor) {
             val modes = Table()
             modes.defaults().uniformX().growX().height(32f).padRight(4f)
             val options = listOf(TraceShape.FILL to "Balde", TraceShape.LINE to "Línea", TraceShape.AREA to "Área")
             for ((shape, label) in options) {
-                modes.add(ui.compactButton(label, floorShape == shape) {
-                    floorShape = shape
-                    resetTrace()
+                modes.add(ui.compactButton(label, construction.floorShape == shape) {
+                    construction.chooseFloorShape(shape)
                     updatePreview()
                     hud()
                 })
             }
             side.add(modes).padTop(8f).row()
-        } else if (!drawingRoom && !usesTrace()) {
+        } else if (!construction.drawingRoom && !construction.usesTrace) {
             side.add(ui.compactButton("Girar plano  [R]", false, ::rotate)).height(32f).padTop(8f).row()
         }
         side.add(ui.panel(Theme.LINE)).height(1f).padTop(12f).padBottom(10f).row()
@@ -836,11 +816,9 @@ internal class ColonyGame(
                 "Cuarto",
                 ui.label("Paredes y puerta", ui.small, Theme.SOFT),
                 art.wall,
-                drawingRoom,
+                construction.drawingRoom,
             ) {
-                drawingRoom = true
-                roomDraft = null
-                resetTrace()
+                construction.beginRoom()
                 updatePreview()
                 hud()
             }
@@ -854,19 +832,15 @@ internal class ColonyGame(
                 rule.label,
                 ui.label(cost, ui.small, Theme.SOFT),
                 art.blueprintSprite(type),
-                !drawingRoom && blueprint == type,
+                !construction.drawingRoom && construction.blueprint == type,
             ) { selectBlueprint(type) }
             side.add(choice).height(47f).padBottom(4f).row()
         }
     }
 
     private fun selectBlueprint(type: BuildingType) {
-        blueprint = type
+        construction.chooseBlueprint(type)
         buildCategory = BuildCategory.entries.first { type in it.types }
-        drawingRoom = false
-        roomDraft = null
-        resetTrace()
-        if (type == BuildingType.DOOR) rotation %= 2
         updatePreview()
         hud()
     }
@@ -1095,7 +1069,7 @@ internal class ColonyGame(
         updateInspector()
         layoutRightPanel()
         val blocked = if (embargoFeedbackTime <= 0f && tool == Tool.BUILD)
-            placement?.takeUnless { it.valid() }?.reason else null
+            construction.placement?.takeUnless { it.valid() }?.reason else null
         val status = when {
             embargoFeedbackTime > 0f -> embargoFeedback
             blocked != null -> blocked
@@ -1122,7 +1096,9 @@ internal class ColonyGame(
 
     private fun updateInspector() {
         details?.setText(inspectorText())
-        inspectorSubject?.setText(if (drawingRoom) "Plano activo · Cuarto" else "Plano activo · ${blueprint.label}")
+        inspectorSubject?.setText(
+            if (construction.drawingRoom) "Plano activo · Cuarto" else "Plano activo · ${construction.blueprint.label}",
+        )
 
         val inspector = colonistInspector ?: return
         val person = currentPerson()
@@ -1159,7 +1135,9 @@ internal class ColonyGame(
         val hover = hover
         val selected = selected
         if (tool == Tool.BUILD) {
-            if (drawingRoom) {
+            val blueprint = construction.blueprint
+            if (construction.drawingRoom) {
+                val roomDraft = construction.roomDraft
                 var outline = roomDraft
                 if (outline == null && dragStart != null && hover != null)
                     outline = RoomPlan(dragStart!!, hover)
@@ -1184,7 +1162,7 @@ internal class ColonyGame(
                     BuildingType.DIRT_FLOOR,
                     BuildingType.WOOD_FLOOR,
                     BuildingType.STONE_FLOOR ->
-                        when (floorShape) {
+                        when (construction.floorShape) {
                             TraceShape.FILL ->
                                 "Hacé clic para rellenar. Arrastrá o usá Mayús + clic para trazar una línea."
                             TraceShape.LINE ->
@@ -1205,6 +1183,7 @@ internal class ColonyGame(
                     BuildingType.TRADE_POST -> "Intercambia raciones del depósito por madera."
                 }
             val rule = snapshot.catalog.buildings.getValue(blueprint)
+            val trace = construction.trace
             val cost = trace?.cost ?: rule.units
             val work = if (blueprint.isFloor) {
                 val speed = when (blueprint) {
@@ -1215,7 +1194,7 @@ internal class ColonyGame(
                 "\n$speed · ${rule.work} de trabajo por casilla"
             } else ""
             val materials = if (rule.units == 0) "Sin materiales" else {
-                val caption = if (usesTrace() && trace == null) "Por casilla" else "Costo total"
+                val caption = if (construction.usesTrace && trace == null) "Por casilla" else "Costo total"
                 "$caption · $cost de ${snapshot.catalog.items.getValue(rule.material).label}"
             }
             return "$instruction$work\n$materials"
@@ -1323,8 +1302,7 @@ internal class ColonyGame(
         if (next.isGathering()) gatheringTool = next
         residentsView = null
         overview = null
-        resetTrace()
-        roomDraft = null
+        construction.clearGesture()
         buildingId = 0
         personId = buildingId
         biographyId = 0L
@@ -1352,60 +1330,18 @@ internal class ColonyGame(
     }
 
     private fun rotate() {
-        if (drawingRoom || usesTrace()) return
-        rotation = (rotation + 1) % (if (blueprint == BuildingType.DOOR) 2 else 4)
+        if (!construction.rotate()) return
         updatePreview()
         updateHud()
     }
 
     private fun updatePreview() {
-        placement = null
-        trace = null
-        val hover = hover ?: return
-        val roomDraft = roomDraft
-        if (tool != Tool.BUILD) return
-        if (!drawingRoom) {
-            if (usesTrace()) {
-                if (hover == tracePlacedAt && dragStart == null && !shiftHeld()) return
-                trace =
-                    session.query(Blueprints.PREVIEW_TRACE) { traceRequest(it, dragStart, hover) }
-                placement = trace!!.placement
-            } else {
-                placement =
-                    session.query(Blueprints.PREVIEW) { PlacementRequest(it, blueprint, hover, rotation) }
-            }
-        } else if (roomDraft != null) {
-            if (roomDraft.doorRotation(hover) >= 0)
-                placement =
-                    session.query(Blueprints.PREVIEW_ROOM) { RoomRequest(it, roomDraft, hover) }
-        } else if (dragStart != null && dragStart != hover) {
-            placement =
-                session.query(Blueprints.PREVIEW_ROOM) { RoomRequest(it, RoomPlan(dragStart!!, hover), null) }
+        val cell = hover
+        if (cell == null || tool != Tool.BUILD) {
+            construction.clearPreview()
+            return
         }
-    }
-
-    private fun usesTrace(): Boolean {
-        return blueprint == BuildingType.WALL || blueprint.isFloor
-    }
-
-    private fun resetTrace() {
-        traceAnchor = null
-        tracePlacedAt = null
-    }
-
-    private fun traceRequest(world: WorldState, from: Cell?, to: Cell): TraceRequest {
-        val start = from ?: to
-        if (shiftHeld() && start == to) {
-            return TraceRequest(world, blueprint, traceAnchor ?: start, to, TraceShape.LINE)
-        }
-        return TraceRequest(world, blueprint, start, to, traceShape(start, to))
-    }
-
-    private fun traceShape(start: Cell, end: Cell): TraceShape = when {
-        blueprint == BuildingType.WALL -> TraceShape.LINE
-        start == end && shiftHeld() -> TraceShape.LINE
-        floorShape == TraceShape.FILL && start != end -> TraceShape.LINE
-        else -> floorShape
+        construction.updatePreview(session, dragStart, cell, construction.usesTrace && shiftHeld())
     }
 
     private fun say(text: String) {
@@ -1505,17 +1441,17 @@ internal class ColonyGame(
             }
 
             Tool.BUILD -> {
-                if (drawingRoom) {
+                if (construction.drawingRoom) {
                     placeRoom(from, to)
                     return
                 }
-                if (usesTrace()) {
+                if (construction.usesTrace) {
                     placeTrace(from, to)
                     return
                 }
                 try {
                     buildingId =
-                        session.order(Blueprints.PLACE) { PlacementRequest(it, blueprint, to, rotation) }
+                        session.order(Blueprints.PLACE) { construction.placementRequest(it, to) }
                 } catch (rejection: IllegalArgumentException) {
                     say(rejection.message!!)
                     return
@@ -1578,30 +1514,25 @@ internal class ColonyGame(
     }
 
     private fun placeTrace(from: Cell, to: Cell) {
-        val shape = traceShape(from, to)
-        val start = if (shiftHeld() && from == to) traceAnchor ?: from else from
-        val request: (WorldState) -> TraceRequest = { TraceRequest(it, blueprint, start, to, shape) }
-        val trace = session.query(Blueprints.PREVIEW_TRACE, request)
-        this.trace = trace
-        placement = trace.placement
-        if (!placement!!.valid()) {
-            say(placement!!.reason)
+        val gesture = construction.traceGesture(from, to, shiftHeld())
+        val trace = construction.previewTrace(session, gesture)
+        if (!trace.placement.valid()) {
+            say(trace.placement.reason)
             return
         }
-        traceAnchor = if (shape == TraceShape.LINE) trace.cells.lastOrNull() ?: to else to
-        tracePlacedAt = to
+        construction.recordTrace(gesture, trace.cells)
         if (trace.cells.isEmpty()) {
             feedback = ""
             updatePreview()
             return
         }
-        val count = session.order(Blueprints.PLACE_TRACE, request).size
+        val count = session.order(Blueprints.PLACE_TRACE, gesture::request).size
         refreshMap()
         feedback = if (count == 1) "Se colocó 1 plano." else "Se colocaron " + count + " planos."
     }
 
     private fun placeRoom(from: Cell, to: Cell) {
-        val draft = roomDraft
+        val draft = construction.roomDraft
         if (draft == null) {
             val proposal = RoomPlan(from, to)
             val check =
@@ -1610,7 +1541,7 @@ internal class ColonyGame(
                 say(check.reason)
                 return
             }
-            roomDraft = proposal
+            construction.draftRoom(proposal)
             feedback = ""
             updatePreview()
             hud()
@@ -1622,7 +1553,7 @@ internal class ColonyGame(
             say(rejection.message!!)
             return
         }
-        roomDraft = null
+        construction.finishRoom()
         selected = to
         tool = Tool.INSPECT
         refreshMap()
@@ -1653,7 +1584,7 @@ internal class ColonyGame(
         val cell = if (onMap(p)) map.cell(p.x, p.y) else null
         val moved = cell != hover
         val shift: Boolean = shiftHeld()
-        if (moved) tracePlacedAt = null
+        if (moved) construction.movePointer()
         if (moved || previewShift != shift) {
             hover = cell
             previewShift = shift
@@ -1692,7 +1623,7 @@ internal class ColonyGame(
             }
             val destination = map.cell(p.x, p.y)
             hover = destination
-            if (tool != Tool.BUILD || !usesTrace() || drawingRoom) updatePreview()
+            if (tool != Tool.BUILD || !construction.usesTrace) updatePreview()
             mapAction(start, destination)
             return true
         }
@@ -1818,9 +1749,10 @@ internal class ColonyGame(
         batch.begin()
         if (screen == Screen.COLONY) {
             val hover = hover
-            val placement = placement
-            val trace = trace
-            val traceAnchor = traceAnchor
+            val placement = construction.placement
+            val trace = construction.trace
+            val traceAnchor = construction.traceAnchor
+            val blueprint = construction.blueprint
             map.draw(
                 batch,
                 snapshot,
@@ -1831,7 +1763,8 @@ internal class ColonyGame(
                 if (showInterior) buildingId else 0,
                 selected,
             )
-            if (tool == Tool.BUILD && drawingRoom) {
+            if (tool == Tool.BUILD && construction.drawingRoom) {
+                val roomDraft = construction.roomDraft
                 var outline = roomDraft
                 if (outline == null && hover != null) outline = RoomPlan(dragStart ?: hover, hover)
                 if (outline != null)
@@ -1849,7 +1782,7 @@ internal class ColonyGame(
                     batch,
                     blueprint,
                     hover,
-                    rotation,
+                    construction.rotation,
                     placement,
                     snapshot.catalog.buildings.getValue(blueprint),
                 )
@@ -1863,8 +1796,7 @@ internal class ColonyGame(
                 )
             if (
                 tool == Tool.BUILD &&
-                    !drawingRoom &&
-                    usesTrace() &&
+                    construction.usesTrace &&
                     shiftHeld() &&
                     traceAnchor != null
             )
