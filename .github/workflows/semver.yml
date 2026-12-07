@@ -1,0 +1,35 @@
+name: App version
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: app-version-main
+  queue: max
+
+jobs:
+  tag:
+    name: Tag the new app version
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Publish the version tag
+        env:
+          PREVIOUS_SHA: ${{ github.event.before }}
+        run: |
+          tag=$(ruby .github/scripts/semver.rb next-tag "$PREVIOUS_SHA" "$GITHUB_SHA")
+          if [[ -z "$tag" ]]; then
+            exit 0
+          fi
+
+          git tag "$tag" "$GITHUB_SHA"
+          git push origin "refs/tags/$tag"

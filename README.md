@@ -538,6 +538,27 @@ carpeta `assets-local/cute-fantasy/` en el directorio de ejecución.
 ./gradlew :application:runHeadless
 ```
 
+### Versionado de la aplicación
+
+Usá Conventional Commits en los commits y en el título del PR. El título tiene
+que expresar el cambio de mayor impacto para conservarlo al hacer squash.
+[Conventional Commits](https://www.conventionalcommits.org/es/v1.0.0/).
+
+| Cambio de mayor impacto | Incremento | Ejemplo desde `1.2.3` |
+| --- | --- | --- |
+| `!` en el encabezado o `BREAKING CHANGE` al pie | Mayor | `1.2.3` → `2.0.0` |
+| `feat: …` | Menor | `1.2.3` → `1.3.0` |
+| `fix: …`, `docs: …`, `ci: …` y demás cambios compatibles | Parche | `1.2.3` → `1.2.4` |
+
+Si un commit expresa un cambio incompatible al pie, usá `!` en el título del PR.
+Cada merge a `main` genera un tag `vX.Y.Z`. Gradle usa la versión del tag en las
+distribuciones de ese commit. Los demás commits usan la última versión disponible
+en Git con el sufijo `-SNAPSHOT`. El archivo `VERSION` fija la base inicial `0.1.0`.
+Si falta el tag de un merge anterior, volvé a ejecutar su workflow **App version**
+antes de reintentar el siguiente. [Semantic Versioning](https://semver.org/lang/es/).
+
+### Módulos
+
 - **application** conecta H2, los casos de uso y los puntos de entrada para
   escritorio y consola.
 - **simulation** es el dominio. Contiene el terreno, las rutas, los oficios, las reservas, los
