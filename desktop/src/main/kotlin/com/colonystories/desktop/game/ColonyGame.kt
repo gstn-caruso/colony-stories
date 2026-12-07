@@ -1207,7 +1207,11 @@ internal class ColonyGame(
             val rule = snapshot.catalog.buildings.getValue(blueprint)
             val cost = trace?.cost ?: rule.units
             val work = if (blueprint.isFloor) {
-                val speed = if (blueprint == BuildingType.DIRT_FLOOR) "Paso más rápido" else "Paso al doble de velocidad"
+                val speed = when (blueprint) {
+                    BuildingType.STONE_FLOOR -> "Paso a 4×"
+                    BuildingType.WOOD_FLOOR -> "Paso a 2×"
+                    else -> "Paso más rápido"
+                }
                 "\n$speed · ${rule.work} de trabajo por casilla"
             } else ""
             val materials = if (rule.units == 0) "Sin materiales" else {

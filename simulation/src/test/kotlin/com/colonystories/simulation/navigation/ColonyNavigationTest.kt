@@ -72,7 +72,7 @@ internal class ColonyNavigationTest {
             Triple(BuildingType.DIRT_FLOOR, false, 12),
             Triple(BuildingType.DIRT_FLOOR, true, 9),
             Triple(BuildingType.WOOD_FLOOR, true, 6),
-            Triple(BuildingType.STONE_FLOOR, true, 6),
+            Triple(BuildingType.STONE_FLOOR, true, 3),
         )) {
             val floors = path.mapIndexed { index, cell ->
                 Building(index + 3L, type, cell, 0, finished, 0, 0, if (finished) ColonySnapshot.FULL_CONDITION else 0)
@@ -101,7 +101,12 @@ internal class ColonyNavigationTest {
             }
             val world = delivery(map, START, GOAL, floors, emptyMap())
             world.advanceTicks(1)
-            assertEquals(if (type == BuildingType.DIRT_FLOOR) Cell(2, 2) else Cell(2, 1), courier(world).position)
+            val expectedPosition = when (type) {
+                BuildingType.DIRT_FLOOR -> Cell(2, 2)
+                BuildingType.WOOD_FLOOR -> Cell(2, 1)
+                else -> Cell(4, 1)
+            }
+            assertEquals(expectedPosition, courier(world).position)
         }
     }
 

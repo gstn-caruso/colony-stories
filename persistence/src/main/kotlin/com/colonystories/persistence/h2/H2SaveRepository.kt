@@ -201,6 +201,7 @@ class H2SaveRepository : SaveRepository {
                                         hasLifeHistory = schema >= 36,
                                         hasRaidProximityDamage = schema >= RAID_DAMAGE_SCHEMA_VERSION,
                                         hasRoads = schema >= ROAD_SCHEMA_VERSION,
+                                        hasFasterStoneRoads = schema >= STONE_ROAD_SCHEMA_VERSION,
                                     ),
                                     catalog,
                                     identifyStacks = false,
@@ -278,7 +279,8 @@ class H2SaveRepository : SaveRepository {
         private const val SCHOOL_STAFF_SCHEMA_VERSION = 34
         private const val RAID_DAMAGE_SCHEMA_VERSION = 35
         private const val ROAD_SCHEMA_VERSION = 37
-        private const val SCHEMA_VERSION = ROAD_SCHEMA_VERSION
+        private const val STONE_ROAD_SCHEMA_VERSION = 38
+        private const val SCHEMA_VERSION = STONE_ROAD_SCHEMA_VERSION
         private const val TRADE_PARTNERS_SCHEMA_VERSION = 26
         private const val VALLEY_INVENTORY_SCHEMA_VERSION = 25
         private const val OLDEST_SCHEMA_VERSION = 24

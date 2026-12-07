@@ -224,8 +224,8 @@ atiende edificios dañados.
 En **Construcción → Estructura** podés trazar pisos de tierra, madera o piedra
 con la línea, el área o el balde. La tierra se compacta sin materiales. La
 madera y la piedra tardan más en construirse. Una vez terminados, los colonos
-recorren el piso de tierra en tres cuartos del tiempo que les toma cruzar pasto
-y el de madera o piedra en la mitad.
+recorren el piso de tierra en tres cuartos del tiempo que les toma cruzar
+pasto, el de madera en la mitad y el de piedra en un cuarto.
 
 Las pisadas siguen marcando senderos sobre tierra y pasto al descubierto.
 Los reparadores mantienen esas marcas cuando pierden intensidad. Los pisos

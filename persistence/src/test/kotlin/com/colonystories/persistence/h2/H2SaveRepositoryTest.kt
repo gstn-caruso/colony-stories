@@ -288,7 +288,7 @@ internal class H2SaveRepositoryTest {
                 sql.executeQuery("SELECT schema_version, wood, rations, junco_wood, junco_rations FROM world_metadata JOIN trade_neighbor_inventory " +
                     "ON singleton = world_id").use { row ->
                     assertTrue(row.next())
-                    assertEquals(37, row.getInt("schema_version"))
+                    assertEquals(38, row.getInt("schema_version"))
                     assertEquals(16, row.getInt("wood"))
                     assertEquals(0, row.getInt("rations"))
                     assertEquals(12, row.getInt("junco_wood"))

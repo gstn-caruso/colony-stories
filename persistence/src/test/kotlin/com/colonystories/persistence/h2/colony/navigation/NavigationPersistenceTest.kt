@@ -78,6 +78,29 @@ internal class NavigationPersistenceTest {
     }
 
     @Test
+    fun restartsPendingSearchesFromBeforeStoneRoadsWereFaster() {
+        val storage = Cell(314, 1)
+        val courier = Colonist(1, "Alba", START, Role.HAUL, 4, Job(Action.DELIVER, 0, null, storage, 4))
+        val floor = Building(3, BuildingType.STONE_FLOOR, Cell(2, 1), 0, true, 0, 0, ColonySnapshot.FULL_CONDITION)
+        val world = fixture(corridor(320), courier, emptyMap(), storage, buildings = listOf(floor))
+        world.advanceTicks(1)
+        assertTrue(navigation(world).search.isNotEmpty())
+        val file = directory!!.resolve("búsqueda-con-piedra.mv.db")
+        repository.save(file, world.snapshot())
+        rawConnection(file).use { db ->
+            db.createStatement().use { sql ->
+                sql.executeUpdate("UPDATE world_metadata SET schema_version = 37")
+            }
+        }
+
+        val resumed = restore(repository.load(file))
+        assertTrue(resumed.colony().snapshot().navigation.isEmpty())
+        assertEquals(courier.job, courier(resumed).job)
+        resumed.advanceTicks(1)
+        assertEquals(1, navigation(resumed).search.first { it.cell == floor.origin }.ticks)
+    }
+
+    @Test
     fun resumesColonistsAndHensPartwayThroughACatalogDefinedStep() {
         val standard = ContentCatalog.STANDARD
         val slowGrass = ContentCatalog(

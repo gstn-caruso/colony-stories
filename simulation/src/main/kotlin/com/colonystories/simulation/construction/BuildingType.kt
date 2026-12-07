@@ -24,7 +24,7 @@ enum class BuildingType(
     DOOR("Puerta", 1, 1, 2, 8),
     BED("Cama", 1, 2, 3, 12),
     WOOD_FLOOR("Piso de madera", 1, 1, 1, 4, Resource.WOOD, floorEntryCost = COLONIST_POINTS_PER_TICK / 2),
-    STONE_FLOOR("Piso de piedra", 1, 1, 1, 6, Resource.STONE, floorEntryCost = COLONIST_POINTS_PER_TICK / 2),
+    STONE_FLOOR("Piso de piedra", 1, 1, 1, 6, Resource.STONE, floorEntryCost = COLONIST_POINTS_PER_TICK / 4),
     TRADE_POST("Puesto comercial", 1, 1, 4, 16),
     FAMILY_HOME("Vivienda familiar", 5, 4, 14, 56),
     SCHOOL("Escuela", 5, 4, 16, 64),

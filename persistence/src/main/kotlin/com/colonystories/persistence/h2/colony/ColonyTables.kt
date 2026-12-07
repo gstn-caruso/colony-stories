@@ -25,6 +25,7 @@ import com.colonystories.simulation.colony.ColonySnapshot.JobReason
 import com.colonystories.simulation.colony.ColonySnapshot.Role
 import com.colonystories.simulation.colony.army.Army
 import com.colonystories.simulation.colony.population.Population
+import com.colonystories.simulation.construction.BuildingType
 import com.colonystories.simulation.content.ContentCatalog
 import com.colonystories.simulation.economy.trade.NeighborInventory
 import com.colonystories.simulation.economy.trade.TradeRelations
@@ -121,6 +122,7 @@ internal object ColonyTables {
         hasRaidProximityDamage: Boolean,
         hasLifeHistory: Boolean,
         hasRoads: Boolean,
+        hasFasterStoneRoads: Boolean,
     ): ColonySnapshot? {
         db.createStatement().use { sql ->
             sql.executeQuery("SELECT world_id FROM colony").use { rows ->
@@ -135,8 +137,10 @@ internal object ColonyTables {
         val (structures, people) = if (hasSchoolStaff) storedStructures to storedPeople
             else migrateSchoolStaff(storedStructures, storedPeople)
         val navigation = NavigationTables.read(db, width, height, hasFractionalProgress = hasRoads)
-        if (!hasRoads && structures.buildings.any { it.complete && it.type.isFloor }) {
-            // A search from an older save used the same costs for finished floors and bare ground.
+        if (!hasFasterStoneRoads && structures.buildings.any {
+                it.complete && if (hasRoads) it.type == BuildingType.STONE_FLOOR else it.type.isFloor
+            }) {
+            // Pending searches from older saves may contain entry costs that have since changed.
             navigation.values.removeIf { it.search.isNotEmpty() }
         }
         val changedJobs = if (hasSchoolStaff) emptySet() else storedPeople.colonists.zip(people.colonists)
