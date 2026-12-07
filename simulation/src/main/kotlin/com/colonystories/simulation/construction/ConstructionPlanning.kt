@@ -27,7 +27,7 @@ internal class ConstructionPlanning(
         val proposal = type.layout(origin, rotation, catalog.buildings.getValue(type))
         val ground = previewGround(type, proposal.footprint)
         if (!ground.valid()) return ground
-        if (type.isFloor) return previewFloor(origin)
+        if (type.isFloor) return previewFloor(type, origin)
         val approach = proposal.approach
         if (approach != null) {
             val facing = buildings.buildingAt(approach)?.let { buildings.layout(it.id) }
@@ -95,7 +95,7 @@ internal class ConstructionPlanning(
             }
         var placement = Placement(null, "")
         if (!cells.isEmpty())
-            placement = if (type.isFloor) previewFloorTrace(cells) else previewWallTrace(cells)
+            placement = if (type.isFloor) previewFloorTrace(type, cells) else previewWallTrace(cells)
         return Trace(cells, cells.size * catalog.buildings.getValue(type).units, placement)
     }
 
@@ -142,20 +142,20 @@ internal class ConstructionPlanning(
         return !layout.walls.contains(cell) && cell != layout.door
     }
 
-    private fun previewFloorTrace(cells: List<Cell>): Placement {
+    private fun previewFloorTrace(type: BuildingType, cells: List<Cell>): Placement {
         for (cell in cells) {
-            val ground = previewGround(BuildingType.WOOD_FLOOR, listOf(cell))
+            val ground = previewGround(type, listOf(cell))
             if (!ground.valid()) return ground
-            val access = previewFloor(cell)
+            val access = previewFloor(type, cell)
             if (!access.valid()) return access
         }
         return Placement(null, "")
     }
 
-    private fun previewFloor(cell: Cell): Placement {
+    private fun previewFloor(type: BuildingType, cell: Cell): Placement {
         val structure = buildings.buildingAt(cell)
         if (resources.foodPlots.containsKey(cell) && structure == null) return Placement(cell, "Hay un cultivo")
-        if (!anyoneCanReach(BuildingType.WOOD_FLOOR.layout(cell, 0).workStands))
+        if (!anyoneCanReach(type.layout(cell, 0).workStands))
             return Placement(
                 cell,
                 "No hay acceso al piso",

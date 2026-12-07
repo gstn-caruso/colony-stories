@@ -65,6 +65,52 @@ internal class ColonyNavigationTest {
     }
 
     @Test
+    fun finishedFloorsIncreaseTravelSpeedAndPlansStillCollectFootprints() {
+        val goal = Cell(13, 2)
+        val path = (2..13).map { Cell(it, 2) }
+        for ((type, finished, ticks) in listOf(
+            Triple(BuildingType.DIRT_FLOOR, false, 12),
+            Triple(BuildingType.DIRT_FLOOR, true, 9),
+            Triple(BuildingType.WOOD_FLOOR, true, 6),
+            Triple(BuildingType.STONE_FLOOR, true, 3),
+        )) {
+            val floors = path.mapIndexed { index, cell ->
+                Building(index + 3L, type, cell, 0, finished, 0, 0, if (finished) ColonySnapshot.FULL_CONDITION else 0)
+            }
+            val world = delivery(corridor(15), START, goal, floors, emptyMap())
+            world.advanceTicks(ticks - 1L)
+            assertNotEquals(goal, courier(world).position, "$type terminado=$finished")
+            world.advanceTicks(1)
+            assertEquals(goal, courier(world).position, "$type terminado=$finished")
+            if (finished) {
+                assertTrue(path.all { world.colony().floorAt(it)!!.condition < ColonySnapshot.FULL_CONDITION })
+            } else {
+                assertTrue(path.all { world.snapshot().map.groundWear.getValue(it).footsteps == 1 })
+            }
+        }
+    }
+
+    @Test
+    fun takesALongerPavedRouteWhenItSavesTime() {
+        for (type in listOf(BuildingType.DIRT_FLOOR, BuildingType.WOOD_FLOOR, BuildingType.STONE_FLOOR)) {
+            val map = corridor(8)
+            val detour = (1..5).map { Cell(it, 1) }
+            val floors = detour.mapIndexed { index, cell ->
+                map.setTerrain(cell.x, cell.y, Terrain.GRASS)
+                Building(index + 3L, type, cell, 0, true, 0, 0, ColonySnapshot.FULL_CONDITION)
+            }
+            val world = delivery(map, START, GOAL, floors, emptyMap())
+            world.advanceTicks(1)
+            val expectedPosition = when (type) {
+                BuildingType.DIRT_FLOOR -> Cell(2, 2)
+                BuildingType.WOOD_FLOOR -> Cell(2, 1)
+                else -> Cell(4, 1)
+            }
+            assertEquals(expectedPosition, courier(world).position)
+        }
+    }
+
+    @Test
     fun newTrailMarksRestartPendingSearchesAndLeaveChosenRoutesInProgress() {
         val newMark = Cell(50, 2)
         val longMap = withWear(corridor(320), mapOf(newMark to GroundWear(11, 1)))
@@ -193,7 +239,7 @@ internal class ColonyNavigationTest {
                 assertTrue(world.colony().walkable(door))
                 world.advanceTicks(1)
                 assertEquals(START, courier(world).position)
-                assertEquals(1, navigation(world).stepTicks)
+                assertEquals(NavigationSnapshot.COLONIST_POINTS_PER_TICK, navigation(world).stepProgress)
                 world.advanceTicks(1)
                 assertEquals(door, courier(world).position)
                 world.advanceTicks(1)
@@ -255,7 +301,7 @@ internal class ColonyNavigationTest {
 
         world.advanceTicks(1)
         assertEquals(slow, navigation(world).route.first())
-        assertEquals(1, navigation(world).stepTicks)
+        assertEquals(NavigationSnapshot.COLONIST_POINTS_PER_TICK, navigation(world).stepProgress)
         world.advanceTicks(1)
         assertEquals(START.plus(0, -1), courier(world).position)
         world.advanceTicks(1)
@@ -557,7 +603,7 @@ internal class ColonyNavigationTest {
                 WorldSnapshot(
                     "Rutas",
                     tick,
-                    4,
+                    maxOf(4L, (buildings.maxOfOrNull(Building::id) ?: 0L) + 1),
                     42,
                     42,
                     1,

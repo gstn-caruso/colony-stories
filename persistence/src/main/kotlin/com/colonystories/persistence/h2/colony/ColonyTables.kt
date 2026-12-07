@@ -25,6 +25,7 @@ import com.colonystories.simulation.colony.ColonySnapshot.JobReason
 import com.colonystories.simulation.colony.ColonySnapshot.Role
 import com.colonystories.simulation.colony.army.Army
 import com.colonystories.simulation.colony.population.Population
+import com.colonystories.simulation.construction.BuildingType
 import com.colonystories.simulation.content.ContentCatalog
 import com.colonystories.simulation.economy.trade.NeighborInventory
 import com.colonystories.simulation.economy.trade.TradeRelations
@@ -74,6 +75,7 @@ internal object ColonyTables {
             PeopleTables.addWorkplaces(sql)
             WorkTables.allowTrailRepairs(sql)
             LifeTables.create(sql)
+            NavigationTables.addFractionalProgress(sql)
         }
     }
 
@@ -119,6 +121,8 @@ internal object ColonyTables {
         hasSchoolStaff: Boolean,
         hasRaidProximityDamage: Boolean,
         hasLifeHistory: Boolean,
+        hasRoads: Boolean,
+        hasFasterStoneRoads: Boolean,
     ): ColonySnapshot? {
         db.createStatement().use { sql ->
             sql.executeQuery("SELECT world_id FROM colony").use { rows ->
@@ -132,7 +136,13 @@ internal object ColonyTables {
         val storedPeople = PeopleTables.read(db, width, height, inventory.cargo, work, hasPopulation, hasRepairWorkshops, hasSchoolStaff)
         val (structures, people) = if (hasSchoolStaff) storedStructures to storedPeople
             else migrateSchoolStaff(storedStructures, storedPeople)
-        val navigation = NavigationTables.read(db, width, height)
+        val navigation = NavigationTables.read(db, width, height, hasFractionalProgress = hasRoads)
+        if (!hasFasterStoneRoads && structures.buildings.any {
+                it.complete && if (hasRoads) it.type == BuildingType.STONE_FLOOR else it.type.isFloor
+            }) {
+            // Pending searches from older saves may contain entry costs that have since changed.
+            navigation.values.removeIf { it.search.isNotEmpty() }
+        }
         val changedJobs = if (hasSchoolStaff) emptySet() else storedPeople.colonists.zip(people.colonists)
             .filter { (previous, next) -> previous.job != next.job }.map { (previous, _) -> previous.id }.toSet()
         val trade = TradeTable.read(db, inventory.trade, hasPartners, hasTradeConflict, hasLoadingCrew, width, height)

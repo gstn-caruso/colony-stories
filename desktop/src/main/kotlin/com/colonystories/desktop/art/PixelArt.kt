@@ -55,6 +55,7 @@ internal class PixelArt : Disposable {
     val bush: TextureRegion
     val wall: TextureRegion
     val floor: TextureRegion
+    val dirtFloor: TextureRegion
     val door: TextureRegion
     val closedDoor: TextureRegion
     val berth: TextureRegion
@@ -123,6 +124,7 @@ internal class PixelArt : Disposable {
         bush = bush()
         wall = timber()
         floor = boards()
+        dirtFloor = packedDirt()
         stoneFloor = paving()
         tradePost = marketStall()
         stones = stone(false)
@@ -177,6 +179,7 @@ internal class PixelArt : Disposable {
         BuildingType.WALL -> wall
         BuildingType.DOOR -> closedDoor
         BuildingType.BED -> berth
+        BuildingType.DIRT_FLOOR -> dirtFloor
         BuildingType.WOOD_FLOOR -> floor
         BuildingType.STONE_FLOOR -> stoneFloor
         BuildingType.TRADE_POST -> tradePost
@@ -787,6 +790,18 @@ internal class PixelArt : Disposable {
         stall.box(15, 4, 4, 6, "e5c791")
         stall.box(2, 9, 20, 2, "325358")
         return finish(stall)
+    }
+
+    private fun packedDirt(): TextureRegion {
+        val c = Canvas(24, 24)
+        c.box(0, 0, 24, 24, "987353")
+        c.box(3, 4, 5, 1, "af8963")
+        c.box(14, 5, 3, 2, "836244")
+        c.box(9, 11, 6, 1, "a9825b")
+        c.box(18, 13, 3, 1, "b18b63")
+        c.box(5, 18, 3, 2, "866446")
+        c.box(13, 20, 6, 1, "aa805c")
+        return finish(c)
     }
 
     private fun paving(): TextureRegion {

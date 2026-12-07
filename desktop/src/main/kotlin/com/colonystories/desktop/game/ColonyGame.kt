@@ -122,6 +122,7 @@ internal class ColonyGame(
             "Estructura",
             BuildingType.WALL,
             BuildingType.DOOR,
+            BuildingType.DIRT_FLOOR,
             BuildingType.WOOD_FLOOR,
             BuildingType.STONE_FLOOR,
         ),
@@ -847,7 +848,8 @@ internal class ColonyGame(
         }
         for (type in buildCategory.types) {
             val rule = snapshot.catalog.buildings.getValue(type)
-            val cost = "${rule.units} de ${snapshot.catalog.items.getValue(rule.material).label}"
+            val cost = if (rule.units == 0) "Sin materiales"
+                else "${rule.units} de ${snapshot.catalog.items.getValue(rule.material).label}"
             val choice = ui.illustratedChoice(
                 rule.label,
                 ui.label(cost, ui.small, Theme.SOFT),
@@ -1179,6 +1181,7 @@ internal class ColonyGame(
                 when (blueprint) {
                     BuildingType.WALL ->
                         "Arrastrá o hacé Mayús + clic para continuar desde el último punto."
+                    BuildingType.DIRT_FLOOR,
                     BuildingType.WOOD_FLOOR,
                     BuildingType.STONE_FLOOR ->
                         when (floorShape) {
@@ -1203,8 +1206,19 @@ internal class ColonyGame(
                 }
             val rule = snapshot.catalog.buildings.getValue(blueprint)
             val cost = trace?.cost ?: rule.units
-            val caption = if (usesTrace() && trace == null) "Por casilla" else "Costo total"
-            return "$instruction\n$caption · $cost de ${snapshot.catalog.items.getValue(rule.material).label}"
+            val work = if (blueprint.isFloor) {
+                val speed = when (blueprint) {
+                    BuildingType.STONE_FLOOR -> "Paso a 4×"
+                    BuildingType.WOOD_FLOOR -> "Paso a 2×"
+                    else -> "Paso más rápido"
+                }
+                "\n$speed · ${rule.work} de trabajo por casilla"
+            } else ""
+            val materials = if (rule.units == 0) "Sin materiales" else {
+                val caption = if (usesTrace() && trace == null) "Por casilla" else "Costo total"
+                "$caption · $cost de ${snapshot.catalog.items.getValue(rule.material).label}"
+            }
+            return "$instruction$work\n$materials"
         }
         if (tool == Tool.CHOP)
             return ("Hacé clic en un árbol o arrastrá para marcar varios. Cada árbol talado deja " +

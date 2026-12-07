@@ -13,6 +13,7 @@ import com.colonystories.simulation.economy.Economy
 import com.colonystories.simulation.economy.trade.ColonyTrade
 import com.colonystories.simulation.economy.trade.TradePolitics
 import com.colonystories.simulation.map.Cell
+import com.colonystories.simulation.navigation.NavigationSnapshot.Companion.COLONIST_POINTS_PER_TICK
 import com.colonystories.simulation.navigation.Routes
 import kotlin.math.max
 import kotlin.math.min
@@ -120,7 +121,7 @@ internal class WorkSelection(
                     " · " +
                     candidate.experience +
                     " XP · ruta " +
-                    candidate.distance +
+                    Math.ceilDiv(candidate.distance, COLONIST_POINTS_PER_TICK) +
                     (if (eligible) "" else " · no supera el umbral para cambiar de oficio"))
             )
             if (!eligible) continue

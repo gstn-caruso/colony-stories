@@ -29,6 +29,7 @@ import com.colonystories.simulation.economy.trade.TradePolitics
 import com.colonystories.simulation.economy.trade.TradeRelations
 import com.colonystories.simulation.map.Cell
 import com.colonystories.simulation.map.MapSnapshot
+import com.colonystories.simulation.map.Terrain
 import com.colonystories.simulation.navigation.NavigationSnapshot
 import com.colonystories.simulation.navigation.NavigationSnapshot.Visit
 import com.colonystories.simulation.world.StatefulRandom
@@ -1272,6 +1273,7 @@ private constructor(
         }
 
         fun suppliedWork(): Int {
+            if (cost() == 0) return workNeeded()
             if (complete && !type.isFloor && delivered < cost()) return 0
             return workNeeded() * delivered / cost()
         }
@@ -1439,14 +1441,14 @@ private constructor(
             require(person.job.action == Action.IDLE || state.goal == person.job.nextGoal()) {
                 "Destino de navegación inválido"
             }
-            validateNavigation(person.position, state, map, preferTrails = true)
+            validateNavigation(person.position, state, map, colonist = true)
         }
 
         private fun validateNavigation(
             position: Cell,
             state: NavigationSnapshot,
             map: MapSnapshot,
-            preferTrails: Boolean = false,
+            colonist: Boolean = false,
         ) {
             require(state.goal != position) { "Destino de navegación inválido" }
             checkCell(map, state.goal)
@@ -1459,6 +1461,10 @@ private constructor(
                     "Paso de navegación inválido"
                 }
                 previous = step
+            }
+            val pointsPerTick = if (colonist) NavigationSnapshot.COLONIST_POINTS_PER_TICK else 1
+            require(state.stepProgress < Terrain.MAX_MOVEMENT_TICKS * pointsPerTick) {
+                "Avance de navegación inválido"
             }
             if (state.search.isEmpty()) return
             val origin: Visit = state.search.first()
@@ -1489,11 +1495,11 @@ private constructor(
                         !parent.explored ||
                         visit.cell.distanceTo(parent.cell) != 1 ||
                         visit.ticks <= parent.ticks ||
-                        visit.ticks - parent.ticks > 3)
+                        visit.ticks - parent.ticks > (Terrain.MAX_MOVEMENT_TICKS + 1) * pointsPerTick)
                 ) {
                     "Origen de visita de navegación inválido"
                 }
-                val marked = preferTrails && (map.groundWear[visit.cell]?.intensity ?: 0) > 0
+                val marked = colonist && (map.groundWear[visit.cell]?.intensity ?: 0) > 0
                 require(visit.markedSteps == parent.markedSteps + if (marked) 1 else 0) {
                     "Puntuación de visita de navegación inválida"
                 }

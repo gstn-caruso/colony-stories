@@ -27,7 +27,8 @@ class ContentCatalog(
     }
     val buildings: Map<BuildingType, BuildingDefinition> =
         definitions("catalog_buildings", BuildingType.entries, buildings) { id, rule ->
-            rule.label.isNotBlank() && rule.units in 1..Economy.STACK_LIMIT && rule.work in 2..10_000 &&
+            val validUnits = if (id == BuildingType.DIRT_FLOOR) rule.units == 0 else rule.units in 1..Economy.STACK_LIMIT
+            rule.label.isNotBlank() && validUnits && rule.work in 2..10_000 &&
                 if (id == BuildingType.FAMILY_HOME || id == BuildingType.SCHOOL) rule.width == id.width && rule.height == id.height
                 else if (id.hasRoof()) rule.width in 3..16 && rule.height in 3..16
                 else rule.width == id.width && rule.height == id.height

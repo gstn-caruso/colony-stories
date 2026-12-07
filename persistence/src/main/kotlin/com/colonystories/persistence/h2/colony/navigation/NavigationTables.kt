@@ -4,6 +4,7 @@ import com.colonystories.persistence.h2.jdbc.RowChanges
 import com.colonystories.persistence.h2.jdbc.Columns
 import com.colonystories.simulation.map.Cell
 import com.colonystories.simulation.navigation.NavigationSnapshot
+import com.colonystories.simulation.navigation.NavigationSnapshot.Companion.COLONIST_POINTS_PER_TICK
 import com.colonystories.simulation.navigation.NavigationSnapshot.Visit
 import com.colonystories.usecases.saves.SaveException
 import java.sql.Connection
@@ -44,11 +45,21 @@ internal object NavigationTables {
         )
     }
 
+    fun addFractionalProgress(sql: Statement) {
+        sql.execute(
+            "ALTER TABLE colonist_navigation ADD COLUMN IF NOT EXISTS step_subticks INTEGER NOT NULL DEFAULT 0 " +
+                "CHECK (step_subticks BETWEEN 0 AND ${COLONIST_POINTS_PER_TICK - 1})"
+        )
+    }
+
     fun collect(changes: RowChanges, states: Map<Long, NavigationSnapshot>, width: Int, owner: Owner = Owner.COLONIST) {
-        val navigation = changes.table(owner.navigation, owner.id, "goal, step_ticks")
+        val colonist = owner == Owner.COLONIST
+        val navigation = changes.table(owner.navigation, owner.id, if (colonist) "goal, step_ticks, step_subticks" else "goal, step_ticks")
         val cells = changes.table(owner.cells, "${owner.id}, cell", "cell_order, previous_cell, travel_ticks, explored, marked_steps")
         for ((id, state) in states) {
-            navigation.add(id, Columns.index(state.goal, width), state.stepTicks)
+            val goal = Columns.index(state.goal, width)
+            if (colonist) navigation.add(id, goal, state.stepProgress / COLONIST_POINTS_PER_TICK, state.stepProgress % COLONIST_POINTS_PER_TICK)
+            else navigation.add(id, goal, state.stepProgress)
             state.route.forEachIndexed { order, step ->
                 cells.add(id, Columns.index(step, width), order, null, null, null, 0)
             }
@@ -64,10 +75,13 @@ internal object NavigationTables {
     @Throws(SQLException::class)
     fun read(
         db: Connection, width: Int, height: Int, owner: Owner = Owner.COLONIST,
+        hasFractionalProgress: Boolean = owner == Owner.COLONIST,
     ): MutableMap<Long, NavigationSnapshot> {
         val states: MutableMap<Long, NavigationSnapshot> = TreeMap<Long, NavigationSnapshot>()
+        val pointsPerTick = if (owner == Owner.COLONIST) COLONIST_POINTS_PER_TICK else 1
+        val subticks = if (hasFractionalProgress) "step_subticks" else "0"
         db.createStatement().use { sql ->
-            sql.executeQuery("SELECT ${owner.id}, goal, step_ticks FROM ${owner.navigation}").use {
+            sql.executeQuery("SELECT ${owner.id}, goal, step_ticks, $subticks AS subticks FROM ${owner.navigation}").use {
                 navigation ->
                 db.prepareStatement(
                         """
@@ -106,7 +120,7 @@ internal object NavigationTables {
                                                     width,
                                                     height,
                                                 ),
-                                                ticks,
+                                                if (hasFractionalProgress) ticks else Math.multiplyExact(ticks, pointsPerTick),
                                                 cells.getBoolean("explored"),
                                                 cells.getInt("marked_steps"),
                                             )
@@ -119,7 +133,7 @@ internal object NavigationTables {
                                     Columns.requiredCell(navigation, "goal", width, height),
                                     route,
                                     search,
-                                    navigation.getInt("step_ticks"),
+                                    navigation.getInt("step_ticks") * pointsPerTick + navigation.getInt("subticks"),
                                 ),
                             )
                         }
