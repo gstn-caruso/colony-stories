@@ -122,7 +122,7 @@ internal constructor(
         val raid = ColonyRaid(map.width, map.height, ::walkable, buildings)
         trade = ColonyTrade(state, buildings, economy, navigation, reservations, raid, catalog.items.getValue(Resource.WOOD).stackLimit)
         workSelection = WorkSelection(seed, economy, trade)
-        construction = ConstructionPlanning(map, catalog, buildings, economy.view(), people.values, ::anyoneCanReach)
+        construction = ConstructionPlanning(map, catalog, buildings, economy, people.values, ::anyoneCanReach)
         for (person in state.colonists) {
             people.put(person.id, person)
             reservations.replace(person.id, person.job.reservation())
@@ -233,15 +233,10 @@ internal constructor(
         if (previous.position != next.position && next.job.reason == JobReason.BURIAL) burials.moved(next.id, next.position)
         if (previous.job != next.job) {
             val job = next.job
-            val claim = job.reservation()
-            val pickup = claim?.pickup
+            val pickup = job.reservation()?.pickup
             if (pickup != null) {
-                val pile = economy.view().piles[pickup]
-                next = if (pile != null && (job.sourceStackId == 0L || job.sourceStackId == pile.id) &&
-                    economy.availableUnits(pickup, job.resource, next.id) >= job.units
-                ) {
-                    next.withJobs(job.withSourceStack(pile.id), next.pausedJob)
-                } else next.assign(Job.IDLE)
+                val claimedJob = economy.bindAvailablePickup(next.id, job, pickup)
+                next = if (claimedJob == null) next.assign(Job.IDLE) else next.withJobs(claimedJob, next.pausedJob)
             }
             if (next.job.transfers() && !hasDeliverySpace(next, next.job, buildings[next.job.buildingId])) {
                 next = next.assign(Job.IDLE)
@@ -1796,7 +1791,7 @@ internal constructor(
         }
         if (profession == Role.HAUL && !site.type.isFloor) {
             val stand = constructionStand(person, access, layout)
-            val needed = unreservedMaterialNeeded(person, site)
+            val needed = economy.unreservedMaterialNeeded(site, person.id)
             for (cell in layout.footprint) {
                 best =
                     closer(
@@ -1838,7 +1833,7 @@ internal constructor(
                 stand,
                 site.id,
                 site.material(),
-                unreservedMaterialNeeded(person, site),
+                economy.unreservedMaterialNeeded(site, person.id),
                 Economy.DEPOT_RANK + 1,
             )
         }
@@ -1847,9 +1842,6 @@ internal constructor(
                 (site.progress + 1 < site.workNeeded() || !siteNeedsClearing(site.id))
         return if (ready) Job(Action.WORK, site.id, null, stand, 0) else null
     }
-
-    private fun unreservedMaterialNeeded(person: Colonist, site: Building): Int =
-        site.cost() - site.delivered - reservations.incoming(site.id, person.id)
 
     private fun constructionNeedingWood(person: Colonist, access: Routes): Long {
         var supply: Long = -1
@@ -2250,23 +2242,9 @@ internal constructor(
                     canContinueEmergencyHarvest(person, job)
                 else economy.canHarvest(person, job.destinationCell, site != null)
 
-            Action.PICK_UP ->
-                person.cargo == 0 &&
-                    economy.availableUnits(
-                        job.sourceCell,
-                        job.resource,
-                        person.id,
-                    ) >= job.units &&
-                    hasDeliverySpace(person, job, site)
-
+            Action.PICK_UP,
             Action.DELIVER ->
-                person.cargoType == job.resource &&
-                    person.cargo >= job.units &&
-                    hasDeliverySpace(
-                        person,
-                        job,
-                        site,
-                    )
+                economy.hasTransferMaterials(person, job) && hasDeliverySpace(person, job, site)
 
             Action.WORK ->
                 site != null &&
@@ -2323,15 +2301,7 @@ internal constructor(
         if (trade.isTradeTransfer(job)) return trade.canCarryRations(person, job)
         if (site == null)
             return economy.deliverySpace(job.destinationCell, job.resource, person.id) >= job.units
-        return (!site.complete || site.needsRepair()) &&
-            !buildings.isDismantling(site) &&
-            !construction.hasOtherLayerWork(site) &&
-            job.resource == site.material() &&
-            unreservedMaterialNeeded(
-                person,
-                site,
-            ) >= job.units &&
-            !economy.reservedStand(person, job.destinationCell)
+        return construction.canReceiveMaterials(site, person, job)
     }
 
     private fun needsConstructionFelling(person: Colonist, job: Job, access: Routes): Boolean {
@@ -2404,143 +2374,42 @@ internal constructor(
         return person.assign(Job.IDLE).learnFrom(work, seed, 1)
     }
 
-    data class Activity(
-        val description: String,
-        val reason: String,
+    enum class IdleAge { INFANT, SCHOOL_AGE, CHILD, ADULT }
+
+    data class ActivityState(
+        val site: Building?,
+        val crop: FoodPlot.Kind?,
+        val idleAge: IdleAge?,
+        val awaitingMaterials: Building?,
         val lacksFood: Boolean,
         val lacksBed: Boolean,
     )
 
-    fun activity(person: Colonist): String {
-        val activity = activityDetails(person)
-        var description = activity.description
-        if (!activity.reason.isEmpty()) description += "\n" + activity.reason
-        if (activity.lacksFood) description += "\nSin comida accesible"
-        if (activity.lacksBed) description += "\nSin cama accesible"
-        return description
-    }
-
-    fun activityDetails(person: Colonist): Activity {
+    fun activityState(person: Colonist): ActivityState {
         val job = person.job
-        val site = buildings[job.buildingId]
-        val target = if (site == null) "acopio" else site.type.label.lowercase()
-        val activity =
-            when (job.action) {
-                Action.CHOP ->
-                    if (person.position == job.destination)
-                        (if (site == null) "Talando un árbol" else "Talando para la obra")
-                    else
-                        (if (site == null) "Caminando al árbol" else "Buscando madera para la obra")
-
-                Action.HARVEST -> {
-                    if (site != null) {
-                        "Despejando cultivos y arbustos de la obra"
-                    } else {
-                        val plot = economy.plotAt(job.destination)
-                        if (job.reason == JobReason.FOOD_SHORTAGE && person.position != job.destination)
-                            "Buscando comida"
-                        else if (plot == null) "Recolectando bayas"
-                        else
-                            when (plot.kind) {
-                                FoodPlot.Kind.VEGETABLE -> "Cosechando lechuga"
-                                FoodPlot.Kind.ORCHARD -> "Cosechando manzanas"
-                                FoodPlot.Kind.COOP -> "Recogiendo huevos"
-                            }
-                    }
-                }
-
-                Action.QUARRY ->
-                    if (person.position == job.destination) "Extrayendo piedra"
-                    else "Caminando a la roca"
-                Action.PICK_UP -> "Buscando " + job.units + " de " + job.reservedResource.label
-                Action.DELIVER ->
-                    "Llevando " + job.units + " de " + job.reservedResource.label + " · " + target
-                Action.EAT -> "Yendo a comer"
-                Action.REST -> if (person.inBed()) "Durmiendo" else "Yendo a dormir"
-                Action.WORK -> (if (site!!.complete) "Reparando " else "Construyendo ") + target
-                Action.REPAIR_TRAIL -> "Manteniendo el sendero"
-                Action.DISMANTLE -> "Desmontando " + target
-                Action.MOVE -> if (job.reason == JobReason.BURIAL) "Atendiendo un entierro" else "Despejando la obra"
-                Action.SHELTER -> when (job.reason) {
-                    JobReason.STUDYING -> if (person.position == job.destination) "En clase" else "Yendo a la escuela"
-                    JobReason.TEACHING -> if (person.position == job.destination) "Enseñando" else "Yendo a enseñar"
-                    else -> if (person.position == job.destination) "En la cabaña · " + waiting(person)
-                    else "Yendo al refugio"
-                }
-
-                Action.IDLE -> when {
-                    population.infant(person.id) -> "Recibe cuidados de su familia"
-                    population.schoolAge(person.id) -> "Fuera de clase"
-                    !population.adult(person.id) -> "Menor a cargo de su familia"
-                    else -> waiting(person)
-                }
+        val idleAge = if (job.action == Action.IDLE) {
+            when {
+                population.infant(person.id) -> IdleAge.INFANT
+                population.schoolAge(person.id) -> IdleAge.SCHOOL_AGE
+                !population.adult(person.id) -> IdleAge.CHILD
+                else -> IdleAge.ADULT
             }
-        val lacksFood =
-            person.hunger >= ColonySnapshot.HUNGER_CRITICAL &&
-                job.action != Action.EAT &&
-                !job.reason.isEmergencyHarvest()
-        val lacksBed =
-            person.fatigue >= ColonySnapshot.FATIGUE_REST_THRESHOLD &&
-                !job.action.interruptsWork() &&
-                restJob(person) == null
-        return Activity(activity, choiceReason(job), lacksFood, lacksBed)
-    }
-
-    private fun choiceReason(job: Job): String {
-        val verb =
-            when (job.action) {
-                Action.CHOP -> "talar"
-                Action.HARVEST ->
-                    if (economy.harvestProfession(job.destination) == Role.FARM) "cosechar"
-                    else "recolectar"
-                Action.QUARRY -> "extraer piedra"
-                Action.PICK_UP,
-                Action.DELIVER -> "transportar"
-                Action.WORK ->
-                    if (buildings.requireSite(job.buildingId).complete) "reparar" else "construir"
-                Action.REPAIR_TRAIL -> "mantener el sendero"
-                Action.DISMANTLE -> "desmontar"
-                else -> ""
-            }
-        return when (job.reason) {
-            JobReason.NONE,
-            JobReason.FATIGUE -> ""
-            JobReason.ONGOING_WORK -> "Continúa el trabajo en curso"
-            JobReason.OWN_PROFESSION -> "Eligió " + verb + " porque es su oficio"
-            JobReason.PREFERRED_WORK -> "Prefirió " + verb + " porque le atraía más"
-            JobReason.HELPING -> "Eligió " + verb + " al no encontrar trabajo de su oficio"
-            JobReason.AVAILABLE_WORK -> "Eligió " + verb + " entre los trabajos disponibles"
-            JobReason.CRITICAL_HUNGER -> "Necesita comer"
-            JobReason.CLEAR_PATH -> "Deja paso para terminar la obra"
-            JobReason.SHELTER -> "Busca refugio mientras espera trabajo"
-            JobReason.SECURE_CARGO -> "Busca un lugar donde dejar su carga"
-            JobReason.EMERGENCY_HARVEST -> "Cedió la última ración y busca otra fuente de comida"
-            JobReason.FOOD_SHORTAGE -> "Busca comida porque se agotaron las raciones accesibles"
-            JobReason.INFANT_CARE -> "Lleva una ración al bebé"
-            JobReason.MILITARY_TRAINING -> "Se dirige al patio de instrucción"
-            JobReason.MILITARY_DEFENSE -> "Ocupa su posición en la guarnición"
-            JobReason.BURIAL -> "Traslada los restos a una sepultura reservada"
-            JobReason.STUDYING -> "Asiste a clase en la escuela"
-            JobReason.TEACHING -> "Da clase en la escuela"
-        }
-    }
-
-    private fun waiting(person: Colonist): String {
-        for (site in buildings.all) {
-            if (
+        } else null
+        val waitingAtShelter = job.action == Action.SHELTER &&
+            job.reason != JobReason.STUDYING && job.reason != JobReason.TEACHING &&
+            person.position == job.destination
+        val awaitingMaterials = if (idleAge == IdleAge.ADULT || waitingAtShelter) {
+            buildings.all.firstOrNull { site ->
                 !buildings.isDismantling(site) &&
                     (!site.complete || site.needsRepair()) &&
                     site.cost() > site.delivered
-            ) {
-                val missing = site.cost() - site.delivered
-                return (if (missing == 1) "Falta " else "Faltan ") +
-                    missing +
-                    " de " +
-                    site.material().label
             }
-        }
-        return if (person.role == Role.HAUL) "Espera recursos o espacio de acopio"
-        else "Espera una tarea disponible"
+        } else null
+        val lacksFood = needsMeal(person) && !job.reason.isEmergencyHarvest()
+        val lacksBed = person.fatigue >= ColonySnapshot.FATIGUE_REST_THRESHOLD &&
+            !job.action.interruptsWork() && restJob(person) == null
+        val crop = if (job.action == Action.HARVEST) economy.plotAt(job.destination)?.kind else null
+        return ActivityState(buildings[job.buildingId], crop, idleAge, awaitingMaterials, lacksFood, lacksBed)
     }
 
     companion object {

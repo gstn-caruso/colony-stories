@@ -666,6 +666,22 @@ internal class Economy(
         return best
     }
 
+    fun unreservedMaterialNeeded(site: ColonySnapshot.Building, owner: Long): Int =
+        site.cost() - site.delivered - reservations.incoming(site.id, owner)
+
+    fun hasTransferMaterials(person: Colonist, job: Job): Boolean = when (job.action) {
+        ColonySnapshot.Action.PICK_UP -> person.cargo == 0 && availableUnits(job.sourceCell, job.resource, person.id) >= job.units
+        ColonySnapshot.Action.DELIVER -> person.cargoType == job.resource && person.cargo >= job.units
+        else -> error("La tarea no es un traslado")
+    }
+
+    fun bindAvailablePickup(owner: Long, job: Job, cell: Cell): Job? {
+        val pile = piles[cell] ?: return null
+        if (job.sourceStackId != 0L && job.sourceStackId != pile.id) return null
+        if (availableUnits(cell, job.resource, owner) < job.units) return null
+        return job.withSourceStack(pile.id)
+    }
+
     fun availableUnits(cell: Cell, resource: Resource?, owner: Long): Int {
         val pile = piles.get(cell)
         if (pile == null || pile.resource != resource) return 0

@@ -6,6 +6,7 @@ import com.colonystories.simulation.colony.Colony.TraceShape
 import com.colonystories.simulation.colony.ColonySnapshot.Action
 import com.colonystories.simulation.colony.ColonySnapshot.Building
 import com.colonystories.simulation.colony.ColonySnapshot.Colonist
+import com.colonystories.simulation.colony.ColonySnapshot.Job
 import com.colonystories.simulation.content.ContentCatalog
 import com.colonystories.simulation.economy.Economy
 import com.colonystories.simulation.map.Cell
@@ -14,15 +15,17 @@ import com.colonystories.simulation.navigation.Routes
 import java.util.ArrayDeque
 import kotlin.math.abs
 
-/** Valida la ocupación y los accesos que dejarían las obras y prepara sus trazados para la vista previa. */
+/** Valida el espacio para obras nuevas y la disponibilidad de las obras para seguir trabajando. */
 internal class ConstructionPlanning(
     private val map: WorldMap,
     private val catalog: ContentCatalog,
     private val buildings: ColonyBuildings,
-    private val resources: Economy.View,
+    private val economy: Economy,
     private val people: Collection<Colonist>,
     private val anyoneCanReach: (List<Cell>) -> Boolean,
 ) {
+    private val resources = economy.view()
+
     fun preview(type: BuildingType, origin: Cell, rotation: Int): Placement {
         val proposal = type.layout(origin, rotation, catalog.buildings.getValue(type))
         val ground = previewGround(type, proposal.footprint)
@@ -309,6 +312,14 @@ internal class ConstructionPlanning(
                 hasActiveWork(other)
             }
     }
+
+    fun canReceiveMaterials(site: Building, carrier: Colonist, job: Job): Boolean =
+        (!site.complete || site.needsRepair()) &&
+            !buildings.isDismantling(site) &&
+            !hasOtherLayerWork(site) &&
+            job.resource == site.material() &&
+            economy.unreservedMaterialNeeded(site, carrier.id) >= job.units &&
+            !economy.reservedStand(carrier, job.destinationCell)
 
     private fun doorSides(door: Cell, rotation: Int): List<Cell> {
         val dx = rotation % 2

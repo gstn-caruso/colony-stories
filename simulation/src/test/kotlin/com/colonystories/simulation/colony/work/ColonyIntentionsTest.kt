@@ -64,12 +64,6 @@ internal class ColonyIntentionsTest {
         val choosingTheCrop: Colonist = colony.colonists.last()
         assertEquals(ColonySnapshot.Action.HARVEST, choosingTheCrop.job.action)
         assertEquals(JobReason.PREFERRED_WORK, choosingTheCrop.job.reason)
-        assertTrue(
-            world
-                .colony()
-                .activity(choosingTheCrop)
-                .contains("Prefirió cosechar porque le atraía más")
-        )
     }
 
     @Test

@@ -81,7 +81,7 @@ internal class ColonyFoodTest {
         val stillHungry =
             colony.colonists
                 .first { person -> person.hunger >= ColonySnapshot.HUNGER_CRITICAL }
-        assertTrue(world.colony().activity(stillHungry).contains("comida accesible"))
+        assertTrue(world.colony().activityState(stillHungry).lacksFood)
     }
 
     @Test
@@ -126,7 +126,7 @@ internal class ColonyFoodTest {
         val people = world.snapshot().colony!!.colonists
         val forager = people.single { it.job.reason == JobReason.FOOD_SHORTAGE }
         assertEquals(distant, forager.job.destination)
-        assertTrue(world.colony().activity(forager).contains("Buscando comida"))
+        assertNotEquals(distant, forager.position)
 
         world.advanceTicks(20)
 
