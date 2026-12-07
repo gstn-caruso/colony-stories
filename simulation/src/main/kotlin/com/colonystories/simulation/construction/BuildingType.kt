@@ -3,6 +3,7 @@ package com.colonystories.simulation.construction
 import com.colonystories.simulation.content.ContentCatalog
 import com.colonystories.simulation.economy.Resource
 import com.colonystories.simulation.map.Cell
+import com.colonystories.simulation.navigation.NavigationSnapshot.Companion.COLONIST_POINTS_PER_TICK
 import java.lang.IllegalArgumentException
 import java.util.ArrayList
 import java.util.List.copyOf as immutableList
@@ -14,6 +15,7 @@ enum class BuildingType(
     val materialUnits: Int,
     val work: Int,
     val material: Resource,
+    internal val floorEntryCost: Int? = null,
 ) {
     CABIN("Cabaña", 4, 3, 8, 32),
     DEPOT("Depósito", 5, 4, 12, 48),
@@ -21,13 +23,14 @@ enum class BuildingType(
     WALL("Pared", 1, 1, 1, 4),
     DOOR("Puerta", 1, 1, 2, 8),
     BED("Cama", 1, 2, 3, 12),
-    WOOD_FLOOR("Piso de madera", 1, 1, 1, 4, Resource.WOOD),
-    STONE_FLOOR("Piso de piedra", 1, 1, 1, 4, Resource.STONE),
+    WOOD_FLOOR("Piso de madera", 1, 1, 1, 4, Resource.WOOD, floorEntryCost = COLONIST_POINTS_PER_TICK / 2),
+    STONE_FLOOR("Piso de piedra", 1, 1, 1, 6, Resource.STONE, floorEntryCost = COLONIST_POINTS_PER_TICK / 2),
     TRADE_POST("Puesto comercial", 1, 1, 4, 16),
     FAMILY_HOME("Vivienda familiar", 5, 4, 14, 56),
     SCHOOL("Escuela", 5, 4, 16, 64),
     REPAIR_WORKSHOP("Taller de reparación", 4, 3, 10, 40),
-    CEMETERY("Cementerio", 4, 3, 12, 48, Resource.STONE);
+    CEMETERY("Cementerio", 4, 3, 12, 48, Resource.STONE),
+    DIRT_FLOOR("Piso de tierra", 1, 1, 0, 2, Resource.WOOD, floorEntryCost = COLONIST_POINTS_PER_TICK * 3 / 4);
 
     fun definition() = ContentCatalog.BuildingDefinition(label, width, height, material, materialUnits, work)
 
@@ -53,7 +56,7 @@ enum class BuildingType(
     }
 
     val isFloor: Boolean
-        get() = this == WOOD_FLOOR || this == STONE_FLOOR
+        get() = floorEntryCost != null
 
     fun dismantleWork(): Int {
         return work / 2

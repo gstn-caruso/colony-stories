@@ -265,7 +265,7 @@ internal class Flock(
                 Navigator.Result.FOUND -> {
                     val step = checkNotNull(navigator.nextStep())
                     useDoor(step)
-                    val position = navigator.walk(navigation.movementTicks(step)) ?: return state
+                    val position = navigator.walk(navigation.movementTicks(step)).arrived ?: return state
                     state = state.copy(position = position)
                 }
             }

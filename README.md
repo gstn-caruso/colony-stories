@@ -221,9 +221,16 @@ requiere 2 unidades de madera. Cuando hay un taller terminado, sus reparadores
 se encargan de esa tarea. En una colonia sin taller, la construcción también
 atiende edificios dañados.
 
-Los reparadores mantienen los senderos visibles de tierra o pasto cuando
-pierden intensidad. Los caminos de piso de madera o piedra se desgastan con
-las pisadas y se reparan por debajo del 75 % con el material del piso.
+En **Construcción → Estructura** podés trazar pisos de tierra, madera o piedra
+con la línea, el área o el balde. La tierra se compacta sin materiales. La
+madera y la piedra tardan más en construirse. Una vez terminados, los colonos
+recorren el piso de tierra en tres cuartos del tiempo que les toma cruzar pasto
+y el de madera o piedra en la mitad.
+
+Las pisadas siguen marcando senderos sobre tierra y pasto al descubierto.
+Los reparadores mantienen esas marcas cuando pierden intensidad. Los pisos
+construidos se desgastan con las pisadas y se reparan por debajo del 75 %.
+Reparar madera o piedra requiere el material del piso.
 En la barra superior, **Daños** muestra cuántas construcciones tienen desgaste,
 cuántas necesitan reparación y cuántas casillas de sendero requieren
 mantenimiento. La lista muestra el estado restante de menor a mayor. Usá

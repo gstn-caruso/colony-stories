@@ -4,6 +4,7 @@ import com.colonystories.persistence.h2.H2SaveRepository
 import com.colonystories.simulation.animals.HenSnapshot
 import com.colonystories.simulation.colony.ColonySnapshot
 import com.colonystories.simulation.colony.ColonySnapshot.*
+import com.colonystories.simulation.construction.BuildingType
 import com.colonystories.simulation.content.ContentCatalog
 import com.colonystories.simulation.economy.ItemStack
 import com.colonystories.simulation.economy.Resource
@@ -34,6 +35,49 @@ internal class NavigationPersistenceTest {
     private val repository: SaveRepository = H2SaveRepository()
 
     @Test
+    fun resumesFractionalProgressFromFinishedDirtOntoBareGround() {
+        val storage = Cell(6, 1)
+        val courier = Colonist(1, "Alba", START, Role.HAUL, 4, Job(Action.DELIVER, 0, null, storage, 4))
+        val floor = Building(3, BuildingType.DIRT_FLOOR, Cell(2, 1), 0, true, 0, 0, ColonySnapshot.FULL_CONDITION)
+        val world = fixture(corridor(8), courier, emptyMap(), storage, buildings = listOf(floor))
+        world.advanceTicks(1)
+        assertEquals(floor.origin, courier(world).position)
+        assertEquals(1, navigation(world).stepProgress)
+        val resumed = roundTrip(directory!!.resolve("piso-de-tierra.mv.db"), world)
+        verifyContinuation(world, resumed, 5)
+        assertEquals(4, resumed.colony().snapshot().unitsAt(storage, Resource.WOOD))
+    }
+
+    @Test
+    fun loadsAnOlderCatalogAndUpgradesWalkingProgress() {
+        val storage = Cell(6, 1)
+        val courier = Colonist(1, "Alba", START, Role.HAUL, 4, Job(Action.DELIVER, 0, null, storage, 4))
+        val map = corridor(8)
+        map.setTerrain(2, 1, Terrain.SAND)
+        val world = fixture(map, courier, emptyMap(), storage)
+        world.advanceTicks(1)
+        val file = directory!!.resolve("partida-sin-pisos-de-tierra.mv.db")
+        repository.save(file, world.snapshot())
+        rawConnection(file).use { db ->
+            db.createStatement().use { sql ->
+                sql.execute("ALTER TABLE colonist_navigation DROP COLUMN step_subticks")
+                sql.executeUpdate("DELETE FROM catalog_buildings WHERE id = 'DIRT_FLOOR'")
+                sql.executeUpdate("UPDATE catalog_buildings SET work = 4 WHERE id = 'STONE_FLOOR'")
+                sql.executeUpdate("UPDATE world_metadata SET schema_version = 36")
+            }
+        }
+
+        val loaded = repository.load(file)
+        assertEquals(BuildingType.DIRT_FLOOR.definition(), loaded.catalog.buildings.getValue(BuildingType.DIRT_FLOOR))
+        assertEquals(4, loaded.catalog.buildings.getValue(BuildingType.STONE_FLOOR).work)
+        val resumed = restore(loaded)
+        assertEquals(NavigationSnapshot.COLONIST_POINTS_PER_TICK, navigation(resumed).stepProgress)
+        resumed.advanceTicks(1)
+        assertEquals(Cell(2, 1), courier(resumed).position)
+        roundTrip(file, resumed)
+    }
+
+    @Test
     fun resumesColonistsAndHensPartwayThroughACatalogDefinedStep() {
         val standard = ContentCatalog.STANDARD
         val slowGrass = ContentCatalog(
@@ -60,10 +104,10 @@ internal class NavigationPersistenceTest {
         assertFalse(world.colony().walkable(null))
         world.advanceTicks(2)
         assertEquals(START, courier(world).position)
-        assertEquals(2, navigation(world).stepTicks)
+        assertEquals(2 * NavigationSnapshot.COLONIST_POINTS_PER_TICK, navigation(world).stepProgress)
         val travellingHen = world.colony().snapshot().hens.single()
         assertEquals(hen.position, travellingHen.position)
-        assertEquals(2, travellingHen.navigation!!.stepTicks)
+        assertEquals(2, travellingHen.navigation!!.stepProgress)
 
         val resumed = roundTrip(directory!!.resolve("terreno-lento.mv.db"), world)
         verifyContinuation(world, resumed, 2)
@@ -134,11 +178,11 @@ internal class NavigationPersistenceTest {
 
         world.advanceTicks(1)
         assertEquals(START, courier(world).position)
-        assertEquals(1, navigation(world).stepTicks)
+        assertEquals(NavigationSnapshot.COLONIST_POINTS_PER_TICK, navigation(world).stepProgress)
         var resumed = roundTrip(file, world)
         verifyContinuation(world, resumed, 1)
         assertEquals(sand, courier(resumed).position)
-        assertEquals(0, navigation(resumed).stepTicks)
+        assertEquals(0, navigation(resumed).stepProgress)
         assertEquals(4, courier(resumed).cargo)
 
         resumed = roundTrip(file, world)
@@ -229,6 +273,7 @@ internal class NavigationPersistenceTest {
             tick: Long = 0,
             catalog: ContentCatalog = ContentCatalog.STANDARD,
             hens: List<HenSnapshot> = emptyList(),
+            buildings: List<Building> = emptyList(),
         ): WorldState {
             val other = Colonist(2, "Bruno", Cell(1, 3), ColonySnapshot.Role.FREE, 0, Job.IDLE)
             val colony =
@@ -237,7 +282,7 @@ internal class NavigationPersistenceTest {
                     emptyMap(),
                     piles,
                     mapOf(storage to Stockpile.WOOD),
-                    mutableListOf<Building>(),
+                    buildings,
                     listOf(colonist, other),
                     hens = hens,
                 )
@@ -245,7 +290,7 @@ internal class NavigationPersistenceTest {
                 WorldSnapshot(
                     "Navegación",
                     tick,
-                    maxOf(3L, (hens.maxOfOrNull { it.id } ?: 0L) + 1),
+                    maxOf(3L, (hens.maxOfOrNull { it.id } ?: 0L) + 1, (buildings.maxOfOrNull { it.id } ?: 0L) + 1),
                     42,
                     42,
                     1,

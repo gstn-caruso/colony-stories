@@ -59,30 +59,20 @@ internal class MapSelectionDetails {
         val dismantled: Int? = colony.dismantling.get(site.id)
         if (dismantled != null) {
             val hens = if (site.type == BuildingType.COOP) "\n" + coopText(site, colony, resources) else ""
-            val recovered = queries.query(Blueprints.SALVAGE) { SalvageRequest(it, site.id) }
-                .entries.joinToString(" y ") { (material, units) ->
+            val salvage = queries.query(Blueprints.SALVAGE) { SalvageRequest(it, site.id) }
+            val recovered = if (salvage.isEmpty()) "" else
+                "\nRecuperación · " + salvage.entries.joinToString(" y ") { (material, units) ->
                     "$units de ${snapshot.catalog.items.getValue(material).label}"
                 }
             val trade = if (site.type == BuildingType.TRADE_POST) "\nEl puesto deja de aceptar envíos durante el desmontaje." else ""
             return "Desmontaje · $dismantled / ${site.definition.dismantleWork}" +
-                "\nRecuperación · $recovered" + trade + door + status + hens
+                recovered + trade + door + status + hens
         }
-        if (!site.complete) {
-            return ("Material entregado · " +
-                site.delivered +
-                " / " +
-                site.cost() +
-                " de " +
-                site.material().label +
-                "\nConstrucción · " +
-                site.progress +
-                " / " +
-                site.workNeeded() +
-                status)
-        }
+        val materials = if (site.cost() == 0) "" else
+            "\nMaterial entregado · ${site.delivered} / ${site.cost()} de ${site.material().label}"
+        if (!site.complete) return "Construcción · ${site.progress} / ${site.workNeeded()}" + materials + status
         val condition = "\nEstado · ${site.condition / 100} %" + if (site.needsRepair()) {
-            "\nReparación · ${site.progress} / ${site.workNeeded()}" +
-                "\nMaterial entregado · ${site.delivered} / ${site.cost()} de ${site.material().label}"
+            "\nReparación · ${site.progress} / ${site.workNeeded()}" + materials
         } else ""
         if (site.type.isFloor) return "Piso terminado" + storageText(selected, resources) + condition + status
         if (site.type == BuildingType.BED) return bedText(site, queries, colony) + condition + status

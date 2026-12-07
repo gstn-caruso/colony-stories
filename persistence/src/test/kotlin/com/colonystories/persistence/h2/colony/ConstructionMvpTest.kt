@@ -87,6 +87,30 @@ internal class ConstructionMvpTest {
     }
 
     @Test
+    fun buildsAndDismantlesDirtFloorsWithoutMaterials() {
+        val people = listOf(worker(1, Cell(3, 3)), worker(2, Cell(6, 3)))
+        val world = fixture(
+            WorldMap(12, 10, Terrain.GRASS),
+            ColonySnapshot(emptyMap(), emptyMap(), emptyMap(), emptyMap(), emptyList(), people),
+        )
+        val colony = world.colony()
+        val from = Cell(3, 4)
+        val to = Cell(5, 4)
+        val trace = colony.previewTrace(BuildingType.DIRT_FLOOR, from, to)
+        assertTrue(trace.placement.valid(), trace.placement.reason)
+        assertEquals(0, trace.cost)
+        colony.placeTrace(BuildingType.DIRT_FLOOR, from, to)
+        assertTrue(trace.cells.all { colony.floorAt(it)?.complete == false })
+        until(world) { trace.cells.all { colony.floorAt(it)?.complete == true } }
+
+        val floor = checkNotNull(colony.floorAt(from))
+        assertTrue(colony.salvageMaterials(floor.id).isEmpty())
+        assertTrue(colony.designateDismantling(floor.id))
+        until(world) { colony.floorAt(from) == null }
+        assertTrue(colony.snapshot().piles.isEmpty())
+    }
+
+    @Test
     fun quarriesStocksAndBuildsAFloorWithDeterministicReloads() {
         val world = newColony("Piedra para el cuarto", 42)
         val colony = world.colony()

@@ -10,23 +10,24 @@ import java.util.TreeMap
 internal class ColonyNavigation(
     private val width: Int,
     private val height: Int,
-    private val entryTicks: (Cell) -> Int,
+    private val entryCost: (Cell) -> Int,
     private val isBedFoot: (Cell) -> Boolean,
     private val trailDistances: () -> TrailDistances?,
+    private val minimumEntryCost: () -> Int,
 ) {
     private val navigators = TreeMap<Long, Navigator>()
     private val routes = LinkedHashMap<Cell, Routes>(ROUTE_CACHE_SIZE, .75f, true)
     private var routeCosts: Routes.Costs? = null
 
     fun restore(personId: Long, state: NavigationSnapshot?) {
-        navigators[personId] = Navigator(state, trailDistances)
+        navigators[personId] = Navigator(state, trailDistances, minimumEntryCost)
     }
 
     fun remove(personId: Long) { navigators.remove(personId) }
 
     fun navigator(personId: Long): Navigator = navigators.getValue(personId)
 
-    fun passable(cell: Cell): Boolean = entryTicks(cell) >= 0
+    fun passable(cell: Cell): Boolean = entryCost(cell) >= 0
 
     fun snapshot(): Map<Long, NavigationSnapshot> {
         val result = TreeMap<Long, NavigationSnapshot>()
@@ -39,7 +40,7 @@ internal class ColonyNavigation(
 
     fun routesFrom(cell: Cell): Routes {
         routes[cell]?.let { return it }
-        val costs = routeCosts ?: Routes.Costs(width, height, entryTicks).also { routeCosts = it }
+        val costs = routeCosts ?: Routes.Costs(width, height, entryCost).also { routeCosts = it }
         if (routes.size >= ROUTE_CACHE_SIZE) routes.pollFirstEntry()
         return Routes(costs, cell, allowBlockedStart = isBedFoot(cell)).also { routes[cell] = it }
     }

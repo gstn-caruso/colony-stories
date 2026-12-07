@@ -74,6 +74,7 @@ internal object ColonyTables {
             PeopleTables.addWorkplaces(sql)
             WorkTables.allowTrailRepairs(sql)
             LifeTables.create(sql)
+            NavigationTables.addFractionalProgress(sql)
         }
     }
 
@@ -119,6 +120,7 @@ internal object ColonyTables {
         hasSchoolStaff: Boolean,
         hasRaidProximityDamage: Boolean,
         hasLifeHistory: Boolean,
+        hasRoads: Boolean,
     ): ColonySnapshot? {
         db.createStatement().use { sql ->
             sql.executeQuery("SELECT world_id FROM colony").use { rows ->
@@ -132,7 +134,11 @@ internal object ColonyTables {
         val storedPeople = PeopleTables.read(db, width, height, inventory.cargo, work, hasPopulation, hasRepairWorkshops, hasSchoolStaff)
         val (structures, people) = if (hasSchoolStaff) storedStructures to storedPeople
             else migrateSchoolStaff(storedStructures, storedPeople)
-        val navigation = NavigationTables.read(db, width, height)
+        val navigation = NavigationTables.read(db, width, height, hasFractionalProgress = hasRoads)
+        if (!hasRoads && structures.buildings.any { it.complete && it.type.isFloor }) {
+            // A search from an older save used the same costs for finished floors and bare ground.
+            navigation.values.removeIf { it.search.isNotEmpty() }
+        }
         val changedJobs = if (hasSchoolStaff) emptySet() else storedPeople.colonists.zip(people.colonists)
             .filter { (previous, next) -> previous.job != next.job }.map { (previous, _) -> previous.id }.toSet()
         val trade = TradeTable.read(db, inventory.trade, hasPartners, hasTradeConflict, hasLoadingCrew, width, height)

@@ -91,6 +91,8 @@ internal object CatalogTables {
 
     fun addCemetery(db: Connection) = addDefinitions(db, listOf(BuildingType.CEMETERY))
 
+    fun addDirtFloor(db: Connection) = addDefinitions(db, listOf(BuildingType.DIRT_FLOOR))
+
     private fun addDefinitions(db: Connection, buildings: List<BuildingType>, role: Role? = null) {
         val insertBuilding = "INSERT INTO catalog_buildings SELECT ?, ?, ?, ?, ?, ?, ? " +
             "WHERE NOT EXISTS (SELECT 1 FROM catalog_buildings WHERE id = ?)"
@@ -113,7 +115,11 @@ internal object CatalogTables {
     }
 
     fun read(
-        db: Connection, allowLegacyDefinitions: Boolean = false, allowLegacyRepairs: Boolean = false, allowLegacyCemetery: Boolean = false,
+        db: Connection,
+        allowLegacyDefinitions: Boolean = false,
+        allowLegacyRepairs: Boolean = false,
+        allowLegacyCemetery: Boolean = false,
+        allowLegacyFloors: Boolean = false,
     ): ContentCatalog = try {
         ContentCatalog(
             readRows(db, "terrain", Terrain::valueOf) { it.getInt("movement") },
@@ -127,6 +133,7 @@ internal object CatalogTables {
                     if (allowLegacyDefinitions) addAll(listOf(BuildingType.FAMILY_HOME, BuildingType.SCHOOL))
                     if (allowLegacyRepairs) add(BuildingType.REPAIR_WORKSHOP)
                     if (allowLegacyCemetery) add(BuildingType.CEMETERY)
+                    if (allowLegacyFloors) add(BuildingType.DIRT_FLOOR)
                 }
                 it + legacyBuildings.filterNot(it::containsKey).associateWith(BuildingType::definition)
             },

@@ -12,7 +12,8 @@ INSERT INTO catalog_buildings VALUES
     ('DOOR', 'Puerta', 1, 1, 'WOOD', 2, 8),
     ('BED', 'Cama', 1, 2, 'WOOD', 3, 12),
     ('WOOD_FLOOR', 'Piso de madera', 1, 1, 'WOOD', 1, 4),
-    ('STONE_FLOOR', 'Piso de piedra', 1, 1, 'STONE', 1, 4),
+    ('STONE_FLOOR', 'Piso de piedra', 1, 1, 'STONE', 1, 6),
+    ('DIRT_FLOOR', 'Piso de tierra', 1, 1, 'WOOD', 0, 2),
     ('TRADE_POST', 'Puesto comercial', 1, 1, 'WOOD', 4, 16);
 INSERT INTO catalog_resources VALUES ('TREE', 12, 6), ('ROCK', 12, 6), ('BUSH', 0, 4);
 INSERT INTO catalog_crops VALUES

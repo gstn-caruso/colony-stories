@@ -8,6 +8,7 @@ import java.util.TreeSet
 internal class Navigator(
     state: NavigationSnapshot?,
     private val trailDistances: () -> TrailDistances? = { null },
+    private val minimumEntryCost: () -> Int = { 1 },
 ) {
     enum class Result {
         FOUND,
@@ -21,25 +22,25 @@ internal class Navigator(
         state
             ?.takeIf { it.search.isNotEmpty() }
             ?.let { snapshot ->
-                Search(snapshot.goal, trailDistances()).apply { snapshot.search.forEach(::discover) }
+                Search(snapshot.goal, trailDistances(), minimumEntryCost()).apply { snapshot.search.forEach(::discover) }
             }
-    private var stepTicks = state?.stepTicks ?: 0
+    private var stepProgress = state?.stepProgress ?: 0
 
     fun snapshot(): NavigationSnapshot? {
         val destination = goal ?: return null
         val visits = search?.visits?.values?.map(Node::visit).orEmpty()
-        return NavigationSnapshot(destination, route, visits, stepTicks)
+        return NavigationSnapshot(destination, route, visits, stepProgress)
     }
 
     fun clear() {
         goal = null
         search = null
         route.clear()
-        stepTicks = 0
+        stepProgress = 0
     }
 
     fun invalidate() {
-        if (stepTicks == 0) {
+        if (stepProgress == 0) {
             clear()
         } else {
             // Keep a step already in progress. Its entry cost is checked again before crossing.
@@ -62,16 +63,16 @@ internal class Navigator(
         }
     }
 
-    fun find(start: Cell, destination: Cell, entryTicks: (Cell) -> Int): Result {
-        if (entryTicks(start) < 0 || entryTicks(destination) < 0) {
+    fun find(start: Cell, destination: Cell, entryCost: (Cell) -> Int): Result {
+        if (entryCost(start) < 0 || entryCost(destination) < 0) {
             clear()
             return Result.UNREACHABLE
         }
-        if (destination != goal || (route.isNotEmpty() && entryTicks(route.first()) < 0)) clear()
+        if (destination != goal || (route.isNotEmpty() && entryCost(route.first()) < 0)) clear()
         if (route.isNotEmpty()) return Result.FOUND
         val active =
             search
-                ?: Search(destination, trailDistances()).also {
+                ?: Search(destination, trailDistances(), minimumEntryCost()).also {
                     goal = destination
                     search = it
                     it.discover(Visit(start, null, 0, false))
@@ -95,7 +96,7 @@ internal class Navigator(
                 return Result.FOUND
             }
             current.explored = true
-            active.expand(current, entryTicks)
+            active.expand(current, entryCost)
         }
         if (active.frontier.isNotEmpty()) return Result.PENDING
         clear()
@@ -104,20 +105,30 @@ internal class Navigator(
 
     fun nextStep(): Cell? = route.firstOrNull()
 
-    fun walk(terrainTicks: Int): Cell? {
-        if (++stepTicks < terrainTicks) return null
+    data class Step(val arrived: Cell?, val remainingBudget: Int)
+
+    fun walk(entryCost: Int, budget: Int = 1): Step {
+        val remainingCost = maxOf(0, entryCost - stepProgress)
+        if (remainingCost > budget) {
+            stepProgress += budget
+            return Step(null, 0)
+        }
         val next = route.removeFirst()
-        stepTicks = 0
+        stepProgress = 0
         if (route.isEmpty()) goal = null
-        return next
+        return Step(next, budget - remainingCost)
     }
 
-    private class Search(private val goal: Cell, private val trails: TrailDistances?) {
+    private class Search(
+        private val goal: Cell,
+        private val trails: TrailDistances?,
+        private val minimumEntryCost: Int,
+    ) {
         private val distanceFromGoalToTrail = trails?.get(goal) ?: 0
         val visits = linkedMapOf<Cell, Node>()
         val frontier =
             TreeSet(
-                compareBy<Node> { it.ticks.toLong() + it.remaining }
+                compareBy<Node> { it.ticks.toLong() + it.remaining.toLong() * minimumEntryCost }
                     .thenByDescending { it.scoreAtMinimumTicks }
                     .thenBy { it.remaining }
                     .thenBy { it.order }
@@ -125,8 +136,8 @@ internal class Navigator(
 
         fun discover(visit: Visit) {
             val remaining = visit.cell.distanceTo(goal)
-            // At the minimum possible ticks, every remaining step must approach the goal and
-            // cost one tick. At least these many steps before the first and after the last mark
+            // At the lower bound, every step must approach the goal and pay the minimum
+            // entry cost. At least these many steps before the first and after the last mark
             // must be unmarked. The two stretches are disjoint on any route that earns marks.
             val extraMarks = if (trails == null) 0 else {
                 val beforeFirst = maxOf(0, trails[visit.cell] - 1)
@@ -139,9 +150,9 @@ internal class Navigator(
 
         fun explored(cell: Cell): Boolean = visits[cell]?.explored == true
 
-        fun expand(current: Node, entryTicks: (Cell) -> Int) {
+        fun expand(current: Node, entryCost: (Cell) -> Int) {
             for (neighbor in current.cell.neighbors()) {
-                val step = entryTicks(neighbor)
+                val step = entryCost(neighbor)
                 if (step < 0) continue
                 val ticks = current.ticks + step
                 val markedSteps = current.markedSteps + if (trails?.get(neighbor) == 0) 1 else 0

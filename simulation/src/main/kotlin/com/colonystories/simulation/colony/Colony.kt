@@ -55,6 +55,7 @@ import com.colonystories.simulation.map.Cell
 import com.colonystories.simulation.map.Terrain
 import com.colonystories.simulation.map.WorldMap
 import com.colonystories.simulation.navigation.ColonyNavigation
+import com.colonystories.simulation.navigation.NavigationSnapshot.Companion.COLONIST_POINTS_PER_TICK
 import com.colonystories.simulation.navigation.Navigator
 import com.colonystories.simulation.navigation.Routes
 import com.colonystories.simulation.world.WorldCalendar
@@ -91,8 +92,9 @@ internal constructor(
     private val professions = ProfessionAssignments(state.professionSlots, people, seed, ::canWork)
     private val pendingReturns: MutableList<PendingReturn> = ArrayList<PendingReturn>()
     private val henDangers = mutableListOf<Flock.Danger>()
+    private var minimumEntryCost = minimumColonistEntryCost()
     private val navigation = ColonyNavigation(
-        map.width, map.height, { movementTicks(it, true) }, buildings::isBedFoot, map::trailDistances,
+        map.width, map.height, ::colonistEntryCost, buildings::isBedFoot, map::trailDistances, { minimumEntryCost },
     )
     private val social = ColonySocial(state, seed, ::withinTwoWalkableSteps)
     private val trade: ColonyTrade
@@ -117,7 +119,7 @@ internal constructor(
         army = ColonyArmy(state.army, people, buildings, economy, navigation, seed, population::skipsPhysicalWork)
         burials = ColonyBurials(population, people, buildings, navigation, ::canWork, ::applyJob)
         schools = ColonySchools(people, buildings, navigation, economy, population::schoolAge, population::recordLesson)
-        val raid = ColonyRaid(map.width, map.height, { movementTicks(it, canOpenDoors = false) >= 0 }, buildings)
+        val raid = ColonyRaid(map.width, map.height, ::walkable, buildings)
         trade = ColonyTrade(state, buildings, economy, navigation, reservations, raid, catalog.items.getValue(Resource.WOOD).stackLimit)
         workSelection = WorkSelection(seed, economy, trade)
         construction = ConstructionPlanning(map, catalog, buildings, economy.view(), people.values, ::anyoneCanReach)
@@ -129,7 +131,7 @@ internal constructor(
         pendingReturns.addAll(state.pendingReturns)
         flock = Flock(
             state,
-            HenNavigation(map.width, map.height) { cell -> movementTicks(cell, canOpenDoors = false) },
+            HenNavigation(map.width, map.height) { cell -> entryCost(cell, canOpenDoors = false) },
             ::forageCapacity,
             buildings::activeLayout,
             economy,
@@ -707,7 +709,8 @@ internal constructor(
                 economy.removeCoop(layout.inside.first())
                 flock.loseHome(id)
             }
-            if (!site.type.isFloor) navigationChanged()
+            if (site.type.isFloor) minimumEntryCost = minimumColonistEntryCost()
+            navigationChanged()
         }
     }
 
@@ -752,6 +755,7 @@ internal constructor(
         products: Map<Resource, Int>,
         importedWood: Int,
     ): Map<Cell, ItemStack>? {
+        if (products.isEmpty()) return emptyMap()
         val access = navigation.routesFrom(start)
         val candidates: MutableList<Cell> = ArrayList<Cell>()
         for (y in 0..<map.height) {
@@ -830,24 +834,46 @@ internal constructor(
         occupied(cell) || flock.anyAt { it == cell } || (cell != null && trade.soldierAt(cell))
 
     private fun move(person: Colonist, navigator: Navigator): Colonist {
-        val next = checkNotNull(navigator.nextStep())
-        val doorway = buildings.recordDoorUse(next)
-        if (doorway != null && buildings.doorState(doorway.id) == DoorState.CLOSED) {
-            buildings.setDoorState(doorway.id, DoorState.AUTO_OPEN)
-            // Opening the first door on the chosen path can only improve that path for its opener.
-            doorPassageChanged(next, true, navigator)
-            return person
+        var walking = person
+        var budget = COLONIST_POINTS_PER_TICK
+        while (budget > 0) {
+            val next = navigator.nextStep() ?: break
+            val doorway = buildings.doorwayAt(next)
+            if (doorway != null && buildings.doorState(doorway.id) == DoorState.CLOSED) {
+                // Opening a door takes a full tick.
+                if (budget == COLONIST_POINTS_PER_TICK) {
+                    buildings.recordDoorUse(next)
+                    buildings.setDoorState(doorway.id, DoorState.AUTO_OPEN)
+                    doorPassageChanged(next, true, navigator)
+                }
+                break
+            }
+            if (doorway != null) buildings.recordDoorUse(next)
+            val terrain = map.terrainAt(next.x, next.y)
+            val step = navigator.walk(walkingCost(next, catalog.terrain.getValue(terrain)), budget)
+            val arrived = step.arrived ?: break
+            recordFootstep(arrived, terrain)
+            walking = walking.move(arrived)
+            budget = step.remainingBudget
         }
-        val terrain = map.terrainAt(next.x, next.y)
-        val arrived = navigator.walk(catalog.terrain.getValue(terrain)) ?: return person
-        val floor = floorAt(arrived)
-        if (floor != null && floor.complete && floor.condition > 0) buildings.update(floor.wear(1))
-        if (terrain.canWear() && !economy.hasPlot(arrived) && !economy.hasBush(arrived) &&
-            buildingAt(arrived)?.complete != true && floor?.complete != true
+        return walking
+    }
+
+    private fun recordFootstep(cell: Cell, terrain: Terrain) {
+        val floor = floorAt(cell)
+        if (floor != null && floor.complete && floor.condition > 0) {
+            val wear = when (floor.type) {
+                BuildingType.DIRT_FLOOR -> 3
+                BuildingType.WOOD_FLOOR -> 2
+                else -> 1
+            }
+            buildings.update(floor.wear(wear))
+        }
+        if (terrain.canWear() && !economy.hasPlot(cell) && !economy.hasBush(cell) &&
+            buildingAt(cell)?.complete != true && floor?.complete != true
         ) {
-            map.recordFootstep(arrived)
+            map.recordFootstep(cell)
         }
-        return person.move(arrived)
     }
 
     fun siteNeedsClearing(id: Long): Boolean {
@@ -927,18 +953,28 @@ internal constructor(
     }
 
     fun walkable(cell: Cell?): Boolean {
-        return movementTicks(cell, false) >= 0
+        return entryCost(cell, canOpenDoors = false) >= 0
     }
 
     private fun routePassable(cell: Cell?): Boolean {
-        return movementTicks(cell, true) >= 0
+        return entryCost(cell, canOpenDoors = true) >= 0
     }
 
     private fun contains(cell: Cell): Boolean = map.contains(cell.x, cell.y)
 
     private fun terrainWalkable(terrain: Terrain): Boolean = catalog.terrain.getValue(terrain) > 0
 
-    private fun movementTicks(cell: Cell?, canOpenDoors: Boolean): Int {
+    private fun colonistEntryCost(cell: Cell): Int = entryCost(cell, canOpenDoors = true, forColonist = true)
+
+    private fun walkingCost(cell: Cell, terrainTicks: Int = catalog.terrain.getValue(map.terrainAt(cell.x, cell.y))): Int =
+        if (terrainTicks < 0) -1
+        else floorAt(cell)?.takeIf(Building::complete)?.type?.floorEntryCost ?: terrainTicks * COLONIST_POINTS_PER_TICK
+
+    private fun minimumColonistEntryCost(): Int =
+        buildings.all.asSequence().filter(Building::complete).mapNotNull { it.type.floorEntryCost }
+            .minOrNull() ?: COLONIST_POINTS_PER_TICK
+
+    private fun entryCost(cell: Cell?, canOpenDoors: Boolean, forColonist: Boolean = false): Int {
         if (
             cell == null || !contains(cell) ||
                 buildings.blocks(cell) ||
@@ -948,9 +984,11 @@ internal constructor(
             return -1
         val terrainTicks = catalog.terrain.getValue(map.terrainAt(cell.x, cell.y))
         if (terrainTicks < 0) return -1
+        val cost = if (forColonist) walkingCost(cell, terrainTicks) else terrainTicks
+        val doorCost = if (forColonist) COLONIST_POINTS_PER_TICK else 1
         val doorway = buildings.doorwayAt(cell)
-        if (doorway == null || buildings.doorState(doorway.id)!!.open()) return terrainTicks
-        return if (canOpenDoors) terrainTicks + 1 else -1
+        if (doorway == null || buildings.doorState(doorway.id)!!.open()) return cost
+        return if (canOpenDoors) cost + doorCost else -1
     }
 
     fun navigationChanged() {
@@ -1304,14 +1342,15 @@ internal constructor(
         }
         val access = navigation.routesFrom(person.position)
         var closest: Cell? = null
-        var travelTicks = Int.MAX_VALUE
+        var closestCost = Int.MAX_VALUE
         for (observation in person.mind.food) {
             val cell = observation.cell
             val distance = access.distance(cell)
+            val travelTicks = Math.ceilDiv(distance, COLONIST_POINTS_PER_TICK)
             if (
                 distance < 0 ||
-                    distance > MAX_EMERGENCY_TRAVEL ||
-                    person.hunger + distance >= RationDecision.KEEP_HUNGER ||
+                    travelTicks > MAX_EMERGENCY_TRAVEL ||
+                    person.hunger + travelTicks >= RationDecision.KEEP_HUNGER ||
                     !canHarvestInEmergency(
                         person,
                         cell,
@@ -1319,11 +1358,11 @@ internal constructor(
             )
                 continue
             if (
-                distance < travelTicks ||
-                    (distance == travelTicks && (closest == null || cell < closest))
+                distance < closestCost ||
+                    (distance == closestCost && (closest == null || cell < closest))
             ) {
                 closest = cell
-                travelTicks = distance
+                closestCost = distance
             }
         }
         if (closest == null)
@@ -1332,7 +1371,7 @@ internal constructor(
                 else
                     "Fuentes conocidas agotadas, reservadas, sin espacio o fuera de alcance (hasta 20 ticks)"
             )
-        return FoodAlternative(closest, travelTicks, "")
+        return FoodAlternative(closest, Math.ceilDiv(closestCost, COLONIST_POINTS_PER_TICK), "")
     }
 
     private fun canHarvestInEmergency(person: Colonist, cell: Cell): Boolean {
@@ -1463,8 +1502,7 @@ internal constructor(
             if (distance < 0 && site.type == BuildingType.BED) {
                 val entrance: Cell? = restEntrance(access, layout)
                 if (entrance != null)
-                    distance =
-                        access.distance(entrance) + catalog.terrain.getValue(map.terrainAt(bed.x, bed.y))
+                    distance = access.distance(entrance) + walkingCost(bed)
             }
             if (distance >= 0 && ((owned && !preferred) || distance < nearest)) {
                 best = Job(Action.REST, site.id, null, bed, 0)
@@ -1881,7 +1919,7 @@ internal constructor(
         require(site.complete) { "Solo se pueden recuperar materiales de una obra terminada" }
         val layout: BuildingType.Layout = buildings.layout(site.id)
         val products = EnumMap<Resource, Int>(Resource::class.java)
-        products[site.definition.material] = site.definition.salvage
+        if (site.definition.salvage > 0) products[site.definition.material] = site.definition.salvage
         if (site.delivered > 0) products.merge(site.material(), site.delivered, Int::plus)
         if (site.type == BuildingType.COOP) {
             val eggs = checkNotNull(economy.plotAt(layout.inside.first())).units
@@ -1954,10 +1992,9 @@ internal constructor(
             val result =
                 navigator.find(start, destination) { cell ->
                     when {
-                        enteringBed && cell == destination ->
-                            catalog.terrain.getValue(map.terrainAt(cell.x, cell.y))
-                        leavingBed && cell == start -> 1
-                        else -> movementTicks(cell, canOpenDoors = true)
+                        enteringBed && cell == destination -> walkingCost(cell)
+                        leavingBed && cell == start -> COLONIST_POINTS_PER_TICK
+                        else -> colonistEntryCost(cell)
                     }
                 }
             if (result == Navigator.Result.PENDING) return person
@@ -2317,17 +2354,14 @@ internal constructor(
             if (!site.type.isFloor)
                 layout.footprint.forEach({ cell: Cell -> economy.removeStockpile(cell) })
             buildings.activateFootprint(layout)
-            if (!site.type.isFloor) navigationChanged()
         }
         val next = site.work()
         buildings.update(next)
         trade.recordConstruction(person.id, site, next, tick)
         if (!site.complete && next.complete) {
-            var removedMark = false
-            for (cell in buildings.layout(site.id).footprint) {
-                if (map.clearWear(cell)) removedMark = true
-            }
-            if (removedMark) trailMarksChanged()
+            buildings.layout(site.id).footprint.forEach(map::clearWear)
+            if (site.type.isFloor) minimumEntryCost = minimumColonistEntryCost()
+            navigationChanged()
             cancelJobs({ job: Job ->
                 (job.action == Action.CHOP ||
                     job.action == Action.HARVEST ||

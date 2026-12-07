@@ -534,8 +534,8 @@ internal class MapPainter(
             BuildingType.CEMETERY -> drawCemetery(b, type.layout(checkNotNull(origin), rotation), tint, emptySet())
             BuildingType.WALL -> b.draw(art.wall, x(origin), y(origin!!), tile, tile)
             BuildingType.DOOR -> drawDoor(b, art.closedDoor, origin, rotation, tint)
-            BuildingType.WOOD_FLOOR -> b.draw(art.floor, x(origin), y(origin!!), tile, tile)
-            BuildingType.STONE_FLOOR -> b.draw(art.stoneFloor, x(origin), y(origin!!), tile, tile)
+            BuildingType.DIRT_FLOOR, BuildingType.WOOD_FLOOR, BuildingType.STONE_FLOOR ->
+                b.draw(art.blueprintSprite(type), x(origin), y(origin!!), tile, tile)
             BuildingType.TRADE_POST -> b.draw(art.tradePost, x(origin), y(origin!!), tile, tile)
             BuildingType.BED -> {
                 val centerX = x(origin) + type.width(rotation) * tile / 2

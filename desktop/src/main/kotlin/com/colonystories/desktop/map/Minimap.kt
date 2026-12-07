@@ -114,6 +114,7 @@ internal class Minimap(private val camera: MapPainter, private val pixel: Textur
                         BuildingType.BED,
                         BuildingType.WOOD_FLOOR -> CABIN
                         BuildingType.STONE_FLOOR -> DEPOT
+                        BuildingType.DIRT_FLOOR -> DIRT
                     }
                 else PLAN
             )
@@ -170,6 +171,7 @@ internal class Minimap(private val camera: MapPainter, private val pixel: Textur
         private val RAIDER: Color = Color.valueOf("f67a66")
         private val CABIN: Color? = Color.valueOf("c7825d")
         private val DEPOT: Color? = Color.valueOf("a3b5b1")
+        private val DIRT: Color = Color.valueOf("987353")
         private val COOP: Color? = Color.valueOf("c6a168")
         private val TRADE_POST: Color? = Color.valueOf("6db3ae")
         private val PLAN: Color? = Color.valueOf("7faaa7")

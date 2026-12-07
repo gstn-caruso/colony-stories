@@ -40,7 +40,7 @@ internal class FlockPersistenceTest {
         val world = WorldState.restore(fixture(listOf(coop), hens, mapOf(coop.id to 6), mapOf(depleted to 1)))
         world.advanceTicks(1)
         val journey = world.colony().snapshot().hens
-        assertEquals(1, journey.first().navigation!!.stepTicks)
+        assertEquals(1, journey.first().navigation!!.stepProgress)
         assertEquals(HenSnapshot.Instinct.FORAGE, journey.first().instinct)
         assertTrue(journey.last().eggReady)
 
