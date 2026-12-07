@@ -124,10 +124,10 @@ private constructor(
     }
 
     fun slots(role: Role): Int {
-        if (role == Role.REPAIR) {
+        if (role.hasWorkplace) {
             return buildings.asSequence()
-                .filter { it.complete && it.type == BuildingType.REPAIR_WORKSHOP && it.id !in dismantling }
-                .sumOf { it.repairSlots.toLong() }.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                .filter { it.complete && it.workplaceRole == role && it.id !in dismantling }
+                .sumOf { it.workplaceSlots.toLong() }.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         }
         return (if (professionSlots.isEmpty()) occupiedSlots(role)
         else professionSlots.getOrDefault(role, 0))
@@ -586,7 +586,13 @@ private constructor(
                 if (job.reason == JobReason.MILITARY_TRAINING) require(recruit != null && !recruit.trained)
                 if (job.reason == JobReason.MILITARY_DEFENSE) require(recruit?.trained == true)
                 if (job.reason == JobReason.STUDYING || job.reason == JobReason.TEACHING) {
-                    require(sites[job.buildingId]?.let { it.type == BuildingType.SCHOOL && it.complete } == true)
+                    require(sites[job.buildingId]?.let { it.type == BuildingType.SCHOOL && it.complete } == true &&
+                        job.buildingId !in dismantling)
+                    if (job.reason == JobReason.TEACHING) {
+                        require(person.role == Role.TEACH && person.workplaceId == job.buildingId) {
+                            "Clase asignada a un docente de otra escuela"
+                        }
+                    }
                 }
             }
         }
@@ -658,6 +664,8 @@ private constructor(
         BUILD("Construcción"),
         TEACH("Docencia"),
         REPAIR("Reparador");
+
+        val hasWorkplace: Boolean get() = this == TEACH || this == REPAIR
 
         companion object {
             val PROFESSIONS: List<Role> = listOf(GATHER, LUMBER, FARM, HAUL, BUILD, TEACH, REPAIR)
@@ -891,7 +899,7 @@ private constructor(
         val importedWood: Int = 0,
         val cargoId: Long = 0,
         val gender: Gender = Gender.forFounder(id),
-        val repairWorkshopId: Long = 0,
+        val workplaceId: Long = 0,
     ) {
         constructor(
             id: Long,
@@ -1033,13 +1041,13 @@ private constructor(
 
         fun changeRole(next: Role): Colonist {
             val active = if (job.action.interruptsWork()) job else Job.IDLE
-            return copy(role = next, job = active, pausedJob = Job.IDLE, repairWorkshopId = 0)
+            return copy(role = next, job = active, pausedJob = Job.IDLE, workplaceId = 0)
         }
 
-        fun takeProfession(next: Role): Colonist = copy(role = next)
+        fun takeProfession(next: Role): Colonist = copy(role = next, workplaceId = 0)
 
-        internal fun takeRepairPost(workshopId: Long): Colonist =
-            copy(role = Role.REPAIR, repairWorkshopId = workshopId)
+        fun takeWorkplace(building: Building): Colonist =
+            copy(role = checkNotNull(building.workplaceRole), workplaceId = building.id)
 
         fun updateNeeds(tick: Long, seed: Long): Colonist {
             val nextHunger = min(MAX_HUNGER, hunger + 1)
@@ -1092,7 +1100,7 @@ private constructor(
                     fatigue > MAX_FATIGUE ||
                     boldnessAdjustment < -3 ||
                     boldnessAdjustment > 3 ||
-                    repairWorkshopId < 0 || (role == Role.REPAIR) != (repairWorkshopId > 0) ||
+                    workplaceId < 0 || (workplaceId > 0 && !role.hasWorkplace) || (role == Role.REPAIR && workplaceId == 0L) ||
                     pausedJob.action.interruptsWork() ||
                     (!job.action.interruptsWork() && pausedJob.action != Action.IDLE))
             ) {
@@ -1122,7 +1130,7 @@ private constructor(
                 importedWood: Int = 0,
                 cargoId: Long = 0,
                 gender: Gender = Gender.forFounder(id),
-                repairWorkshopId: Long = 0,
+                workplaceId: Long = 0,
             ): Colonist =
                 Colonist(
                     id,
@@ -1143,7 +1151,7 @@ private constructor(
                     importedWood,
                     cargoId,
                     gender,
-                    repairWorkshopId,
+                    workplaceId,
                 )
         }
     }
@@ -1183,8 +1191,15 @@ private constructor(
         val importedWood: Int = 0,
         val definition: ContentCatalog.BuildingDefinition = type.definition(),
         val materialId: Long = 0,
-        val repairSlots: Int = 0,
+        val workplaceSlots: Int = 0,
     ) {
+        val workplaceRole: Role?
+            get() = when (type) {
+                BuildingType.SCHOOL -> Role.TEACH
+                BuildingType.REPAIR_WORKSHOP -> Role.REPAIR
+                else -> null
+            }
+
         fun width(): Int = if (rotation % 2 == 0) definition.width else definition.height
 
         fun height(): Int = if (rotation % 2 == 0) definition.height else definition.width
@@ -1244,7 +1259,7 @@ private constructor(
                     progress > suppliedWork() ||
                     condition < 0 ||
                     condition > FULL_CONDITION ||
-                    repairSlots < 0 || (repairSlots != 0 && (type != BuildingType.REPAIR_WORKSHOP || !complete)) ||
+                    workplaceSlots < 0 || (workplaceSlots != 0 && (workplaceRole == null || !complete)) ||
                     ownerId < 0 ||
                     (ownerId != 0L && (type != BuildingType.BED || !complete)))
             ) {
@@ -1257,15 +1272,17 @@ private constructor(
     init {
         require(chronicle.size <= CHRONICLE_LIMIT) { "Demasiadas entradas en la crónica" }
         validateProfessionCounts(professionSlots)
-        require(Role.REPAIR !in professionSlots) { "El cupo de reparación se configura en cada taller" }
-        val workshops = buildings.filter { it.complete && it.type == BuildingType.REPAIR_WORKSHOP && it.id !in dismantling }
-            .associateBy(Building::id)
-        val repairers = colonists.filter { it.role == Role.REPAIR }.groupingBy(Colonist::repairWorkshopId).eachCount()
-        require(repairers.all { (workshop, occupied) -> occupied <= (workshops[workshop]?.repairSlots ?: 0) }) {
-            "El taller de reparación supera su cupo o no está disponible"
+        require(professionSlots.keys.none(Role::hasWorkplace)) { "Los cupos de estos oficios se configuran en cada edificio" }
+        val workplaces = buildings.filter { it.complete && it.workplaceRole != null && it.id !in dismantling }.associateBy(Building::id)
+        val staff = colonists.filter { it.role.hasWorkplace }.groupBy(Colonist::workplaceId)
+        require(staff.all { (buildingId, employees) ->
+            val building = workplaces[buildingId] ?: return@all false
+            employees.size <= building.workplaceSlots && employees.all { it.role == building.workplaceRole }
+        }) {
+            "El lugar de trabajo supera su cupo o no está disponible"
         }
         if (professionSlots.isNotEmpty()) {
-            for (role in Role.PROFESSIONS.filterNot { it == Role.REPAIR }) {
+            for (role in Role.PROFESSIONS.filterNot(Role::hasWorkplace)) {
                 require(occupiedSlots(role) <= professionSlots.getOrDefault(role, 0)) {
                     "Hay más colonos que puestos de ${role.label}"
                 }

@@ -36,6 +36,33 @@ internal class ConstructionMvpTest {
     private val saves = H2SaveRepository()
 
     @Test
+    fun existingTeachingJobsAndVacanciesMoveToTheSchoolWhenLoadingTheOldSchema() {
+        val school = finished(3, BuildingType.SCHOOL, Cell(7, 6)).copy(workplaceSlots = 2)
+        val teacher = Colonist(1, "Alba", school.layout().inside.first(), Role.FREE, 0, Job.IDLE)
+            .takeWorkplace(school)
+            .assign(Job(Action.SHELTER, school.id, null, school.layout().inside.first(), 0, reason = JobReason.TEACHING))
+        val people = listOf(teacher, Colonist(2, "Bruno", Cell(2, 2), Role.FREE, 0, Job.IDLE))
+        val colony = ColonySnapshot(emptyMap(), emptyMap(), emptyMap(), emptyMap(), listOf(school), people)
+        val snapshot = fixture(WorldMap(18, 14, Terrain.GRASS), colony).snapshot()
+        val file = directory!!.resolve("escuela anterior.mv.db")
+        saves.save(file, snapshot)
+        val base = file.toString().removeSuffix(".mv.db")
+        DriverManager.getConnection("jdbc:h2:file:$base", "sa", "").use { db ->
+            db.createStatement().use { sql ->
+                sql.execute("ALTER TABLE buildings DROP COLUMN teacher_slots")
+                sql.execute("ALTER TABLE colonists DROP COLUMN teaching_school_id")
+                sql.execute("INSERT INTO profession_slots VALUES (1, 'TEACH', 2)")
+                sql.execute("UPDATE world_metadata SET schema_version = 33")
+            }
+        }
+
+        val migrated = saves.load(file)
+        assertEquals(snapshot, migrated)
+        saves.save(file, migrated)
+        assertEquals(snapshot, saves.load(file))
+    }
+
+    @Test
     fun savingDuringTrailMaintenancePreservesTheRepairPostAndItsTask() {
         val trail = Cell(12, 2)
         val map = WorldMap.restore(MapSnapshot(18, 14, List(18 * 14) { Terrain.GRASS }, mapOf(trail to GroundWear(16, 0))))
@@ -46,10 +73,10 @@ internal class ConstructionMvpTest {
         )
         val world = fixture(map, ColonySnapshot(emptyMap(), emptyMap(), emptyMap(), emptyMap(), listOf(workshop), people))
         val colony = world.colony()
-        assertTrue(colony.setRepairSlots(workshop.id, 1))
+        assertTrue(colony.setWorkplaceSlots(workshop.id, 1))
         world.advanceTicks(1)
         val repairer = colony.snapshot().colonists.single { it.role == Role.REPAIR }
-        assertEquals(workshop.id, repairer.repairWorkshopId)
+        assertEquals(workshop.id, repairer.workplaceId)
         assertEquals(Action.REPAIR_TRAIL, repairer.job.action)
         assertNotEquals(trail, repairer.position)
 

@@ -342,10 +342,13 @@ iniciar una gestación de nueve meses. Un adulto lleva las raciones del
 bebé durante su primer año. La **Crónica** registra las llegadas, los
 nacimientos y el paso a la adultez al cumplir 18 años.
 
-Construí una **Escuela** desde **Servicios** y abrí un cupo de **Docencia**
-en **Habitantes → Oficios**. Un docente puede atender a cinco estudiantes
-de 6 a 17 años de 08:00 a 17:00. Las clases aportan experiencia civil al
-alcanzar la adultez. **Habitantes** muestra el género de cada persona.
+Construí una **Escuela** desde **Servicios** y seleccionala con **Inspección**
+para elegir el cupo máximo de docentes con **+** y **-**. Los adultos libres se
+postulan según sus preferencias, experiencia y acceso a la escuela. Un docente
+por vez atiende hasta cinco estudiantes de 6 a 17 años de 08:00 a 17:00. Si el
+docente a cargo no está disponible, otro del mismo plantel puede reemplazarlo.
+Las clases aportan experiencia civil al alcanzar la adultez. **Habitantes**
+muestra el género de cada persona.
 En el inspector de colonos, **Decisiones** muestra los motivos familiares,
 escolares y militares en el aparato psíquico.
 

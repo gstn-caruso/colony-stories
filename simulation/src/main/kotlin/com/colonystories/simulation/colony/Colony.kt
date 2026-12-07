@@ -277,54 +277,70 @@ internal constructor(
 
     fun assign(id: Long, role: Role): Boolean {
         val person = people.get(id)
-        if (role == Role.REPAIR || professions.usesQuotas || person == null || person.role == role || !canWork(id)) return false
+        if (role.hasWorkplace || professions.usesQuotas || person == null || person.role == role || !canWork(id)) return false
         people.put(id, updateJob(person, person.changeRole(role)))
         return true
     }
 
     fun setProfessionSlots(role: Role, slots: Int): Boolean =
-        role != Role.REPAIR && professions.setSlots(role, slots, ::distanceToWork)
+        !role.hasWorkplace && professions.setSlots(role, slots, ::distanceToWork)
 
-    fun setRepairSlots(workshopId: Long, slots: Int): Boolean {
-        require(slots >= 0) { "Cupo de reparadores inválido" }
-        val workshop = buildings[workshopId] ?: return false
-        if (!isRepairWorkshop(workshop) || buildings.isDismantling(workshop) || slots == workshop.repairSlots) return false
-        buildings.update(workshop.copy(repairSlots = slots))
-        if (slots < workshop.repairSlots) releaseRepairers(workshopId, slots)
-        recruitRepairers()
+    fun setWorkplaceSlots(buildingId: Long, slots: Int): Boolean {
+        require(slots >= 0) { "Cupo de puestos inválido" }
+        val site = buildings[buildingId] ?: return false
+        if (site.workplaceRole == null || !site.complete || buildings.isDismantling(site) || slots == site.workplaceSlots) return false
+        buildings.update(site.copy(workplaceSlots = slots))
+        if (slots < site.workplaceSlots) releaseWorkplaceStaff(site, slots)
+        if (slots == 0 && site.type == BuildingType.SCHOOL) {
+            cancelJobs { job -> job.buildingId == buildingId && job.reason == JobReason.STUDYING }
+        }
+        recruitWorkplaceStaff()
         return true
     }
 
     private fun isRepairWorkshop(site: Building): Boolean =
         site.type == BuildingType.REPAIR_WORKSHOP && site.complete
 
-    private fun repairFit(person: Colonist): Long = professions.professionFit(person, Role.REPAIR)
-
-    private fun releaseRepairers(workshopId: Long, slots: Int) {
-        people.values.filter { it.repairWorkshopId == workshopId }
-            .sortedByDescending(::repairFit).drop(slots)
+    private fun releaseWorkplaceStaff(site: Building, slots: Int) {
+        val role = checkNotNull(site.workplaceRole)
+        people.values.filter { it.workplaceId == site.id }
+            .sortedByDescending { professions.professionFit(it, role) }.drop(slots)
             .forEach { applyJob(it, it.changeRole(Role.FREE)) }
     }
 
-    private fun recruitRepairers() {
-        for (workshop in buildings.all) {
-            if (!isRepairWorkshop(workshop) || workshop.repairSlots == 0 || buildings.isDismantling(workshop)) continue
-            val vacancies = workshop.repairSlots - people.values.count { it.repairWorkshopId == workshop.id }
-            if (vacancies <= 0) continue
-            val entrance = buildings.layout(workshop.id).approach
-            people.values.asSequence()
-                .filter { it.role == Role.FREE && canWork(it.id) }
-                .filter { it.professionInterests(seed).getValue(Role.REPAIR) != ProfessionInterest.DISLIKES }
-                .map { it to navigation.routesFrom(it.position).distance(entrance) }
-                .filter { (_, distance) -> distance >= 0 }
-                .sortedWith(compareByDescending<Pair<Colonist, Int>> { repairFit(it.first) }.thenBy { it.second })
-                .take(vacancies).toList()
-                .forEach { (person, _) -> people[person.id] = person.takeRepairPost(workshop.id) }
+    private data class WorkplaceApplication(val person: Colonist, val site: Building, val fit: Long, val distance: Int)
+
+    private fun recruitWorkplaceStaff() {
+        val staffedSites = buildings.all.filter { it.workplaceSlots > 0 && !buildings.isDismantling(it) }
+        if (staffedSites.isEmpty()) return
+        val occupied = people.values.filter { it.workplaceId != 0L }.groupingBy(Colonist::workplaceId).eachCount()
+        val vacancies = staffedSites.associateWith { it.workplaceSlots - occupied.getOrDefault(it.id, 0) }
+            .filterValues { it > 0 }.toMutableMap()
+        if (vacancies.isEmpty()) return
+
+        val applicants = mutableListOf<WorkplaceApplication>()
+        for (person in people.values) {
+            if (person.role != Role.FREE || !canWork(person.id)) continue
+            val interests = person.professionInterests(seed)
+            for (site in vacancies.keys) {
+                val role = checkNotNull(site.workplaceRole)
+                if (interests.getValue(role) == ProfessionInterest.DISLIKES) continue
+                val layout = buildings.layout(site.id)
+                val workplace = if (role == Role.TEACH) layout.inside.first() else layout.approach
+                val distance = navigation.routesFrom(person.position).distance(workplace)
+                if (distance >= 0) applicants.add(WorkplaceApplication(person, site, professions.professionFit(person, role), distance))
+            }
+        }
+        applicants.sortWith(compareByDescending(WorkplaceApplication::fit).thenBy(WorkplaceApplication::distance))
+        for ((person, site) in applicants) {
+            val remaining = vacancies.getValue(site)
+            if (remaining == 0 || people.getValue(person.id).role != Role.FREE) continue
+            people[person.id] = person.takeWorkplace(site)
+            vacancies[site] = remaining - 1
         }
     }
 
     private fun distanceToWork(person: Colonist, profession: Role): Int {
-        if (profession == Role.TEACH) return schools.distanceToClassroom(person)
         val access = navigation.routesFrom(person.position)
         val work = availableWork(person, profession, access)
         return if (work == null) Int.MAX_VALUE else access.distance(work.nextGoal())
@@ -759,7 +775,7 @@ internal constructor(
             if (pact.arrivalTick == null) cancelTrade(id)
         }
         buildings.setDismantlingProgress(id, 0)
-        if (site.type == BuildingType.REPAIR_WORKSHOP) releaseRepairers(id, 0)
+        if (site.workplaceRole != null) releaseWorkplaceStaff(site, 0)
         if (site.type == BuildingType.FAMILY_HOME) population.releaseHome(id)
         val layout: BuildingType.Layout = buildings.layout(id)
         val nest: Cell? = if (site.type == BuildingType.COOP) layout.inside.first() else null
@@ -779,7 +795,7 @@ internal constructor(
     fun cancelDismantling(id: Long): Boolean {
         if (!buildings.cancelDismantling(id)) return false
         cancelJobs({ job: Job -> job.action == Action.DISMANTLE && job.buildingId == id })
-        if (buildings.requireSite(id).type == BuildingType.REPAIR_WORKSHOP) recruitRepairers()
+        if (buildings.requireSite(id).workplaceRole != null) recruitWorkplaceStaff()
         return true
     }
 
@@ -1009,8 +1025,8 @@ internal constructor(
         }
         seekInfantCare(tick)
         army.plan(tick, trade.relations.conflict.raid, ::applyJob)
+        recruitWorkplaceStaff()
         schools.plan(tick, ::applyJob)
-        recruitRepairers()
         for (role in Role.PROFESSIONS) claimWork(role, tick)
         claimWork(Role.FREE, tick)
         for (person in people.values) if (!population.infant(person.id)) seekForage(person)

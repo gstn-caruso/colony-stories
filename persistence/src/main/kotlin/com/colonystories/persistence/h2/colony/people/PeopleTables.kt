@@ -54,21 +54,23 @@ internal object PeopleTables {
         sql.execute("ALTER TABLE colonists ADD COLUMN IF NOT EXISTS gender_name VARCHAR DEFAULT 'FEMININE' NOT NULL")
     }
 
-    fun addRepairWorkshop(sql: Statement) {
+    fun addWorkplaces(sql: Statement) {
         sql.execute("ALTER TABLE colonists ADD COLUMN IF NOT EXISTS repair_workshop_id BIGINT DEFAULT 0 NOT NULL")
+        sql.execute("ALTER TABLE colonists ADD COLUMN IF NOT EXISTS teaching_school_id BIGINT DEFAULT 0 NOT NULL")
     }
 
     fun collect(changes: RowChanges, people: List<Colonist>, slots: Map<Role, Int>, width: Int) {
         val colonists = changes.table(
             "colonists", "id", "world_id, person_name, position, role_name, hunger, health, " +
-                "boldness_adjustment, fatigue, generosity_adjustment, gender_name, repair_workshop_id",
+                "boldness_adjustment, fatigue, generosity_adjustment, gender_name, repair_workshop_id, teaching_school_id",
         )
         val experience = changes.table("profession_experience", "colonist_id, role_name", "points")
         for (person in people) {
             colonists.add(
                 person.id, 1, person.name, Columns.index(person.position, width), person.role.name,
                 person.hunger, person.health, person.boldnessAdjustment, person.fatigue, person.scarcity.generosityAdjustment,
-                person.gender.name, person.repairWorkshopId,
+                person.gender.name, if (person.role == Role.REPAIR) person.workplaceId else 0,
+                if (person.role == Role.TEACH) person.workplaceId else 0,
             )
             for ((role, points) in person.experience) experience.add(person.id, role.name, points)
         }
@@ -80,7 +82,7 @@ internal object PeopleTables {
 
     fun read(
         db: Connection, width: Int, height: Int, cargo: Map<Long, ItemStack>, work: WorkTables.State,
-        hasPopulation: Boolean, hasRepairWorkshops: Boolean,
+        hasPopulation: Boolean, hasRepairWorkshops: Boolean, hasSchoolStaff: Boolean,
     ): State {
         val scarcity = ScarcityTables.read(db, width, height)
         val minds = MindTables.read(db, width, height)
@@ -101,12 +103,13 @@ internal object PeopleTables {
                 while (rows.next()) {
                     val id = rows.getLong("id")
                     val stack = cargo[id]
+                    val role = Role.valueOf(rows.getString("role_name"))
                     colonists.add(
                         Colonist(
                             id,
                             rows.getString("person_name"),
                             Columns.requiredCell(rows, "position", width, height),
-                            Role.valueOf(rows.getString("role_name")),
+                            role,
                             stack?.resource,
                             stack?.units ?: 0,
                             work.jobs.getOrDefault(id, Job.IDLE),
@@ -121,7 +124,11 @@ internal object PeopleTables {
                             stack?.importedWood ?: 0,
                             stack?.id ?: 0,
                             if (hasPopulation) Gender.valueOf(rows.getString("gender_name")) else Gender.forFounder(id),
-                            if (hasRepairWorkshops) rows.getLong("repair_workshop_id") else 0,
+                            when {
+                                role == Role.REPAIR && hasRepairWorkshops -> rows.getLong("repair_workshop_id")
+                                role == Role.TEACH && hasSchoolStaff -> rows.getLong("teaching_school_id")
+                                else -> 0
+                            },
                         ),
                     )
                 }

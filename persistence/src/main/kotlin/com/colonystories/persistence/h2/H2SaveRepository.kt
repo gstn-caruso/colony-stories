@@ -195,6 +195,7 @@ class H2SaveRepository : SaveRepository {
                                         hasTradePrecedents = schema >= TRADE_PRECEDENTS_SCHEMA_VERSION,
                                         hasPopulation = schema >= POPULATION_SCHEMA_VERSION,
                                         hasRepairWorkshops = schema >= REPAIR_SCHEMA_VERSION,
+                                        hasSchoolStaff = schema >= SCHOOL_STAFF_SCHEMA_VERSION,
                                     ),
                                     catalog,
                                     identifyStacks = false,
@@ -269,7 +270,8 @@ class H2SaveRepository : SaveRepository {
         private const val TRADE_PRECEDENTS_SCHEMA_VERSION = 31
         private const val POPULATION_SCHEMA_VERSION = 32
         private const val REPAIR_SCHEMA_VERSION = 33
-        private const val SCHEMA_VERSION = REPAIR_SCHEMA_VERSION
+        private const val SCHOOL_STAFF_SCHEMA_VERSION = 34
+        private const val SCHEMA_VERSION = SCHOOL_STAFF_SCHEMA_VERSION
         private const val TRADE_PARTNERS_SCHEMA_VERSION = 26
         private const val VALLEY_INVENTORY_SCHEMA_VERSION = 25
         private const val OLDEST_SCHEMA_VERSION = 24

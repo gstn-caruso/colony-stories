@@ -23,6 +23,8 @@ import java.util.TreeMap
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.function.Executable
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.EnumSource
 
 internal class ColonyWorkTest {
     @Test
@@ -494,33 +496,36 @@ internal class ColonyWorkTest {
         )
     }
 
-    @Test
-    fun onlyWillingAdultsTakeRepairPostsAndTheWorkshopEnforcesItsOwnLimit() {
+    @ParameterizedTest
+    @EnumSource(value = BuildingType::class, names = ["REPAIR_WORKSHOP", "SCHOOL"])
+    fun onlyWillingAdultsTakePostsAndEachWorkplaceEnforcesItsOwnLimit(type: BuildingType) {
+        val site = Building(30, type, Cell(7, 6), 0, true, 0, 0, ColonySnapshot.FULL_CONDITION)
+        val role = checkNotNull(site.workplaceRole)
         val candidates = (1L..24L).map { person(it, Role.FREE).move(Cell(it.toInt() % 16 + 1, 2)) }
-        val unwilling = candidates.first { it.professionInterests(42).getValue(Role.REPAIR) == ProfessionInterest.DISLIKES }
-        val volunteers = candidates.filter { it.professionInterests(42).getValue(Role.REPAIR) != ProfessionInterest.DISLIKES }.take(2)
-        val workshop = Building(30, BuildingType.REPAIR_WORKSHOP, Cell(7, 6), 0, true, 0, 0, ColonySnapshot.FULL_CONDITION)
-        val otherWorkshop = workshop.copy(id = 31, origin = Cell(12, 6))
-        val world = flat(listOf(workshop, otherWorkshop), emptyMap(), listOf(unwilling) + volunteers)
+        val unwilling = candidates.first { it.professionInterests(42).getValue(role) == ProfessionInterest.DISLIKES }
+        val volunteers = candidates.filter { it.professionInterests(42).getValue(role) != ProfessionInterest.DISLIKES }.take(2)
+        val otherSite = site.copy(id = 31, origin = Cell(12, 6))
+        val world = flat(listOf(site, otherSite), emptyMap(), listOf(unwilling) + volunteers)
         val colony = world.colony()
 
-        assertFalse(colony.setProfessionSlots(Role.REPAIR, 3))
-        assertTrue(colony.setRepairSlots(workshop.id, 1))
-        assertEquals(1, colony.snapshot().occupiedSlots(Role.REPAIR))
-        assertTrue(colony.setRepairSlots(workshop.id, 3))
-        assertEquals(2, colony.snapshot().occupiedSlots(Role.REPAIR))
-        assertEquals(3, colony.snapshot().slots(Role.REPAIR))
+        assertFalse(colony.setProfessionSlots(role, 3))
+        assertFalse(colony.assign(unwilling.id, role))
+        assertTrue(colony.setWorkplaceSlots(site.id, 1))
+        assertEquals(1, colony.snapshot().occupiedSlots(role))
+        assertTrue(colony.setWorkplaceSlots(site.id, 3))
+        assertEquals(2, colony.snapshot().occupiedSlots(role))
+        assertEquals(3, colony.snapshot().slots(role))
         assertEquals(Role.FREE, colony.snapshot().colonists.first { it.id == unwilling.id }.role)
-        assertTrue(colony.setRepairSlots(workshop.id, 1))
-        assertEquals(1, colony.snapshot().occupiedSlots(Role.REPAIR))
-        assertTrue(colony.setRepairSlots(otherWorkshop.id, 1))
-        assertEquals(setOf(workshop.id, otherWorkshop.id), colony.snapshot().colonists
-            .filter { it.role == Role.REPAIR }.map(Colonist::repairWorkshopId).toSet())
-        assertTrue(colony.designateDismantling(workshop.id))
-        assertEquals(1, colony.snapshot().occupiedSlots(Role.REPAIR))
-        assertEquals(1, colony.snapshot().slots(Role.REPAIR))
-        assertTrue(colony.cancelDismantling(workshop.id))
-        assertEquals(2, colony.snapshot().occupiedSlots(Role.REPAIR))
+        assertTrue(colony.setWorkplaceSlots(site.id, 1))
+        assertEquals(1, colony.snapshot().occupiedSlots(role))
+        assertTrue(colony.setWorkplaceSlots(otherSite.id, 1))
+        assertEquals(setOf(site.id, otherSite.id), colony.snapshot().colonists
+            .filter { it.role == role }.map(Colonist::workplaceId).toSet())
+        assertTrue(colony.designateDismantling(site.id))
+        assertEquals(1, colony.snapshot().occupiedSlots(role))
+        assertEquals(1, colony.snapshot().slots(role))
+        assertTrue(colony.cancelDismantling(site.id))
+        assertEquals(2, colony.snapshot().occupiedSlots(role))
     }
 
     @Test
@@ -541,7 +546,7 @@ internal class ColonyWorkTest {
         assertTrue(colony.buildingAt(post.origin)!!.needsRepair())
         assertEquals(16, world.snapshot().map.groundWear.getValue(trail).wear)
 
-        assertTrue(colony.setRepairSlots(workshop.id, 1))
+        assertTrue(colony.setWorkplaceSlots(workshop.id, 1))
         world.advanceTicks(60)
 
         assertFalse(colony.buildingAt(post.origin)!!.needsRepair())

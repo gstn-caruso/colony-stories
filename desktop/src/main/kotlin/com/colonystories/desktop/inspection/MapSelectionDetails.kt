@@ -95,16 +95,14 @@ internal class MapSelectionDetails {
         } else if (site.type == BuildingType.COOP) {
             use = coopText(site, colony, resources)
         } else if (site.type == BuildingType.REPAIR_WORKSHOP) {
-            val repairers = colony.colonists.filter { it.repairWorkshopId == site.id }
-            val roster = repairers.joinToString(", ") { it.name }
-            use = "Reparadores · ${repairers.size} / ${site.repairSlots}" +
-                if (roster.isEmpty()) "" else "\n$roster"
+            use = workplaceStaff(site, colony, "Reparadores")
         } else if (site.type == BuildingType.SCHOOL) {
             val group = colony.colonists.filter { it.job.buildingId == site.id && it.position == it.job.destination }
             val teacher = group.firstOrNull { it.job.reason == ColonySnapshot.JobReason.TEACHING }
             val students = group.count { it.job.reason == ColonySnapshot.JobReason.STUDYING }
             val staff = teacher?.let { "Docencia · ${it.name}" } ?: "Sin docente en el aula"
-            use = "Clases de 08:00 a 17:00\n$staff\nEstudiantes en clase · $students / 5"
+            use = workplaceStaff(site, colony, "Docentes") +
+                "\nClases de 08:00 a 17:00\n$staff\nEstudiantes en clase · $students / 5"
         } else if (site.type == BuildingType.FAMILY_HOME) {
             val family = colony.population.households.values.firstOrNull { it.homeId == site.id }
             val names = family?.adults?.joinToString(" y ") { id -> colony.colonists.first { it.id == id }.name }
@@ -125,6 +123,12 @@ internal class MapSelectionDetails {
                     " raciones"
         }
         return use + condition + door + status
+    }
+
+    private fun workplaceStaff(site: Building, colony: ColonySnapshot, label: String): String {
+        val people = colony.colonists.filter { it.workplaceId == site.id }
+        val roster = people.joinToString(", ") { it.name }
+        return "$label · ${people.size} / ${site.workplaceSlots}" + if (roster.isEmpty()) "" else "\n$roster"
     }
 
     fun cell(cell: Cell, queries: ColonyQueries, snapshot: WorldSnapshot, resources: ReadEconomy.View): String {

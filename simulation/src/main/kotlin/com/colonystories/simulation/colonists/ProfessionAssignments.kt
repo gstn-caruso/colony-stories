@@ -26,7 +26,7 @@ internal class ProfessionAssignments(
             // save.
             if (slots == occupiedSlots(role)) return false
             for (person in people.values) {
-                if (person.role != Role.FREE && person.role != Role.REPAIR)
+                if (person.role != Role.FREE && !person.role.hasWorkplace)
                     limits.merge(
                         person.role,
                         1,

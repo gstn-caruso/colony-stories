@@ -36,19 +36,22 @@ internal object StructureTables {
     fun collect(changes: RowChanges, colony: ColonySnapshot, width: Int) {
         val buildings = changes.table(
             "buildings", "id", "world_id, kind, origin, rotation, complete, progress, " +
-                "condition_points, owner_id, door_state, dismantle_progress, repair_slots",
+                "condition_points, owner_id, door_state, dismantle_progress, repair_slots, teacher_slots",
         )
         for (site in colony.buildings) {
             buildings.add(
                 site.id, 1, site.type.name, Columns.index(site.origin, width), site.rotation,
                 site.complete, site.progress, site.condition, site.ownerId,
-                colony.doors[site.id]?.name, colony.dismantling[site.id], site.repairSlots,
+                colony.doors[site.id]?.name, colony.dismantling[site.id],
+                if (site.type == BuildingType.REPAIR_WORKSHOP) site.workplaceSlots else 0,
+                if (site.type == BuildingType.SCHOOL) site.workplaceSlots else 0,
             )
         }
     }
 
-    fun addRepairSlots(sql: Statement) {
+    fun addWorkplaceSlots(sql: Statement) {
         sql.execute("ALTER TABLE buildings ADD COLUMN IF NOT EXISTS repair_slots INT DEFAULT 0 NOT NULL")
+        sql.execute("ALTER TABLE buildings ADD COLUMN IF NOT EXISTS teacher_slots INT DEFAULT 0 NOT NULL")
     }
 
     fun read(
@@ -58,6 +61,7 @@ internal object StructureTables {
         catalog: ContentCatalog,
         materials: Map<Long, ItemStack>,
         hasRepairWorkshops: Boolean,
+        hasSchoolStaff: Boolean,
     ): State {
         val buildings = mutableListOf<Building>()
         val doors = sortedMapOf<Long, DoorState>()
@@ -81,7 +85,11 @@ internal object StructureTables {
                         stack?.importedWood ?: 0,
                         catalog.buildings.getValue(type),
                         stack?.id ?: 0,
-                        if (hasRepairWorkshops) rows.getInt("repair_slots") else 0,
+                        when {
+                            type == BuildingType.REPAIR_WORKSHOP && hasRepairWorkshops -> rows.getInt("repair_slots")
+                            type == BuildingType.SCHOOL && hasSchoolStaff -> rows.getInt("teacher_slots")
+                            else -> 0
+                        },
                     )
                     require(stack == null || site.material() == stack.resource) { "Material inválido en la obra $id" }
                     buildings.add(site)

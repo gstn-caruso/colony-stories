@@ -903,13 +903,13 @@ internal class ColonyGame(
             side.add<Table?>(doors).padTop(8f).row()
         }
         val dismantling = colonyView.dismantling.containsKey(buildingId)
-        if (site.type == BuildingType.REPAIR_WORKSHOP && !dismantling) {
+        if (site.workplaceRole != null && !dismantling) {
             val controls = Table()
             controls.add(ui.label("Cupo máximo", ui.small, Theme.SOFT)).left().expandX().padRight(8f)
-            val fewer = ui.compactButton("-", false) { setRepairSlots(site, site.repairSlots - 1) }
-            val more = ui.compactButton("+", false) { setRepairSlots(site, site.repairSlots + 1) }
-            fewer.setDisabled(site.repairSlots == 0)
-            more.setDisabled(site.repairSlots == Int.MAX_VALUE)
+            val fewer = ui.compactButton("-", false) { setWorkplaceSlots(site, site.workplaceSlots - 1) }
+            val more = ui.compactButton("+", false) { setWorkplaceSlots(site, site.workplaceSlots + 1) }
+            fewer.setDisabled(site.workplaceSlots == 0)
+            more.setDisabled(site.workplaceSlots == Int.MAX_VALUE)
             controls.add(fewer).size(30f).padRight(4f)
             controls.add(more).size(30f)
             side.add(controls).growX().padTop(8f).row()
@@ -973,8 +973,8 @@ internal class ColonyGame(
             .row()
     }
 
-    private fun setRepairSlots(site: Building, slots: Int) {
-        if (session.order(Blueprints.SET_REPAIR_SLOTS) { Blueprints.RepairSlots(it, site.id, slots) }) {
+    private fun setWorkplaceSlots(site: Building, slots: Int) {
+        if (session.order(Blueprints.SET_WORKPLACE_SLOTS) { Blueprints.WorkplaceSlots(it, site.id, slots) }) {
             refreshMap()
             hud()
         }
@@ -1163,7 +1163,7 @@ internal class ColonyGame(
                     BuildingType.FAMILY_HOME -> "Cinco plazas reservadas para un matrimonio y sus hijos."
                     BuildingType.DEPOT -> "Las casillas interiores guardan madera, piedra y comida."
                     BuildingType.COOP -> "Ponedoras iniciales · ${snapshot.catalog.hens.perCoop}. Dejá pasto libre cerca de la entrada."
-                    BuildingType.SCHOOL -> "Cinco plazas para menores de 6 a 17 años. Asigná un puesto de Docencia en Oficios."
+                    BuildingType.SCHOOL -> "Cinco plazas para menores de 6 a 17 años. Elegí el cupo de docentes al inspeccionar la escuela terminada."
                     BuildingType.REPAIR_WORKSHOP -> "Mantiene caminos y edificios. Elegí el cupo al inspeccionar el taller terminado."
                     BuildingType.TRADE_POST -> "Intercambia raciones del depósito por madera."
                 }

@@ -18,6 +18,10 @@ import com.colonystories.persistence.h2.colony.work.WorkTables
 import com.colonystories.persistence.h2.jdbc.Columns
 import com.colonystories.persistence.h2.jdbc.RowChanges
 import com.colonystories.simulation.colony.ColonySnapshot
+import com.colonystories.simulation.colony.ColonySnapshot.Building
+import com.colonystories.simulation.colony.ColonySnapshot.Job
+import com.colonystories.simulation.colony.ColonySnapshot.JobReason
+import com.colonystories.simulation.colony.ColonySnapshot.Role
 import com.colonystories.simulation.colony.army.Army
 import com.colonystories.simulation.colony.population.Population
 import com.colonystories.simulation.content.ContentCatalog
@@ -65,8 +69,8 @@ internal object ColonyTables {
             PeopleTables.addGender(sql)
             PopulationTables.create(sql)
             ChronicleTables.createMilestones(sql)
-            StructureTables.addRepairSlots(sql)
-            PeopleTables.addRepairWorkshop(sql)
+            StructureTables.addWorkplaceSlots(sql)
+            PeopleTables.addWorkplaces(sql)
             WorkTables.allowTrailRepairs(sql)
         }
     }
@@ -108,6 +112,7 @@ internal object ColonyTables {
         hasTradePrecedents: Boolean,
         hasPopulation: Boolean,
         hasRepairWorkshops: Boolean,
+        hasSchoolStaff: Boolean,
     ): ColonySnapshot? {
         db.createStatement().use { sql ->
             sql.executeQuery("SELECT world_id FROM colony").use { rows ->
@@ -117,8 +122,13 @@ internal object ColonyTables {
         val inventory = InventoryTables.read(db, width, height)
         val work = WorkTables.read(db, width, height)
         val land = ColonyResourceTables.read(db, width, height, catalog)
-        val structures = StructureTables.read(db, width, height, catalog, inventory.materials, hasRepairWorkshops)
-        val people = PeopleTables.read(db, width, height, inventory.cargo, work, hasPopulation, hasRepairWorkshops)
+        val storedStructures = StructureTables.read(db, width, height, catalog, inventory.materials, hasRepairWorkshops, hasSchoolStaff)
+        val storedPeople = PeopleTables.read(db, width, height, inventory.cargo, work, hasPopulation, hasRepairWorkshops, hasSchoolStaff)
+        val (structures, people) = if (hasSchoolStaff) storedStructures to storedPeople
+            else migrateSchoolStaff(storedStructures, storedPeople)
+        val navigation = NavigationTables.read(db, width, height)
+        val changedJobs = if (hasSchoolStaff) emptySet() else storedPeople.colonists.zip(people.colonists)
+            .filter { (previous, next) -> previous.job != next.job }.map { (previous, _) -> previous.id }.toSet()
         val trade = TradeTable.read(db, inventory.trade, hasPartners, hasTradeConflict, hasLoadingCrew, width, height)
         val politics = TradePoliticsTables.read(db, width, height, hasPartners)
         val legacyRelations = if (hasPartners) TradeRelationsTables.read(db, hasEmbargoDeadline, hasTradeConflict) else {
@@ -148,7 +158,7 @@ internal object ColonyTables {
             doors = structures.doors,
             dismantling = structures.dismantling,
             pendingReturns = inventory.returns,
-            navigation = NavigationTables.read(db, width, height),
+            navigation = navigation - changedJobs,
             relationships = RelationshipTables.readRelationships(db),
             lastConversation = RelationshipTables.readConversation(db),
             chronicle = ChronicleTables.read(db, hasPopulation),
@@ -161,5 +171,59 @@ internal object ColonyTables {
             army = army,
             tradeRelations = if (hasTradeRoutes) relations.copy(routes = TradeRouteTable.read(db)) else TradeRouteTable.migrate(relations, trade),
         )
+    }
+
+    private fun migrateSchoolStaff(
+        structures: StructureTables.State,
+        people: PeopleTables.State,
+    ): Pair<StructureTables.State, PeopleTables.State> {
+        val schools = structures.buildings.filter { it.workplaceRole == Role.TEACH && it.complete && it.id !in structures.dismantling }
+            .associateBy(Building::id)
+        val teachers = people.colonists.filter { it.role == Role.TEACH }
+        val occupied = mutableMapOf<Long, Int>()
+        val assignments = mutableMapOf<Long, Building>()
+        for (teacher in teachers) {
+            val teaching = listOf(teacher.job, teacher.pausedJob).firstOrNull { it.reason == JobReason.TEACHING }
+            val school = schools[teaching?.buildingId] ?: continue
+            assignments[teacher.id] = school
+            occupied.merge(school.id, 1, Int::plus)
+        }
+        for (teacher in teachers) {
+            if (teacher.id in assignments) continue
+            val school = schools.values.minWithOrNull(
+                compareBy<Building> { occupied.getOrDefault(it.id, 0) }.thenBy { it.origin.distanceTo(teacher.position) },
+            ) ?: break
+            assignments[teacher.id] = school
+            occupied.merge(school.id, 1, Int::plus)
+        }
+
+        val vacancies = (people.slots.getOrDefault(Role.TEACH, teachers.size) - teachers.size).coerceAtLeast(0)
+        val capacities = schools.keys.withIndex().associate { (index, id) ->
+            val extraSlot = if (index < vacancies % schools.size) 1 else 0
+            val capacity = occupied.getOrDefault(id, 0) + vacancies / schools.size + extraSlot
+            id to capacity
+        }
+        val migratedBuildings = structures.buildings.map { site ->
+            capacities[site.id]?.let { site.copy(workplaceSlots = it) } ?: site
+        }
+        val residents = people.colonists.map { person ->
+            val school = assignments[person.id]
+            val next = when {
+                school != null -> person.takeWorkplace(school)
+                person.role == Role.TEACH -> person.takeProfession(Role.FREE)
+                else -> person
+            }
+            fun valid(job: Job): Boolean = when (job.reason) {
+                JobReason.TEACHING -> job.buildingId == school?.id
+                JobReason.STUDYING -> job.buildingId in schools
+                else -> true
+            }
+            when {
+                !valid(next.job) -> next.assign(Job.IDLE)
+                !valid(next.pausedJob) -> next.clearPausedJob()
+                else -> next
+            }
+        }
+        return structures.copy(buildings = migratedBuildings) to people.copy(colonists = residents, slots = people.slots - Role.TEACH)
     }
 }

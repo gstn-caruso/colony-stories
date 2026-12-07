@@ -207,7 +207,7 @@ internal class ResidentsPanel(
             val count = ui.label("", ui.small, Theme.SOFT)
             professionOccupancy[role] = count
             row.add(count).padRight(8f)
-            if (role == Role.REPAIR) {
+            if (role.hasWorkplace) {
                 list.add(row).padBottom(4f).row()
                 continue
             }
