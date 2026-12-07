@@ -162,6 +162,9 @@ se devuelve y los envíos en tránsito terminan su viaje.
 
 Los soldados entran por el borde del mapa un día después de la movilización.
 El agua, las paredes y las puertas cerradas pueden cortarles el paso. Cada
+edificio o pieza de estructura pierde un 10 % de su estado máximo la primera vez
+que una tropa enemiga llega a su casilla o a una casilla contigua por borde
+durante la incursión. Los golpes directos se suman a ese daño. Cada
 soldado adyacente al puesto golpea cada 12 ticks. El tercer despacho fija el
 daño en un 5 % del estado máximo del puesto. Cada despacho adicional aumenta
 el daño un punto porcentual, incluso durante una incursión, hasta el 10 %.
@@ -211,7 +214,9 @@ Seleccioná a un colono para ver su actividad, el motivo de su elección y sus
 necesidades en **Estado**. La pestaña **Oficio** muestra su osadía, sus
 preferencias y la experiencia que gana por trabajar. Sube un nivel cada 20 XP.
 
-El uso del edificio desgasta su estado. Por debajo del 75 %, una reparación
+Al cambiar el día, las construcciones terminadas pierden un 1 % de su estado
+máximo. La ocupación de edificios y las pisadas sobre pisos agregan desgaste
+por uso. Por debajo del 75 %, una reparación de un edificio
 requiere 2 unidades de madera. Cuando hay un taller terminado, sus reparadores
 se encargan de esa tarea. En una colonia sin taller, la construcción también
 atiende edificios dañados.

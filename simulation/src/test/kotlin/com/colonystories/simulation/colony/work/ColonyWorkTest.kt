@@ -558,6 +558,23 @@ internal class ColonyWorkTest {
     }
 
     @Test
+    fun dailyWearCreatesARepairJobEvenWhenTheBuildingIsUnused() {
+        val workshop = Building(3, BuildingType.REPAIR_WORKSHOP, Cell(7, 6), 0, true, 0, 0, ColonySnapshot.FULL_CONDITION)
+        val wall = Building(4, BuildingType.WALL, Cell(7, 3), 0, true, 0, 0, 7_500)
+        val world = flat(listOf(workshop, wall), mapOf(OUTDOOR to 2), listOf(person(1, Role.FREE), person(2, Role.FREE)))
+        val colony = world.colony()
+        assertTrue(colony.setWorkplaceSlots(workshop.id, 1))
+
+        world.advanceTicks(79)
+        assertEquals(7_500, colony.buildingAt(wall.origin)?.condition)
+        world.advanceTicks(1)
+        assertEquals(7_400, colony.buildingAt(wall.origin)?.condition)
+        world.advanceTicks(55)
+        assertEquals(ColonySnapshot.FULL_CONDITION, colony.buildingAt(wall.origin)?.condition)
+        assertTrue(colony.snapshot().colonists.single { it.role == Role.REPAIR }.experienceIn(Role.REPAIR) > 0)
+    }
+
+    @Test
     fun previewIdentifiesTheWaterAtTheEntranceBeforeAnyPlanOrIdIsCommitted() {
         val world =
             flat(

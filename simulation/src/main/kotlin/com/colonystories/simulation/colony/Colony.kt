@@ -997,6 +997,11 @@ internal constructor(
     }
 
     fun finishDay(day: Day) {
+        for (site in buildings.all) {
+            if (site.complete && site.condition > 0 && !buildings.isDismantling(site)) {
+                buildings.update(site.wear(ColonySnapshot.DAILY_BUILDING_WEAR))
+            }
+        }
         flock.finishDay(day)
         trade.finishDay()
         economy.finishDay(

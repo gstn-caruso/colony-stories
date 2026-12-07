@@ -37,15 +37,17 @@ data class TradeConflict(
         val enteredAt: Long? = null,
         val endsAt: Long? = null,
         val soldiers: List<Soldier> = emptyList(),
+        val proximityDamaged: Set<Long> = emptySet(),
     ) {
         val blocked: Boolean get() = soldiers.isNotEmpty() && soldiers.all { !it.attacking && it.route?.isEmpty() == true }
 
         init {
             require(postId > 0 && mobilizedAt > 0 && entersAt > mobilizedAt)
             require(
-                if (enteredAt == null) endsAt == null && soldiers.isEmpty()
+                if (enteredAt == null) endsAt == null && soldiers.isEmpty() && proximityDamaged.isEmpty()
                 else enteredAt >= entersAt && endsAt != null && endsAt > enteredAt && soldiers.size in 1..2,
             ) { "Plazo o dotación de la incursión inválidos" }
+            require(proximityDamaged.all { it > 0 }) { "Edificio dañado inválido" }
         }
     }
 
@@ -71,9 +73,10 @@ data class TradeConflict(
     internal fun record(tick: Long, kind: Event.Kind): TradeConflict =
         copy(history = immutableList(history.takeLast(HISTORY_LIMIT - 1) + Event(tick, kind)))
 
-    internal companion object {
-        const val INTERCEPTIONS_TO_RETREAT = 4
-        const val QUIET_TICKS = 5L * WorldCalendar.TICKS_PER_DAY
-        const val HISTORY_LIMIT = 32
+    companion object {
+        const val PROXIMITY_DAMAGE_PERCENT = 10
+        internal const val INTERCEPTIONS_TO_RETREAT = 4
+        internal const val QUIET_TICKS = 5L * WorldCalendar.TICKS_PER_DAY
+        internal const val HISTORY_LIMIT = 32
     }
 }

@@ -113,6 +113,7 @@ internal object ColonyTables {
         hasPopulation: Boolean,
         hasRepairWorkshops: Boolean,
         hasSchoolStaff: Boolean,
+        hasRaidProximityDamage: Boolean,
     ): ColonySnapshot? {
         db.createStatement().use { sql ->
             sql.executeQuery("SELECT world_id FROM colony").use { rows ->
@@ -140,7 +141,7 @@ internal object ColonyTables {
             )
         }
         val relations = if (hasTradeConflict) {
-            legacyRelations.copy(conflict = TradeConflictTables.read(db, width, height, hasTradePrecedents, hasPopulation))
+            legacyRelations.copy(conflict = TradeConflictTables.read(db, width, height, hasTradePrecedents, hasPopulation, hasRaidProximityDamage))
         } else legacyRelations
 
         val (population, army) = if (hasPopulation) PopulationTables.read(db, width, height) else Population() to Army()

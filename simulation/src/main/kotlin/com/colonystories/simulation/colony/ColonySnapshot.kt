@@ -637,6 +637,9 @@ private constructor(
             (raid.enteredAt == null || (raid.enteredAt <= tick && tick < checkNotNull(raid.endsAt))) &&
             raid.soldiers.zipWithNext().all { (first, next) -> first.id < next.id }
         ) { "Incursión fuera de la partida" }
+        require(raid.proximityDamaged.all { id ->
+            id < nextId && sites[id]?.let { it.complete && !it.type.isFloor } != false
+        }) { "Daño de incursión fuera de la partida" }
         for (soldier in raid.soldiers) {
             checkId(ids, soldier.id, nextId)
             checkCell(map, soldier.position)
@@ -1292,6 +1295,7 @@ private constructor(
 
     companion object {
         const val FULL_CONDITION: Int = 10000
+        const val DAILY_BUILDING_WEAR: Int = FULL_CONDITION / 100
         const val REPAIR_WOOD: Int = 2
         const val REPAIR_WORK: Int = 16
         const val HUNGER_CRITICAL: Int = 360

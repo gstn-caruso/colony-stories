@@ -7,6 +7,7 @@ import com.badlogic.gdx.scenes.scene2d.ui.TextButton
 import com.colonystories.desktop.ui.Theme
 import com.colonystories.simulation.colony.Colony.TradeOffer
 import com.colonystories.simulation.economy.trade.TradeConflict.Tension
+import com.colonystories.simulation.economy.trade.TradeConflict
 import com.colonystories.simulation.economy.trade.TradeLoad
 import com.colonystories.simulation.economy.trade.TradePact
 import com.colonystories.simulation.economy.trade.TradePartner
@@ -216,6 +217,7 @@ internal class TradeInspector(private val ui: Theme) {
                         raid.blocked -> "Los soldados no encuentran paso hacia el puesto."
                         else -> "Dos soldados buscan acceso al puesto."
                     })
+                    add("Daño al acercarse · ${TradeConflict.PROXIMITY_DAMAGE_PERCENT} % por edificio")
                     add("Daño por golpe · ${conflict.strikeDamagePercent} % del estado máximo")
                 } else add("Valle del Sauce movilizó soldados contra otro puesto comercial.")
             }

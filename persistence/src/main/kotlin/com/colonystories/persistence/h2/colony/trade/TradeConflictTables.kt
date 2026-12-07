@@ -61,6 +61,15 @@ internal object TradeConflictTables {
             )
             """.trimIndent(),
         )
+        sql.execute(
+            """
+            CREATE TABLE IF NOT EXISTS raid_proximity_damage (
+                world_id INTEGER NOT NULL REFERENCES trade_conflict(world_id) ON DELETE CASCADE,
+                building_id BIGINT NOT NULL CHECK (building_id > 0),
+                PRIMARY KEY (world_id, building_id)
+            )
+            """.trimIndent(),
+        )
     }
 
     fun collect(changes: RowChanges, conflict: TradeConflict, width: Int) {
@@ -72,6 +81,7 @@ internal object TradeConflictTables {
         val soldiers = changes.table("raid_soldiers", "id", "world_id, position_cell, route_known, next_strike_tick, interceptions")
         val route = changes.table("raid_route", "soldier_id, step_order", "cell")
         val history = changes.table("trade_conflict_history", "world_id, event_order", "event_tick, kind")
+        val proximityDamage = changes.table("raid_proximity_damage", "world_id, building_id", "")
         val raid = conflict.raid
         state.add(
             1, conflict.tension.name, conflict.coolsAt, conflict.juncoSuspendedUntil,
@@ -83,10 +93,14 @@ internal object TradeConflictTables {
             soldiers.add(soldier.id, 1, Columns.index(soldier.position, width), soldier.route != null, soldier.nextStrikeAt, soldier.interceptions)
             soldier.route?.forEachIndexed { order, cell -> route.add(soldier.id, order, Columns.index(cell, width)) }
         }
+        raid?.proximityDamaged?.sorted()?.forEach { proximityDamage.add(1, it) }
         conflict.history.forEachIndexed { order, event -> history.add(1, order, event.tick, event.kind.name) }
     }
 
-    fun read(db: Connection, width: Int, height: Int, hasTradePrecedents: Boolean, hasPopulation: Boolean): TradeConflict = db.createStatement().use { sql ->
+    fun read(
+        db: Connection, width: Int, height: Int, hasTradePrecedents: Boolean, hasPopulation: Boolean,
+        hasRaidProximityDamage: Boolean,
+    ): TradeConflict = db.createStatement().use { sql ->
         val paths = mutableMapOf<Long, MutableList<Cell>>()
         sql.executeQuery("SELECT * FROM raid_route ORDER BY soldier_id, step_order").use { rows ->
             while (rows.next()) {
@@ -118,10 +132,15 @@ internal object TradeConflictTables {
                 }
             }
         }
+        val proximityDamage = if (hasRaidProximityDamage) {
+            sql.executeQuery("SELECT building_id FROM raid_proximity_damage WHERE world_id = 1").use { rows ->
+                buildSet { while (rows.next()) add(rows.getLong("building_id")) }
+            }
+        } else emptySet()
         sql.executeQuery("SELECT * FROM trade_conflict WHERE world_id = 1").use { row ->
             require(row.next()) { "Falta el estado del conflicto comercial" }
             val target = row.optionalLong("raid_post")
-            require(target != null || soldiers.isEmpty()) { "Soldados sin incursión" }
+            require(target != null || (soldiers.isEmpty() && proximityDamage.isEmpty())) { "Soldados o daños sin incursión" }
             val tension = Tension.valueOf(row.getString("tension"))
             TradeConflict(
                 tension = tension,
@@ -132,7 +151,7 @@ internal object TradeConflictTables {
                 raid = target?.let {
                     Raid(
                         it, row.getLong("mobilized_tick"), row.getLong("enters_tick"),
-                        row.optionalLong("entered_tick"), row.optionalLong("raid_ends_tick"), soldiers,
+                        row.optionalLong("entered_tick"), row.optionalLong("raid_ends_tick"), soldiers, proximityDamage,
                     )
                 },
                 history = history,

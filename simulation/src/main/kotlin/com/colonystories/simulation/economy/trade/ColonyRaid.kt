@@ -9,6 +9,7 @@ import com.colonystories.simulation.map.Cell
 import com.colonystories.simulation.navigation.Routes
 import com.colonystories.simulation.world.WorldCalendar
 import java.util.List.copyOf as immutableList
+import java.util.Set.copyOf as immutableSet
 
 internal class ColonyRaid(
     private val width: Int,
@@ -51,9 +52,14 @@ internal class ColonyRaid(
             border.map { Soldier(allocateId(), it) }
         } else raid.soldiers
 
+        val positioned = if (entered) soldiers else soldiers.map { march(it, stands) }
+        val proximityDamaged = damageNearbyBuildings(positioned, raid.proximityDamaged)
+        val target = buildings.requireSite(post.id)
+        var result = if (entered) conflict.record(tick, Kind.TROOPS_ENTERED) else conflict
+        if (target.condition == 0) return end(result, tick, Kind.POST_DISABLED)
+
         var hits = 0
-        val updated = soldiers.mapNotNull { soldier ->
-            val next = if (entered) soldier else march(soldier, stands)
+        val updated = positioned.mapNotNull { next ->
             if (next.position !in stands) next.copy(nextStrikeAt = null)
             else {
                 val strikeAt = next.nextStrikeAt ?: (tick + STRIKE_TICKS)
@@ -68,21 +74,33 @@ internal class ColonyRaid(
                 }
             }
         }
-        if (updated.isEmpty()) return end(conflict, tick, Kind.MILITARY_VICTORY)
+        if (updated.isEmpty()) return end(result, tick, Kind.MILITARY_VICTORY)
         val active = raid.copy(
             enteredAt = raid.enteredAt ?: tick,
             endsAt = raid.endsAt ?: (tick + RAID_DURATION),
             soldiers = immutableList(updated),
+            proximityDamaged = proximityDamaged,
         )
-        var result = conflict.copy(raid = active)
-        if (entered) result = result.record(tick, Kind.TROOPS_ENTERED)
+        result = result.copy(raid = active)
         if (hits > 0) {
             val strikeDamage = ColonySnapshot.FULL_CONDITION * conflict.strikeDamagePercent / 100
-            val damaged = post.wear(hits * strikeDamage)
+            val damaged = target.wear(hits * strikeDamage)
             buildings.update(damaged)
             if (damaged.condition == 0) return end(result, tick, Kind.POST_DISABLED)
         }
         return result
+    }
+
+    private fun damageNearbyBuildings(soldiers: List<Soldier>, alreadyDamaged: Set<Long>): Set<Long> {
+        val damaged = alreadyDamaged.toMutableSet()
+        val loss = ColonySnapshot.FULL_CONDITION * TradeConflict.PROXIMITY_DAMAGE_PERCENT / 100
+        for (soldier in soldiers) {
+            for (cell in soldier.position.neighbors() + soldier.position) {
+                val site = buildings.buildingAt(cell) ?: continue
+                if (site.complete && damaged.add(site.id)) buildings.update(site.wear(loss))
+            }
+        }
+        return if (damaged.size == alreadyDamaged.size) alreadyDamaged else immutableSet(damaged)
     }
 
     private fun march(soldier: Soldier, stands: List<Cell>): Soldier {
