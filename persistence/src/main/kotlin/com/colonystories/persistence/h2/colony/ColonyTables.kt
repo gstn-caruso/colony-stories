@@ -65,6 +65,9 @@ internal object ColonyTables {
             PeopleTables.addGender(sql)
             PopulationTables.create(sql)
             ChronicleTables.createMilestones(sql)
+            StructureTables.addRepairSlots(sql)
+            PeopleTables.addRepairWorkshop(sql)
+            WorkTables.allowTrailRepairs(sql)
         }
     }
 
@@ -104,6 +107,7 @@ internal object ColonyTables {
         hasLoadingCrew: Boolean,
         hasTradePrecedents: Boolean,
         hasPopulation: Boolean,
+        hasRepairWorkshops: Boolean,
     ): ColonySnapshot? {
         db.createStatement().use { sql ->
             sql.executeQuery("SELECT world_id FROM colony").use { rows ->
@@ -113,8 +117,8 @@ internal object ColonyTables {
         val inventory = InventoryTables.read(db, width, height)
         val work = WorkTables.read(db, width, height)
         val land = ColonyResourceTables.read(db, width, height, catalog)
-        val structures = StructureTables.read(db, width, height, catalog, inventory.materials)
-        val people = PeopleTables.read(db, width, height, inventory.cargo, work, hasPopulation)
+        val structures = StructureTables.read(db, width, height, catalog, inventory.materials, hasRepairWorkshops)
+        val people = PeopleTables.read(db, width, height, inventory.cargo, work, hasPopulation, hasRepairWorkshops)
         val trade = TradeTable.read(db, inventory.trade, hasPartners, hasTradeConflict, hasLoadingCrew, width, height)
         val politics = TradePoliticsTables.read(db, width, height, hasPartners)
         val legacyRelations = if (hasPartners) TradeRelationsTables.read(db, hasEmbargoDeadline, hasTradeConflict) else {

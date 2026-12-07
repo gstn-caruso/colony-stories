@@ -13,6 +13,8 @@ import com.colonystories.simulation.economy.Stockpile
 import com.colonystories.simulation.economy.production.FoodPlot
 import com.colonystories.simulation.economy.production.Rock
 import com.colonystories.simulation.map.Cell
+import com.colonystories.simulation.map.GroundWear
+import com.colonystories.simulation.map.MapSnapshot
 import com.colonystories.simulation.map.Terrain
 import com.colonystories.simulation.map.WorldMap
 import com.colonystories.simulation.world.ScheduledCommand
@@ -32,6 +34,30 @@ import org.junit.jupiter.api.io.TempDir
 internal class ConstructionMvpTest {
     @TempDir var directory: Path? = null
     private val saves = H2SaveRepository()
+
+    @Test
+    fun savingDuringTrailMaintenancePreservesTheRepairPostAndItsTask() {
+        val trail = Cell(12, 2)
+        val map = WorldMap.restore(MapSnapshot(18, 14, List(18 * 14) { Terrain.GRASS }, mapOf(trail to GroundWear(16, 0))))
+        val workshop = finished(3, BuildingType.REPAIR_WORKSHOP, Cell(7, 6))
+        val people = listOf(
+            Colonist(1, "Alba", Cell(1, 2), Role.FREE, 0, Job.IDLE),
+            Colonist(2, "Bruno", Cell(2, 2), Role.FREE, 0, Job.IDLE),
+        )
+        val world = fixture(map, ColonySnapshot(emptyMap(), emptyMap(), emptyMap(), emptyMap(), listOf(workshop), people))
+        val colony = world.colony()
+        assertTrue(colony.setRepairSlots(workshop.id, 1))
+        world.advanceTicks(1)
+        val repairer = colony.snapshot().colonists.single { it.role == Role.REPAIR }
+        assertEquals(workshop.id, repairer.repairWorkshopId)
+        assertEquals(Action.REPAIR_TRAIL, repairer.job.action)
+        assertNotEquals(trail, repairer.position)
+
+        advanceWithReloadCheck(world, "reparación del sendero", 20)
+
+        assertEquals(24, world.snapshot().map.groundWear.getValue(trail).wear)
+        assertEquals(1, colony.snapshot().slots(Role.REPAIR))
+    }
 
     @Test
     fun quarriesStocksAndBuildsAFloorWithDeterministicReloads() {

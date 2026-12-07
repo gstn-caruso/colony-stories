@@ -30,6 +30,14 @@ class WorldMap(internal val width: Int, internal val height: Int, initialTerrain
         groundWear[cell] = GroundWear(previous?.wear ?: 0, Math.incrementExact(previous?.footsteps ?: 0))
     }
 
+    internal fun markedTrails(): Set<Cell> = marked
+
+    internal fun needsTrailRepair(cell: Cell): Boolean = groundWear[cell]?.needsTrailRepair() == true
+
+    internal fun repairTrail(cell: Cell) {
+        groundWear[cell] = groundWear.getValue(cell).repairTrail()
+    }
+
     internal fun clearWear(cell: Cell): Boolean {
         groundWear.remove(cell)
         if (!marked.remove(cell)) return false

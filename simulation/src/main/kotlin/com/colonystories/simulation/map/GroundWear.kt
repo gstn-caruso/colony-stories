@@ -15,6 +15,10 @@ data class GroundWear(val wear: Int, val footsteps: Int) {
             else -> 0
         }
 
+    internal fun needsTrailRepair(): Boolean = wear in 12..18
+
+    internal fun repairTrail(): GroundWear = copy(wear = MAX_WEAR)
+
     internal fun finishDay(): GroundWear? {
         val nextWear = if (footsteps == 0) wear - 2 else wear + minOf(footsteps, MAX_WEAR - wear)
         return if (nextWear > 0) GroundWear(nextWear, 0) else null

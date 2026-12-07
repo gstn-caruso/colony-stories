@@ -207,6 +207,10 @@ internal class ResidentsPanel(
             val count = ui.label("", ui.small, Theme.SOFT)
             professionOccupancy[role] = count
             row.add(count).padRight(8f)
+            if (role == Role.REPAIR) {
+                list.add(row).padBottom(4f).row()
+                continue
+            }
             val fewer = ui.compactButton("-", false) { setProfessionSlots(role, slots - 1) }
             val more = ui.compactButton("+", false) { setProfessionSlots(role, slots + 1) }
             fewer.setDisabled(slots == 0)

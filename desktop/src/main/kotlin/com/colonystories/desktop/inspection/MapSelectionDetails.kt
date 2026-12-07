@@ -80,16 +80,25 @@ internal class MapSelectionDetails {
                 site.workNeeded() +
                 status)
         }
-        if (site.type.isFloor) return "Piso terminado" + storageText(selected, resources)
-        if (site.type == BuildingType.BED) return bedText(site, queries, colony) + status
-        if (site.type == BuildingType.WALL) return "Pared terminada" + status
-        if (site.type == BuildingType.DOOR) return door.trimStart() + status
+        val condition = "\nEstado · ${site.condition / 100} %" + if (site.needsRepair()) {
+            "\nReparación · ${site.progress} / ${site.workNeeded()}" +
+                "\nMaterial entregado · ${site.delivered} / ${site.cost()} de ${site.material().label}"
+        } else ""
+        if (site.type.isFloor) return "Piso terminado" + storageText(selected, resources) + condition + status
+        if (site.type == BuildingType.BED) return bedText(site, queries, colony) + condition + status
+        if (site.type == BuildingType.WALL) return "Pared terminada" + condition + status
+        if (site.type == BuildingType.DOOR) return door.trimStart() + condition + status
         val inside = site.layout().inside
         val use: String
         if (site.type == BuildingType.TRADE_POST) {
             use = tradeStatus + storageText(selected, resources)
         } else if (site.type == BuildingType.COOP) {
             use = coopText(site, colony, resources)
+        } else if (site.type == BuildingType.REPAIR_WORKSHOP) {
+            val repairers = colony.colonists.filter { it.repairWorkshopId == site.id }
+            val roster = repairers.joinToString(", ") { it.name }
+            use = "Reparadores · ${repairers.size} / ${site.repairSlots}" +
+                if (roster.isEmpty()) "" else "\n$roster"
         } else if (site.type == BuildingType.SCHOOL) {
             val group = colony.colonists.filter { it.job.buildingId == site.id && it.position == it.job.destination }
             val teacher = group.firstOrNull { it.job.reason == ColonySnapshot.JobReason.TEACHING }
@@ -115,22 +124,7 @@ internal class MapSelectionDetails {
                     rations +
                     " raciones"
         }
-        return (use +
-            "\nEstado: " +
-            site.condition / 100 +
-            " %" +
-            (if (site.needsRepair())
-                ("\nReparación: " +
-                    site.progress +
-                    " / " +
-                    ColonySnapshot.REPAIR_WORK +
-                    "\nMadera entregada: " +
-                    site.delivered +
-                    " / " +
-                    ColonySnapshot.REPAIR_WOOD)
-            else "") +
-            door +
-            status)
+        return use + condition + door + status
     }
 
     fun cell(cell: Cell, queries: ColonyQueries, snapshot: WorldSnapshot, resources: ReadEconomy.View): String {

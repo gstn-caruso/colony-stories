@@ -120,7 +120,10 @@ internal class ColonyGame(
             BuildingType.WOOD_FLOOR,
             BuildingType.STONE_FLOOR,
         ),
-        SERVICES("Servicios", BuildingType.DEPOT, BuildingType.COOP, BuildingType.TRADE_POST, BuildingType.SCHOOL),
+        SERVICES(
+            "Servicios", BuildingType.DEPOT, BuildingType.COOP, BuildingType.TRADE_POST,
+            BuildingType.SCHOOL, BuildingType.REPAIR_WORKSHOP,
+        ),
     }
 
     private enum class Tool(val label: String, val icon: CommandIcon, val key: Int) {
@@ -900,6 +903,17 @@ internal class ColonyGame(
             side.add<Table?>(doors).padTop(8f).row()
         }
         val dismantling = colonyView.dismantling.containsKey(buildingId)
+        if (site.type == BuildingType.REPAIR_WORKSHOP && !dismantling) {
+            val controls = Table()
+            controls.add(ui.label("Cupo máximo", ui.small, Theme.SOFT)).left().expandX().padRight(8f)
+            val fewer = ui.compactButton("-", false) { setRepairSlots(site, site.repairSlots - 1) }
+            val more = ui.compactButton("+", false) { setRepairSlots(site, site.repairSlots + 1) }
+            fewer.setDisabled(site.repairSlots == 0)
+            more.setDisabled(site.repairSlots == Int.MAX_VALUE)
+            controls.add(fewer).size(30f).padRight(4f)
+            controls.add(more).size(30f)
+            side.add(controls).growX().padTop(8f).row()
+        }
         if (site.type == BuildingType.TRADE_POST && !dismantling) {
             if (site.id in colonyView.tradeRelations.routes) {
                 tradeInspector.addControls(
@@ -957,6 +971,13 @@ internal class ColonyGame(
             .height(36f)
             .padTop(8f)
             .row()
+    }
+
+    private fun setRepairSlots(site: Building, slots: Int) {
+        if (session.order(Blueprints.SET_REPAIR_SLOTS) { Blueprints.RepairSlots(it, site.id, slots) }) {
+            refreshMap()
+            hud()
+        }
     }
 
     private fun submitTrade(postId: Long) {
@@ -1143,6 +1164,7 @@ internal class ColonyGame(
                     BuildingType.DEPOT -> "Las casillas interiores guardan madera, piedra y comida."
                     BuildingType.COOP -> "Ponedoras iniciales · ${snapshot.catalog.hens.perCoop}. Dejá pasto libre cerca de la entrada."
                     BuildingType.SCHOOL -> "Cinco plazas para menores de 6 a 17 años. Asigná un puesto de Docencia en Oficios."
+                    BuildingType.REPAIR_WORKSHOP -> "Mantiene caminos y edificios. Elegí el cupo al inspeccionar el taller terminado."
                     BuildingType.TRADE_POST -> "Intercambia raciones del depósito por madera."
                 }
             val rule = snapshot.catalog.buildings.getValue(blueprint)

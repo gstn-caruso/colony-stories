@@ -54,17 +54,21 @@ internal object PeopleTables {
         sql.execute("ALTER TABLE colonists ADD COLUMN IF NOT EXISTS gender_name VARCHAR DEFAULT 'FEMININE' NOT NULL")
     }
 
+    fun addRepairWorkshop(sql: Statement) {
+        sql.execute("ALTER TABLE colonists ADD COLUMN IF NOT EXISTS repair_workshop_id BIGINT DEFAULT 0 NOT NULL")
+    }
+
     fun collect(changes: RowChanges, people: List<Colonist>, slots: Map<Role, Int>, width: Int) {
         val colonists = changes.table(
             "colonists", "id", "world_id, person_name, position, role_name, hunger, health, " +
-                "boldness_adjustment, fatigue, generosity_adjustment, gender_name",
+                "boldness_adjustment, fatigue, generosity_adjustment, gender_name, repair_workshop_id",
         )
         val experience = changes.table("profession_experience", "colonist_id, role_name", "points")
         for (person in people) {
             colonists.add(
                 person.id, 1, person.name, Columns.index(person.position, width), person.role.name,
                 person.hunger, person.health, person.boldnessAdjustment, person.fatigue, person.scarcity.generosityAdjustment,
-                person.gender.name,
+                person.gender.name, person.repairWorkshopId,
             )
             for ((role, points) in person.experience) experience.add(person.id, role.name, points)
         }
@@ -74,7 +78,10 @@ internal object PeopleTables {
         MindTables.collect(changes, people, width)
     }
 
-    fun read(db: Connection, width: Int, height: Int, cargo: Map<Long, ItemStack>, work: WorkTables.State, hasPopulation: Boolean): State {
+    fun read(
+        db: Connection, width: Int, height: Int, cargo: Map<Long, ItemStack>, work: WorkTables.State,
+        hasPopulation: Boolean, hasRepairWorkshops: Boolean,
+    ): State {
         val scarcity = ScarcityTables.read(db, width, height)
         val minds = MindTables.read(db, width, height)
         val slots = EnumMap<Role, Int>(Role::class.java)
@@ -114,6 +121,7 @@ internal object PeopleTables {
                             stack?.importedWood ?: 0,
                             stack?.id ?: 0,
                             if (hasPopulation) Gender.valueOf(rows.getString("gender_name")) else Gender.forFounder(id),
+                            if (hasRepairWorkshops) rows.getLong("repair_workshop_id") else 0,
                         ),
                     )
                 }

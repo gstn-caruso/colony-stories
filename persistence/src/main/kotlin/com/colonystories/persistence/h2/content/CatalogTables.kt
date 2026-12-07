@@ -83,11 +83,17 @@ internal object CatalogTables {
         }
     }
 
-    fun addPopulationDefinitions(db: Connection) {
+    fun addPopulationDefinitions(db: Connection) =
+        addDefinitions(db, listOf(BuildingType.FAMILY_HOME, BuildingType.SCHOOL), Role.TEACH)
+
+    fun addRepairDefinitions(db: Connection) =
+        addDefinitions(db, listOf(BuildingType.REPAIR_WORKSHOP), Role.REPAIR)
+
+    private fun addDefinitions(db: Connection, buildings: List<BuildingType>, role: Role) {
         val insertBuilding = "INSERT INTO catalog_buildings SELECT ?, ?, ?, ?, ?, ?, ? " +
             "WHERE NOT EXISTS (SELECT 1 FROM catalog_buildings WHERE id = ?)"
         db.prepareStatement(insertBuilding).use { sql ->
-            for (type in listOf(BuildingType.FAMILY_HOME, BuildingType.SCHOOL)) {
+            for (type in buildings) {
                 listOf(type.name, type.label, type.width, type.height, type.material.name, type.materialUnits, type.work, type.name)
                     .forEachIndexed { index, value -> sql.setObject(index + 1, value) }
                 sql.addBatch()
@@ -96,14 +102,16 @@ internal object CatalogTables {
         }
         db.prepareStatement("INSERT INTO catalog_professions SELECT ?, ? " +
             "WHERE NOT EXISTS (SELECT 1 FROM catalog_professions WHERE id = ?)").use { sql ->
-            sql.setString(1, Role.TEACH.name)
-            sql.setString(2, Role.TEACH.label)
-            sql.setString(3, Role.TEACH.name)
+            sql.setString(1, role.name)
+            sql.setString(2, role.label)
+            sql.setString(3, role.name)
             sql.executeUpdate()
         }
     }
 
-    fun read(db: Connection, allowLegacyDefinitions: Boolean = false): ContentCatalog = try {
+    fun read(
+        db: Connection, allowLegacyDefinitions: Boolean = false, allowLegacyRepairs: Boolean = false,
+    ): ContentCatalog = try {
         ContentCatalog(
             readRows(db, "terrain", Terrain::valueOf) { it.getInt("movement") },
             readRows(db, "buildings", BuildingType::valueOf) {
@@ -112,11 +120,11 @@ internal object CatalogTables {
                     Resource.valueOf(it.getString("material")), it.getInt("units"), it.getInt("work"),
                 )
             }.let {
-                if (allowLegacyDefinitions) {
-                    val additions = listOf(BuildingType.FAMILY_HOME, BuildingType.SCHOOL)
-                        .filterNot(it::containsKey).associateWith(BuildingType::definition)
-                    it + additions
-                } else it
+                val legacyBuildings = buildList {
+                    if (allowLegacyDefinitions) addAll(listOf(BuildingType.FAMILY_HOME, BuildingType.SCHOOL))
+                    if (allowLegacyRepairs) add(BuildingType.REPAIR_WORKSHOP)
+                }
+                it + legacyBuildings.filterNot(it::containsKey).associateWith(BuildingType::definition)
             },
             readRows(db, "resources", Deposit::valueOf) { DepositDefinition(it.getInt("work"), it.getInt("yield_units")) },
             readRows(db, "crops", FoodPlot.Kind::valueOf) {
@@ -126,7 +134,11 @@ internal object CatalogTables {
                 ItemDefinition(it.getString("label"), it.getInt("stack_limit"), it.getInt("carry_limit"))
             },
             readRows(db, "professions", Role::valueOf) { it.getString("label") }.let {
-                if (allowLegacyDefinitions && Role.TEACH !in it) it + (Role.TEACH to Role.TEACH.label) else it
+                val legacyRoles = buildList {
+                    if (allowLegacyDefinitions) add(Role.TEACH)
+                    if (allowLegacyRepairs) add(Role.REPAIR)
+                }
+                it + legacyRoles.filterNot(it::containsKey).associateWith { role -> role.label }
             },
             readRows(db, "species", { id -> require(id == "HEN"); id }) {
                 HenDefinition(it.getInt("per_coop"), it.getInt("start_hunger"))

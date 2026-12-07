@@ -11,9 +11,16 @@ import com.colonystories.simulation.map.Cell
 import com.colonystories.usecases.saves.SaveException
 import java.sql.Connection
 import java.sql.ResultSet
+import java.sql.Statement
 
 /** Vincula las tareas y reservas activas a sus colonos, obras y pilas de origen. */
 internal object WorkTables {
+    private val tasks = allowedActions(Action.IDLE, Action.PICK_UP)
+    private val steps = allowedActions(Action.IDLE)
+
+    private fun allowedActions(vararg excluded: Action): String =
+        Action.entries.filterNot { it in excluded }.joinToString(", ") { "'${it.name}'" }
+
     fun create(db: Connection) {
         db.createStatement().use { sql ->
             sql.execute(
@@ -21,8 +28,7 @@ internal object WorkTables {
                 CREATE TABLE IF NOT EXISTS work_assignments (
                     colonist_id BIGINT REFERENCES colonists(id) ON DELETE CASCADE,
                     suspended BOOLEAN NOT NULL,
-                    task VARCHAR NOT NULL CHECK (task IN ('CHOP', 'HARVEST', 'DELIVER', 'EAT', 'REST',
-                        'WORK', 'SHELTER', 'MOVE', 'QUARRY', 'DISMANTLE')),
+                    task VARCHAR NOT NULL CONSTRAINT work_assignments_task CHECK (task IN ($tasks)),
                     site_id BIGINT REFERENCES buildings(id) ON DELETE CASCADE,
                     reason VARCHAR NOT NULL,
                     PRIMARY KEY (colonist_id, suspended)
@@ -33,8 +39,7 @@ internal object WorkTables {
                 """
                 CREATE TABLE IF NOT EXISTS action_plans (
                     colonist_id BIGINT NOT NULL, suspended BOOLEAN NOT NULL,
-                    step VARCHAR NOT NULL CHECK (step IN ('CHOP', 'HARVEST', 'PICK_UP', 'DELIVER', 'EAT', 'REST',
-                        'WORK', 'SHELTER', 'MOVE', 'QUARRY', 'DISMANTLE')),
+                    step VARCHAR NOT NULL CONSTRAINT action_plans_step CHECK (step IN ($steps)),
                     source_cell INT REFERENCES map_cells(cell_index) ON DELETE CASCADE,
                     destination_cell INT NOT NULL REFERENCES map_cells(cell_index) ON DELETE CASCADE,
                     requested_units INT NOT NULL CHECK (requested_units BETWEEN 0 AND 4),
@@ -69,6 +74,25 @@ internal object WorkTables {
                 )
                 """.trimIndent(),
             )
+        }
+    }
+
+    fun allowTrailRepairs(sql: Statement) {
+        sql.execute("ALTER TABLE work_assignments ADD CONSTRAINT IF NOT EXISTS work_assignments_task CHECK (task IN ($tasks))")
+        sql.execute("ALTER TABLE action_plans ADD CONSTRAINT IF NOT EXISTS action_plans_step CHECK (step IN ($steps))")
+        val previousChecks = sql.executeQuery(
+            """
+            SELECT t.table_name, t.constraint_name FROM information_schema.table_constraints t
+            JOIN information_schema.check_constraints c ON c.constraint_catalog = t.constraint_catalog
+                AND c.constraint_schema = t.constraint_schema AND c.constraint_name = t.constraint_name
+            WHERE t.table_schema = 'PUBLIC' AND t.table_name IN ('WORK_ASSIGNMENTS', 'ACTION_PLANS')
+                AND c.check_clause LIKE '%DISMANTLE%' AND c.check_clause NOT LIKE '%REPAIR_TRAIL%'
+            """.trimIndent(),
+        ).use { rows ->
+            buildList { while (rows.next()) add(rows.getString("table_name") to rows.getString("constraint_name")) }
+        }
+        for ((table, name) in previousChecks) {
+            sql.execute("ALTER TABLE $table DROP CONSTRAINT \"${name.replace("\"", "\"\"")}\"")
         }
     }
 

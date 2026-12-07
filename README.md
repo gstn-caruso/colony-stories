@@ -35,10 +35,15 @@ Central en la primera ejecución. Desde la raíz del proyecto:
    la madera y la comida en su interior. Pueden retirar madera para otra obra.
 6. En **Habitantes → Oficios**, usá **+** y **-** para abrir o cerrar
    puestos de Recolección (bayas), Tala, Agricultura (huerta, frutales y huevos),
-   Transporte y Construcción (obras y reparaciones). La cifra muestra cuántos
+   Transporte y Construcción. La cifra muestra cuántos
    puestos están ocupados del total abierto. Los colonos libres eligen entre las
    vacantes según sus preferencias y experiencia. Si hay empate, pesa la cercanía
    al trabajo. Conservan su oficio mientras tengan un puesto.
+7. En **Construir → Servicios**, colocá un **Taller de reparación**. Cuando
+   esté terminado, seleccionalo con **Inspección** y usá **+** y **-** para
+   elegir el cupo máximo. Los adultos libres que aceptan el oficio se postulan
+   según sus preferencias, experiencia y acceso al taller. El inspector muestra
+   cuántos puestos se ocuparon en ese taller.
 
 Cuando el gallinero esté terminado, hacé clic en una pared con **Inspección** y
 usá **Abrir puerta** o **Cerrar puerta**. Hacé clic en una gallina para ver su
@@ -207,8 +212,13 @@ necesidades en **Estado**. La pestaña **Oficio** muestra su osadía, sus
 preferencias y la experiencia que gana por trabajar. Sube un nivel cada 20 XP.
 
 El uso del edificio desgasta su estado. Por debajo del 75 %, una reparación
-requiere 2 unidades de madera. A la misma distancia se atienden primero las
-reparaciones que pueden avanzar.
+requiere 2 unidades de madera. Cuando hay un taller terminado, sus reparadores
+se encargan de esa tarea. En una colonia sin taller, la construcción también
+atiende edificios dañados.
+
+Los reparadores mantienen los senderos visibles de tierra o pasto cuando
+pierden intensidad. Los caminos de piso de madera o piedra se desgastan con
+las pisadas y se reparan por debajo del 75 % con el material del piso.
 
 Cada colono empieza con una ración en la pila del claro. Recolectar un arbusto
 da cuatro raciones y lo agota. Con hambre crítica, un colono reserva una ración

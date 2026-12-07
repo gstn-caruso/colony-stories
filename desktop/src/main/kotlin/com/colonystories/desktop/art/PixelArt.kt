@@ -105,6 +105,7 @@ internal class PixelArt : Disposable {
         for (type in BuildingType.ROOFED) {
             val sprite = when (type) {
                 BuildingType.FAMILY_HOME -> BuildingType.CABIN
+                BuildingType.REPAIR_WORKSHOP -> BuildingType.COOP
                 BuildingType.SCHOOL -> BuildingType.DEPOT
                 else -> type
             }
@@ -141,7 +142,8 @@ internal class PixelArt : Disposable {
     }
 
     fun blueprintSprite(type: BuildingType): TextureRegion = when (type) {
-        BuildingType.CABIN, BuildingType.DEPOT, BuildingType.COOP, BuildingType.FAMILY_HOME, BuildingType.SCHOOL -> building(type, 0)
+        BuildingType.CABIN, BuildingType.DEPOT, BuildingType.COOP, BuildingType.FAMILY_HOME,
+        BuildingType.SCHOOL, BuildingType.REPAIR_WORKSHOP -> building(type, 0)
         BuildingType.WALL -> wall
         BuildingType.DOOR -> closedDoor
         BuildingType.BED -> berth
