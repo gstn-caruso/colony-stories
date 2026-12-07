@@ -219,6 +219,10 @@ atiende edificios dañados.
 Los reparadores mantienen los senderos visibles de tierra o pasto cuando
 pierden intensidad. Los caminos de piso de madera o piedra se desgastan con
 las pisadas y se reparan por debajo del 75 % con el material del piso.
+En la barra superior, **Daños** muestra cuántas construcciones tienen desgaste,
+cuántas necesitan reparación y cuántas casillas de sendero requieren
+mantenimiento. La lista muestra el estado restante de menor a mayor. Usá
+**Ver** para centrar la cámara y abrir el inspector de esa construcción.
 
 Cada colono empieza con una ración en la pila del claro. Recolectar un arbusto
 da cuatro raciones y lo agota. Con hambre crítica, un colono reserva una ración

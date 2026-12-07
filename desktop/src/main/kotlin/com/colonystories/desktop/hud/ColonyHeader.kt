@@ -22,10 +22,11 @@ internal class ColonyHeader(
     inhabitants: Int,
     residentsOpen: Boolean,
     commerceOpen: Boolean,
+    damageOpen: Boolean,
     onAction: (Action) -> Unit,
 ) {
     enum class Action {
-        RESIDENTS, COMMERCE, TOGGLE_PAUSE, CYCLE_SPEED, MENU,
+        RESIDENTS, COMMERCE, DAMAGE, TOGGLE_PAUSE, CYCLE_SPEED, MENU,
     }
 
     val actor: Table = ui.hudPanel(Theme.DARK).pad(0f, 14f, 0f, 14f)
@@ -48,6 +49,8 @@ internal class ColonyHeader(
         actor.add(residents)
             .height(34f).padRight(5f).getActor().pad(5f, 8f, 5f, 8f)
         actor.add(ui.button("Comercio", commerceOpen) { onAction(Action.COMMERCE) })
+            .height(34f).padRight(5f).getActor().pad(5f, 8f, 5f, 8f)
+        actor.add(ui.button("Daños", damageOpen) { onAction(Action.DAMAGE) })
             .height(34f).padRight(8f).getActor().pad(5f, 8f, 5f, 8f)
 
         food = resource(art.berries, "Raciones", foodCaption)

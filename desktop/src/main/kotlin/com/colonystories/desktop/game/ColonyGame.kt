@@ -32,6 +32,7 @@ import com.colonystories.desktop.hud.description
 import com.colonystories.desktop.hud.ColonyHeader
 import com.colonystories.desktop.hud.ArmyPanel
 import com.colonystories.desktop.hud.CommercePanel
+import com.colonystories.desktop.hud.DamagePanel
 import com.colonystories.desktop.hud.HudPanelPosition
 import com.colonystories.desktop.hud.ResidentsPanel
 import com.colonystories.desktop.hud.ResidentsPanel.View as ResidentsView
@@ -111,6 +112,8 @@ internal class ColonyGame(
         SAVING,
     }
 
+    private enum class Overview { COMMERCE, DAMAGE }
+
     private enum class BuildCategory(val label: String, vararg val types: BuildingType) {
         SHELTER("Refugio", BuildingType.CABIN, BuildingType.FAMILY_HOME, BuildingType.BED),
         STRUCTURE(
@@ -180,7 +183,7 @@ internal class ColonyGame(
     private var showRoofs = false
     private var showInterior = false
     private var residentsView: ResidentsView? = null
-    private var commerceOpen = false
+    private var overview: Overview? = null
     private var rotation = 0
     private val display = WindowDisplay(useXWayland)
     private var tool = Tool.INSPECT
@@ -213,6 +216,7 @@ internal class ColonyGame(
     private var armyPanel: ArmyPanel? = null
     private var choosingTrainingYard = false
     private var commercePanel: CommercePanel? = null
+    private var damagePanel: DamagePanel? = null
     private var minimapPanel: Table? = null
     private var minimapExpanded = true
     private var minimapInFront = false
@@ -358,7 +362,7 @@ internal class ColonyGame(
         personId = buildingId
         henId = 0
         residentsView = null
-        commerceOpen = false
+        overview = null
         minimapExpanded = true
         showInterior = false
         showRoofs = false
@@ -392,6 +396,7 @@ internal class ColonyGame(
         residentsPanel = null
         armyPanel = null
         commercePanel = null
+        damagePanel = null
         rightPanel = null
         rightScroll = null
         inspectorSubject = null
@@ -400,8 +405,10 @@ internal class ColonyGame(
         colonistInspector = null
         inspectorPortrait = null
         val residents = residentsView
-        if (commerceOpen) {
+        if (overview == Overview.COMMERCE) {
             buildCommerce()
+        } else if (overview == Overview.DAMAGE) {
+            buildDamage()
         } else if (residents != null) {
             buildResidents(residents)
         } else if (tool != Tool.INSPECT || selected != null || personId != 0L || henId != 0L) {
@@ -423,7 +430,10 @@ internal class ColonyGame(
     }
 
     private fun buildHeader() {
-        header = ColonyHeader(ui, art, snapshot.name, colonyView.colonists.size, residentsView != null, commerceOpen) { action ->
+        header = ColonyHeader(
+            ui, art, snapshot.name, colonyView.colonists.size, residentsView != null,
+            overview == Overview.COMMERCE, overview == Overview.DAMAGE,
+        ) { action ->
             when (action) {
                 ColonyHeader.Action.RESIDENTS -> {
                     if (residentsView == null) {
@@ -434,15 +444,8 @@ internal class ColonyGame(
                     }
                     hud()
                 }
-                ColonyHeader.Action.COMMERCE -> {
-                    if (commerceOpen) {
-                        commerceOpen = false
-                    } else {
-                        setTool(Tool.INSPECT, rebuildHud = false)
-                        commerceOpen = true
-                    }
-                    hud()
-                }
+                ColonyHeader.Action.COMMERCE -> toggleOverview(Overview.COMMERCE)
+                ColonyHeader.Action.DAMAGE -> toggleOverview(Overview.DAMAGE)
                 ColonyHeader.Action.TOGGLE_PAUSE -> togglePause()
                 ColonyHeader.Action.CYCLE_SPEED -> cycleSpeed()
                 ColonyHeader.Action.MENU -> saveScreen("")
@@ -451,28 +454,39 @@ internal class ColonyGame(
         stage.addActor(header.actor)
     }
 
+    private fun toggleOverview(next: Overview) {
+        val opening = overview != next
+        setTool(Tool.INSPECT, rebuildHud = false)
+        if (opening) overview = next
+        hud()
+    }
+
+    private fun buildDamage() {
+        val panel = openRightPanel("Daños") { toggleOverview(Overview.DAMAGE) }
+        val content = DamagePanel(ui, SCROLL_GUTTER, ::inspectBuilding)
+        damagePanel = content
+        addRightScroll(panel, content.scroll)
+    }
+
     private fun buildCommerce() {
-        val panel = openRightPanel("Comercio") {
-            commerceOpen = false
-            hud()
-        }
-        val content = CommercePanel(ui, SCROLL_GUTTER, ::inspectTradePost)
+        val panel = openRightPanel("Comercio") { toggleOverview(Overview.COMMERCE) }
+        val content = CommercePanel(ui, SCROLL_GUTTER, ::inspectBuilding)
         commercePanel = content
         addRightScroll(panel, content.scroll)
         panel.add(ui.compactButton("Ver crónica", false, ::openTradeChronicle)).height(32f).padTop(7f).row()
     }
 
-    private fun inspectTradePost(id: Long) {
-        val post = colonyView.buildings.firstOrNull { it.id == id && it.type == BuildingType.TRADE_POST } ?: return
+    private fun inspectBuilding(id: Long) {
+        val site = colonyView.buildings.firstOrNull { it.id == id } ?: return
         setTool(Tool.INSPECT, rebuildHud = false)
-        buildingId = post.id
-        selected = post.origin
-        map.centerOn(post.origin.x + .5f, post.origin.y + .5f)
+        buildingId = site.id
+        selected = site.origin
+        map.centerOn(site.origin.x + site.width() / 2f, site.origin.y + site.height() / 2f)
         hud()
     }
 
     private fun openTradeChronicle() {
-        commerceOpen = false
+        overview = null
         residentsView = ResidentsView.CHRONICLE
         hud()
     }
@@ -1059,6 +1073,7 @@ internal class ColonyGame(
         )
         armyPanel?.update(snapshot, session.query(Colonists.DUTIES) { it }, choosingTrainingYard)
         commercePanel?.update(snapshot, session.query(Colonists.ON_GUARD) { it })
+        damagePanel?.update(useCases.execute(Inspection.DAMAGE, snapshot))
         updateInspector()
         layoutRightPanel()
         val blocked = if (embargoFeedbackTime <= 0f && tool == Tool.BUILD)
@@ -1261,7 +1276,7 @@ internal class ColonyGame(
         henId = 0
         buildingId = 0
         residentsView = null
-        commerceOpen = false
+        overview = null
         showInterior = false
         selected = null
         feedback = ""
@@ -1273,7 +1288,7 @@ internal class ColonyGame(
         choosingTrainingYard = false
         if (next.isGathering()) gatheringTool = next
         residentsView = null
-        commerceOpen = false
+        overview = null
         resetTrace()
         roomDraft = null
         buildingId = 0
@@ -1438,7 +1453,7 @@ internal class ColonyGame(
         when (tool) {
             Tool.INSPECT -> {
                 residentsView = null
-                commerceOpen = false
+                overview = null
                 val selection =
                     session.query(Inspection.INSPECT_CELL) { CellRequest(it, to, personId, colonyView, henId) }
                 if (selection.personId != 0L) {
