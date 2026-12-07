@@ -4,11 +4,15 @@ import com.colonystories.simulation.colonists.food.RationDecision
 import com.colonystories.simulation.colonists.food.ScarcityMemory
 import com.colonystories.simulation.colonists.mind.MindState
 import com.colonystories.simulation.colony.ColonySnapshot
+import com.colonystories.simulation.colony.ColonySnapshot.Action
 import com.colonystories.simulation.colony.ColonySnapshot.Building
 import com.colonystories.simulation.colony.ColonySnapshot.Colonist
 import com.colonystories.simulation.colony.ColonySnapshot.Job
+import com.colonystories.simulation.colony.ColonySnapshot.JobReason
 import com.colonystories.simulation.colony.ColonySnapshot.Role
 import com.colonystories.simulation.construction.BuildingType
+import com.colonystories.simulation.economy.production.Bush
+import com.colonystories.simulation.economy.production.FoodPlot
 import com.colonystories.simulation.economy.trade.TradeConflict
 import com.colonystories.simulation.economy.trade.TradeRelations
 import com.colonystories.simulation.map.Cell
@@ -16,12 +20,64 @@ import com.colonystories.simulation.map.GroundWear
 import com.colonystories.simulation.map.MapSnapshot
 import com.colonystories.simulation.map.Terrain
 import com.colonystories.simulation.world.WorldSnapshot
+import com.colonystories.simulation.world.WorldState
 import com.colonystories.usecases.inspection.Inspection
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 internal class InspectionTest {
+    @Test
+    fun givenAColonistGoingToBed_whenInspectedBeforeAndAfterArrival_thenDescribesTheCurrentStep() {
+        val cabin = Building(2, BuildingType.CABIN, Cell(3, 3), 0, true, 0, 0, ColonySnapshot.FULL_CONDITION)
+        val bed = cabin.layout().inside.first()
+        val resting = Job(Action.REST, cabin.id, null, bed, 0)
+        val colonist = Colonist(1, "Alba", Cell(1, 2), Role.FREE, 0, resting)
+            .withFatigue(ColonySnapshot.FATIGUE_REST_THRESHOLD)
+        val world = activityWorld(colonist, buildings = listOf(cabin))
+        val operations = UseCases().also(Inspection::register)
+        val travel = operations.execute(Inspection.ACTIVITY, Inspection.ActivityRequest(world, colonist))
+        assertEquals("Yendo a dormir", travel.description)
+
+        repeat(12) {
+            if (!world.colony().snapshot().colonists.single().inBed()) world.advanceTicks(1)
+        }
+        val asleep = world.colony().snapshot().colonists.single()
+        assertTrue(asleep.inBed())
+        val sleeping = operations.execute(Inspection.ACTIVITY, Inspection.ActivityRequest(world, asleep))
+        assertEquals("Durmiendo", sleeping.description)
+        assertEquals("", sleeping.reason)
+    }
+
+    @Test
+    fun givenAColonistHarvestingByPreference_whenInspected_thenExplainsTheCropAndChoice() {
+        val crop = Cell(4, 4)
+        val job = Job(Action.HARVEST, 0, null, crop, 0, reason = JobReason.PREFERRED_WORK)
+        val colonist = Colonist(1, "Alba", Cell(1, 2), Role.GATHER, 0, job)
+        val world = activityWorld(colonist, plots = mapOf(crop to FoodPlot(FoodPlot.Kind.VEGETABLE, 18, 32, 6)))
+        val operations = UseCases().also(Inspection::register)
+
+        val report = operations.execute(Inspection.ACTIVITY, Inspection.ActivityRequest(world, colonist))
+
+        assertEquals("Cosechando lechuga", report.description)
+        assertEquals("Prefirió cosechar porque le atraía más", report.reason)
+    }
+
+    @Test
+    fun givenAColonistLookingForFood_whenInspectedBeforeHarvest_thenExplainsTheShortage() {
+        val bush = Cell(4, 4)
+        val job = Job(Action.HARVEST, 0, null, bush, 0, reason = JobReason.FOOD_SHORTAGE)
+        val colonist = Colonist(1, "Alba", Cell(1, 2), Role.GATHER, 0, job)
+        val world = activityWorld(colonist, bushes = mapOf(bush to Bush(marked = false, units = 4)))
+        val operations = UseCases().also(Inspection::register)
+
+        val report = operations.execute(Inspection.ACTIVITY, Inspection.ActivityRequest(world, colonist))
+
+        assertEquals("Buscando comida", report.description)
+        assertEquals("Busca comida porque se agotaron las raciones accesibles", report.reason)
+    }
+
     @Test
     fun damageReportRanksWearAndIncludesThePostUnderAttack() {
         val floor = Building(1, BuildingType.STONE_FLOOR, Cell(1, 1), 0, true, 0, 0, 4_000)
@@ -82,6 +138,22 @@ internal class InspectionTest {
         )
         assertEquals(report.summary, laterReport.summary)
         assertNull(laterReport.trace)
+    }
+
+    private fun activityWorld(
+        person: Colonist,
+        buildings: List<Building> = emptyList(),
+        plots: Map<Cell, FoodPlot> = emptyMap(),
+        bushes: Map<Cell, Bush> = emptyMap(),
+    ): WorldState {
+        val colony = ColonySnapshot(
+            emptyMap(), bushes, emptyMap(), emptyMap(), buildings, listOf(person), foodPlots = plots,
+        )
+        return WorldState.restore(
+            WorldSnapshot(
+                "Inspección", 0, 3, 42, 42, 1, MapSnapshot(10, 8, List(80) { Terrain.GRASS }), emptyList(), colony,
+            ),
+        )
     }
 
     private fun colonist(id: Long, name: String, trace: MindState.Trace, otherId: Long, decisionTick: Long): Colonist {

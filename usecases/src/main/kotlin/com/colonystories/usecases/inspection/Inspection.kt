@@ -2,10 +2,16 @@ package com.colonystories.usecases.inspection
 
 import com.colonystories.simulation.colonists.food.RationDecision
 import com.colonystories.simulation.colonists.mind.MindState.Trace
-import com.colonystories.simulation.colony.Colony.Activity
+import com.colonystories.simulation.colony.Colony.ActivityState
+import com.colonystories.simulation.colony.Colony.IdleAge
 import com.colonystories.simulation.colony.ColonySnapshot
+import com.colonystories.simulation.colony.ColonySnapshot.Action
 import com.colonystories.simulation.colony.ColonySnapshot.Building
 import com.colonystories.simulation.colony.ColonySnapshot.Colonist
+import com.colonystories.simulation.colony.ColonySnapshot.Job
+import com.colonystories.simulation.colony.ColonySnapshot.JobReason
+import com.colonystories.simulation.colony.ColonySnapshot.Role
+import com.colonystories.simulation.economy.production.FoodPlot
 import com.colonystories.simulation.map.Cell
 import com.colonystories.simulation.world.WorldState
 import com.colonystories.simulation.world.WorldSnapshot
@@ -22,6 +28,8 @@ object Inspection {
     )
 
     data class ActivityRequest(val world: WorldState, val person: Colonist)
+
+    data class Activity(val description: String, val reason: String, val lacksFood: Boolean, val lacksBed: Boolean)
 
     data class LastRationRequest(val colony: ColonySnapshot, val person: Colonist)
 
@@ -70,10 +78,112 @@ object Inspection {
 
     fun register(useCases: UseCases) {
         useCases.register(INSPECT_CELL, ::inspectCell)
-        useCases.register(ACTIVITY) { it.world.colony().activityDetails(it.person) }
+        useCases.register(ACTIVITY, ::activity)
         useCases.register(LAST_RATION, ::lastRation)
         useCases.register(MIND, ::mind)
         useCases.register(DAMAGE, ::damage)
+    }
+
+    private fun activity(request: ActivityRequest): Activity {
+        val person = request.person
+        val job = person.job
+        val state = request.world.colony().activityState(person)
+        val site = state.site
+        val target = if (site == null) "acopio" else site.type.label.lowercase()
+        val activity =
+            when (job.action) {
+                Action.CHOP ->
+                    if (person.position == job.destination)
+                        (if (site == null) "Talando un árbol" else "Talando para la obra")
+                    else
+                        (if (site == null) "Caminando al árbol" else "Buscando madera para la obra")
+
+                Action.HARVEST -> when {
+                    site != null -> "Despejando cultivos y arbustos de la obra"
+                    job.reason == JobReason.FOOD_SHORTAGE && person.position != job.destination -> "Buscando comida"
+                    else -> when (state.crop) {
+                        null -> "Recolectando bayas"
+                        FoodPlot.Kind.VEGETABLE -> "Cosechando lechuga"
+                        FoodPlot.Kind.ORCHARD -> "Cosechando manzanas"
+                        FoodPlot.Kind.COOP -> "Recogiendo huevos"
+                    }
+                }
+
+                Action.QUARRY ->
+                    if (person.position == job.destination) "Extrayendo piedra"
+                    else "Caminando a la roca"
+                Action.PICK_UP -> "Buscando " + job.units + " de " + checkNotNull(job.resource).label
+                Action.DELIVER ->
+                    "Llevando " + job.units + " de " + checkNotNull(job.resource).label + " · " + target
+                Action.EAT -> "Yendo a comer"
+                Action.REST -> if (person.inBed()) "Durmiendo" else "Yendo a dormir"
+                Action.WORK -> (if (site!!.complete) "Reparando " else "Construyendo ") + target
+                Action.REPAIR_TRAIL -> "Manteniendo el sendero"
+                Action.DISMANTLE -> "Desmontando " + target
+                Action.MOVE -> if (job.reason == JobReason.BURIAL) "Atendiendo un entierro" else "Despejando la obra"
+                Action.SHELTER -> when (job.reason) {
+                    JobReason.STUDYING -> if (person.position == job.destination) "En clase" else "Yendo a la escuela"
+                    JobReason.TEACHING -> if (person.position == job.destination) "Enseñando" else "Yendo a enseñar"
+                    else -> if (person.position == job.destination) "En la cabaña · " + waiting(person.role, state.awaitingMaterials)
+                    else "Yendo al refugio"
+                }
+
+                Action.IDLE -> when (checkNotNull(state.idleAge)) {
+                    IdleAge.INFANT -> "Recibe cuidados de su familia"
+                    IdleAge.SCHOOL_AGE -> "Fuera de clase"
+                    IdleAge.CHILD -> "Menor a cargo de su familia"
+                    IdleAge.ADULT -> waiting(person.role, state.awaitingMaterials)
+                }
+            }
+        return Activity(activity, choiceReason(job, state), state.lacksFood, state.lacksBed)
+    }
+
+    private fun choiceReason(job: Job, state: ActivityState): String {
+        val verb =
+            when (job.action) {
+                Action.CHOP -> "talar"
+                Action.HARVEST ->
+                    if (state.crop != null) "cosechar"
+                    else "recolectar"
+                Action.QUARRY -> "extraer piedra"
+                Action.PICK_UP,
+                Action.DELIVER -> "transportar"
+                Action.WORK ->
+                    if (checkNotNull(state.site).complete) "reparar" else "construir"
+                Action.REPAIR_TRAIL -> "mantener el sendero"
+                Action.DISMANTLE -> "desmontar"
+                else -> ""
+            }
+        return when (job.reason) {
+            JobReason.NONE,
+            JobReason.FATIGUE -> ""
+            JobReason.ONGOING_WORK -> "Continúa el trabajo en curso"
+            JobReason.OWN_PROFESSION -> "Eligió " + verb + " porque es su oficio"
+            JobReason.PREFERRED_WORK -> "Prefirió " + verb + " porque le atraía más"
+            JobReason.HELPING -> "Eligió " + verb + " al no encontrar trabajo de su oficio"
+            JobReason.AVAILABLE_WORK -> "Eligió " + verb + " entre los trabajos disponibles"
+            JobReason.CRITICAL_HUNGER -> "Necesita comer"
+            JobReason.CLEAR_PATH -> "Deja paso para terminar la obra"
+            JobReason.SHELTER -> "Busca refugio mientras espera trabajo"
+            JobReason.SECURE_CARGO -> "Busca un lugar donde dejar su carga"
+            JobReason.EMERGENCY_HARVEST -> "Cedió la última ración y busca otra fuente de comida"
+            JobReason.FOOD_SHORTAGE -> "Busca comida porque se agotaron las raciones accesibles"
+            JobReason.INFANT_CARE -> "Lleva una ración al bebé"
+            JobReason.MILITARY_TRAINING -> "Se dirige al patio de instrucción"
+            JobReason.MILITARY_DEFENSE -> "Ocupa su posición en la guarnición"
+            JobReason.BURIAL -> "Traslada los restos a una sepultura reservada"
+            JobReason.STUDYING -> "Asiste a clase en la escuela"
+            JobReason.TEACHING -> "Da clase en la escuela"
+        }
+    }
+
+    private fun waiting(role: Role, site: Building?): String {
+        if (site != null) {
+            val missing = site.cost() - site.delivered
+            val prefix = if (missing == 1) "Falta" else "Faltan"
+            return "$prefix $missing de ${site.material().label}"
+        }
+        return if (role == Role.HAUL) "Espera recursos o espacio de acopio" else "Espera una tarea disponible"
     }
 
     private fun damage(snapshot: WorldSnapshot): DamageReport {

@@ -12,12 +12,12 @@ import com.badlogic.gdx.scenes.scene2d.ui.Table
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton
 import com.badlogic.gdx.utils.Align
 import com.colonystories.desktop.ui.Theme
-import com.colonystories.simulation.colony.Colony.Activity
 import com.colonystories.simulation.colony.ColonySnapshot
 import com.colonystories.simulation.colony.ColonySnapshot.Colonist
 import com.colonystories.simulation.colony.ColonySnapshot.ProfessionInterest
 import com.colonystories.simulation.colony.social.Relationship.FoodGesture.Kind
 import com.colonystories.usecases.economy.ReadEconomy
+import com.colonystories.usecases.inspection.Inspection.Activity
 import com.colonystories.usecases.inspection.Inspection.MindReport
 import com.colonystories.usecases.inspection.Inspection.RationReport
 import java.util.EnumMap

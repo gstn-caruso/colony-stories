@@ -335,6 +335,50 @@ internal class PlayableColonyTest {
     }
 
     @Test
+    fun givenDeliveryPausedByHunger_whenReloaded_thenCompletesLikeAnUninterruptedDelivery() {
+        val floor = Building(2, BuildingType.WOOD_FLOOR, Cell(3, 5), 0, false, 0, 0, ColonySnapshot.FULL_CONDITION)
+        val delivery = Job(Action.DELIVER, floor.id, null, floor.layout().workStands.first(), 1)
+        val ration = Cell(6, 2)
+        val carrier = Colonist(
+            1, "Alba", Cell(2, 2), Role.HAUL, Resource.WOOD, 1, delivery,
+            ColonySnapshot.HUNGER_CRITICAL - 1, ColonySnapshot.MAX_HEALTH, Job.IDLE,
+        )
+        val colony = ColonySnapshot(
+            emptyMap(), emptyMap(), mapOf(ration to ItemStack(Resource.FOOD, 1)), emptyMap(),
+            listOf(floor), listOf(carrier),
+        )
+        val map = MapSnapshot(10, 8, List(80) { Terrain.GRASS })
+        val continuous = restore(WorldSnapshot("Entrega interrumpida", 0, 3, 42, 42, 1, map, emptyList(), colony))
+        continuous.advanceTicks(1)
+        val checkpoint = continuous.snapshot()
+        val eating = checkpoint.colony!!.colonists.single()
+        assertEquals(Action.EAT, eating.job.action)
+        assertEquals(delivery, eating.pausedJob)
+        assertEquals(1, eating.cargo)
+
+        val file = directory!!.resolve("entrega-interrumpida.mv.db")
+        saves.save(file, checkpoint)
+        val resumed = restore(saves.load(file))
+        assertEquals(checkpoint, resumed.snapshot())
+
+        val ticksToMeal = until(continuous) { continuous.colony().snapshot().colonists.single().hunger == 0 }
+        resumed.advanceTicks(ticksToMeal.toLong())
+        assertEquals(continuous.snapshot(), resumed.snapshot())
+        val fed = resumed.colony().snapshot().colonists.single()
+        assertEquals(delivery, fed.job)
+        assertEquals(Job.IDLE, fed.pausedJob)
+        assertEquals(1, fed.cargo)
+
+        val ticksToDelivery = until(continuous) { building(continuous.colony(), floor.id).delivered == 1 }
+        resumed.advanceTicks(ticksToDelivery.toLong())
+        val after = resumed.colony().snapshot()
+        assertEquals(continuous.snapshot(), resumed.snapshot())
+        assertEquals(1, after.buildings.single().delivered)
+        assertEquals(0, after.colonists.single().cargo)
+        assertEquals(0, after.unitsAt(ration, Resource.FOOD))
+    }
+
+    @Test
     fun savingBeforeASharedMealPreservesItsOutcomeAndRecordsTheExperienceOnce() {
         val map = MapSnapshot(12, 8, List(96) { Terrain.GRASS })
         val ration = Cell(8, 5)
