@@ -124,6 +124,11 @@ private constructor(
     }
 
     fun slots(role: Role): Int {
+        if (role.hasWorkplace) {
+            return buildings.asSequence()
+                .filter { it.complete && it.workplaceRole == role && it.id !in dismantling }
+                .sumOf { it.workplaceSlots.toLong() }.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        }
         return (if (professionSlots.isEmpty()) occupiedSlots(role)
         else professionSlots.getOrDefault(role, 0))
     }
@@ -302,6 +307,9 @@ private constructor(
                 require(piles[cell]?.id == job.sourceStackId && job.sourceStackId > 0) { "Reserva de origen inválida, ID ${person.id}" }
             }
             Companion.checkJobCells(map, person.pausedJob)
+            if (job.action == Action.REPAIR_TRAIL || person.pausedJob.action == Action.REPAIR_TRAIL) {
+                require(person.role == Role.REPAIR) { "Mantenimiento de sendero sin reparador" }
+            }
             job.resource?.let {
                 require(job.units <= catalog.items.getValue(it).carryLimit) { "Reserva de cantidad inválida, ID ${person.id}" }
             }
@@ -578,7 +586,13 @@ private constructor(
                 if (job.reason == JobReason.MILITARY_TRAINING) require(recruit != null && !recruit.trained)
                 if (job.reason == JobReason.MILITARY_DEFENSE) require(recruit?.trained == true)
                 if (job.reason == JobReason.STUDYING || job.reason == JobReason.TEACHING) {
-                    require(sites[job.buildingId]?.let { it.type == BuildingType.SCHOOL && it.complete } == true)
+                    require(sites[job.buildingId]?.let { it.type == BuildingType.SCHOOL && it.complete } == true &&
+                        job.buildingId !in dismantling)
+                    if (job.reason == JobReason.TEACHING) {
+                        require(person.role == Role.TEACH && person.workplaceId == job.buildingId) {
+                            "Clase asignada a un docente de otra escuela"
+                        }
+                    }
                 }
             }
         }
@@ -623,6 +637,9 @@ private constructor(
             (raid.enteredAt == null || (raid.enteredAt <= tick && tick < checkNotNull(raid.endsAt))) &&
             raid.soldiers.zipWithNext().all { (first, next) -> first.id < next.id }
         ) { "Incursión fuera de la partida" }
+        require(raid.proximityDamaged.all { id ->
+            id < nextId && sites[id]?.let { it.complete && !it.type.isFloor } != false
+        }) { "Daño de incursión fuera de la partida" }
         for (soldier in raid.soldiers) {
             checkId(ids, soldier.id, nextId)
             checkCell(map, soldier.position)
@@ -648,10 +665,13 @@ private constructor(
         LUMBER("Tala"),
         FARM("Agricultura"),
         BUILD("Construcción"),
-        TEACH("Docencia");
+        TEACH("Docencia"),
+        REPAIR("Reparador");
+
+        val hasWorkplace: Boolean get() = this == TEACH || this == REPAIR
 
         companion object {
-            val PROFESSIONS: List<Role> = listOf(GATHER, LUMBER, FARM, HAUL, BUILD, TEACH)
+            val PROFESSIONS: List<Role> = listOf(GATHER, LUMBER, FARM, HAUL, BUILD, TEACH, REPAIR)
         }
     }
 
@@ -696,7 +716,8 @@ private constructor(
         SHELTER,
         MOVE,
         QUARRY,
-        DISMANTLE;
+        DISMANTLE,
+        REPAIR_TRAIL;
 
         fun interruptsWork(): Boolean {
             return this == EAT || this == REST
@@ -881,6 +902,7 @@ private constructor(
         val importedWood: Int = 0,
         val cargoId: Long = 0,
         val gender: Gender = Gender.forFounder(id),
+        val workplaceId: Long = 0,
     ) {
         constructor(
             id: Long,
@@ -1022,10 +1044,13 @@ private constructor(
 
         fun changeRole(next: Role): Colonist {
             val active = if (job.action.interruptsWork()) job else Job.IDLE
-            return copy(role = next, job = active, pausedJob = Job.IDLE)
+            return copy(role = next, job = active, pausedJob = Job.IDLE, workplaceId = 0)
         }
 
-        fun takeProfession(next: Role): Colonist = copy(role = next)
+        fun takeProfession(next: Role): Colonist = copy(role = next, workplaceId = 0)
+
+        fun takeWorkplace(building: Building): Colonist =
+            copy(role = checkNotNull(building.workplaceRole), workplaceId = building.id)
 
         fun updateNeeds(tick: Long, seed: Long): Colonist {
             val nextHunger = min(MAX_HUNGER, hunger + 1)
@@ -1078,6 +1103,7 @@ private constructor(
                     fatigue > MAX_FATIGUE ||
                     boldnessAdjustment < -3 ||
                     boldnessAdjustment > 3 ||
+                    workplaceId < 0 || (workplaceId > 0 && !role.hasWorkplace) || (role == Role.REPAIR && workplaceId == 0L) ||
                     pausedJob.action.interruptsWork() ||
                     (!job.action.interruptsWork() && pausedJob.action != Action.IDLE))
             ) {
@@ -1107,6 +1133,7 @@ private constructor(
                 importedWood: Int = 0,
                 cargoId: Long = 0,
                 gender: Gender = Gender.forFounder(id),
+                workplaceId: Long = 0,
             ): Colonist =
                 Colonist(
                     id,
@@ -1127,6 +1154,7 @@ private constructor(
                     importedWood,
                     cargoId,
                     gender,
+                    workplaceId,
                 )
         }
     }
@@ -1166,7 +1194,15 @@ private constructor(
         val importedWood: Int = 0,
         val definition: ContentCatalog.BuildingDefinition = type.definition(),
         val materialId: Long = 0,
+        val workplaceSlots: Int = 0,
     ) {
+        val workplaceRole: Role?
+            get() = when (type) {
+                BuildingType.SCHOOL -> Role.TEACH
+                BuildingType.REPAIR_WORKSHOP -> Role.REPAIR
+                else -> null
+            }
+
         fun width(): Int = if (rotation % 2 == 0) definition.width else definition.height
 
         fun height(): Int = if (rotation % 2 == 0) definition.height else definition.width
@@ -1176,11 +1212,11 @@ private constructor(
         }
 
         fun needsRepair(): Boolean {
-            return complete && !type.isFloor && condition < FULL_CONDITION * 3 / 4
+            return complete && condition < FULL_CONDITION * 3 / 4
         }
 
         fun cost(): Int {
-            return if (complete) (if (type.isFloor) 0 else REPAIR_WOOD) else definition.units
+            return if (complete) (if (type.isFloor) definition.units else REPAIR_WOOD) else definition.units
         }
 
         fun material(): Resource {
@@ -1188,11 +1224,12 @@ private constructor(
         }
 
         fun workNeeded(): Int {
-            return if (complete) REPAIR_WORK else definition.work
+            return if (complete && !type.isFloor) REPAIR_WORK else definition.work
         }
 
         fun suppliedWork(): Int {
-            return Companion.suppliedWork(definition, complete, delivered)
+            if (complete && !type.isFloor && delivered < cost()) return 0
+            return workNeeded() * delivered / cost()
         }
 
         fun receive(units: Int, imported: Int, stackId: Long): Building =
@@ -1212,26 +1249,20 @@ private constructor(
 
         init {
 
-            val cost = if (complete) (if (type.isFloor) 0 else REPAIR_WOOD) else definition.units
-            val work = if (complete) REPAIR_WORK else definition.work
             require(
                 !(id < 1 ||
                     rotation < 0 ||
                     rotation > 3 ||
                     delivered < 0 || materialId < 0 || (delivered == 0 && materialId != 0L) ||
-                    delivered > cost ||
+                    delivered > cost() ||
                     importedWood !in 0..delivered ||
                     (importedWood != 0 && material() != Resource.WOOD) ||
                     progress < 0 ||
-                    progress >= work ||
-                    progress >
-                        Companion.suppliedWork(
-                            definition,
-                            complete,
-                            delivered,
-                        ) ||
+                    progress >= workNeeded() ||
+                    progress > suppliedWork() ||
                     condition < 0 ||
                     condition > FULL_CONDITION ||
+                    workplaceSlots < 0 || (workplaceSlots != 0 && (workplaceRole == null || !complete)) ||
                     ownerId < 0 ||
                     (ownerId != 0L && (type != BuildingType.BED || !complete)))
             ) {
@@ -1239,19 +1270,22 @@ private constructor(
             }
         }
 
-        companion object {
-            private fun suppliedWork(definition: ContentCatalog.BuildingDefinition, complete: Boolean, delivered: Int): Int {
-                if (complete) return if (delivered == REPAIR_WOOD) REPAIR_WORK else 0
-                return definition.work * delivered / definition.units
-            }
-        }
     }
 
     init {
         require(chronicle.size <= CHRONICLE_LIMIT) { "Demasiadas entradas en la crónica" }
         validateProfessionCounts(professionSlots)
+        require(professionSlots.keys.none(Role::hasWorkplace)) { "Los cupos de estos oficios se configuran en cada edificio" }
+        val workplaces = buildings.filter { it.complete && it.workplaceRole != null && it.id !in dismantling }.associateBy(Building::id)
+        val staff = colonists.filter { it.role.hasWorkplace }.groupBy(Colonist::workplaceId)
+        require(staff.all { (buildingId, employees) ->
+            val building = workplaces[buildingId] ?: return@all false
+            employees.size <= building.workplaceSlots && employees.all { it.role == building.workplaceRole }
+        }) {
+            "El lugar de trabajo supera su cupo o no está disponible"
+        }
         if (professionSlots.isNotEmpty()) {
-            for (role in Role.PROFESSIONS) {
+            for (role in Role.PROFESSIONS.filterNot(Role::hasWorkplace)) {
                 require(occupiedSlots(role) <= professionSlots.getOrDefault(role, 0)) {
                     "Hay más colonos que puestos de ${role.label}"
                 }
@@ -1261,6 +1295,7 @@ private constructor(
 
     companion object {
         const val FULL_CONDITION: Int = 10000
+        const val DAILY_BUILDING_WEAR: Int = FULL_CONDITION / 100
         const val REPAIR_WOOD: Int = 2
         const val REPAIR_WORK: Int = 16
         const val HUNGER_CRITICAL: Int = 360

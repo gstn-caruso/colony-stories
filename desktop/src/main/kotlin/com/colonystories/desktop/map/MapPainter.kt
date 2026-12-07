@@ -485,6 +485,7 @@ internal class MapPainter(
         val tint = when (site.type) {
             BuildingType.FAMILY_HOME -> color("efd0bb")
             BuildingType.SCHOOL -> color("bccee8")
+            BuildingType.REPAIR_WORKSHOP -> color("e9be86")
             else -> Color.WHITE
         }
         buildingSprite(b, site.type, site.origin, site.rotation, tint, site.definition)

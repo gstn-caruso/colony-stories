@@ -4,9 +4,11 @@ import com.colonystories.simulation.colonists.food.RationDecision
 import com.colonystories.simulation.colonists.mind.MindState.Trace
 import com.colonystories.simulation.colony.Colony.Activity
 import com.colonystories.simulation.colony.ColonySnapshot
+import com.colonystories.simulation.colony.ColonySnapshot.Building
 import com.colonystories.simulation.colony.ColonySnapshot.Colonist
 import com.colonystories.simulation.map.Cell
 import com.colonystories.simulation.world.WorldState
+import com.colonystories.simulation.world.WorldSnapshot
 import com.colonystories.usecases.UseCases
 
 /** Selecciona ocupantes de una casilla y prepara informes de actividad y decisiones. */
@@ -50,16 +52,45 @@ object Inspection {
 
     data class Selection(val personId: Long, val buildingId: Long, val cell: Cell?, val henId: Long = 0)
 
+    data class DamageEntry(val site: Building, val underAttack: Boolean, val dismantling: Boolean)
+
+    data class DamageReport(
+        val completed: Int,
+        val damaged: Int,
+        val needsRepair: Int,
+        val trailCellsToMaintain: Int,
+        val entries: List<DamageEntry>,
+    )
+
     val INSPECT_CELL = UseCases.Key<CellRequest, Selection>("inspection.cell")
     val ACTIVITY = UseCases.Key<ActivityRequest, Activity>("inspection.activity")
     val LAST_RATION = UseCases.Key<LastRationRequest, RationReport?>("inspection.lastRation")
     val MIND = UseCases.Key<MindRequest, MindReport>("inspection.mind")
+    val DAMAGE = UseCases.Key<WorldSnapshot, DamageReport>("inspection.damage")
 
     fun register(useCases: UseCases) {
         useCases.register(INSPECT_CELL, ::inspectCell)
         useCases.register(ACTIVITY) { it.world.colony().activityDetails(it.person) }
         useCases.register(LAST_RATION, ::lastRation)
         useCases.register(MIND, ::mind)
+        useCases.register(DAMAGE, ::damage)
+    }
+
+    private fun damage(snapshot: WorldSnapshot): DamageReport {
+        val colony = checkNotNull(snapshot.colony)
+        val completed = colony.buildings.filter(Building::complete)
+        val raid = colony.tradeRelations.conflict.raid
+        val attackedPost = raid?.takeIf { it.soldiers.any { soldier -> soldier.attacking } }?.postId
+        val entries = completed.filter { it.condition < ColonySnapshot.FULL_CONDITION || it.id == attackedPost }
+            .map { DamageEntry(it, it.id == attackedPost, it.id in colony.dismantling) }
+            .sortedWith(compareBy<DamageEntry> { it.site.condition }.thenBy { it.site.id })
+        return DamageReport(
+            completed.size,
+            entries.count { it.site.condition < ColonySnapshot.FULL_CONDITION },
+            entries.count { !it.dismantling && it.site.needsRepair() },
+            snapshot.map.groundWear.values.count { it.needsTrailRepair() },
+            entries,
+        )
     }
 
     private fun mind(input: MindRequest): MindReport {

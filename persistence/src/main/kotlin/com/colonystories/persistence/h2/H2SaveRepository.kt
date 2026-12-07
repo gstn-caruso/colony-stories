@@ -104,7 +104,7 @@ class H2SaveRepository : SaveRepository {
                 }
                 connection.autoCommit = false
                 try {
-                    if (existingSave && CatalogTables.read(connection, allowLegacyDefinitions = schema < POPULATION_SCHEMA_VERSION) != snapshot.catalog) {
+                    if (schema != null && readCatalog(connection, schema) != snapshot.catalog) {
                         throw SaveException("El catálogo de la instantánea difiere del catálogo de la partida")
                     }
                     if (!existingSave) {
@@ -112,6 +112,7 @@ class H2SaveRepository : SaveRepository {
                         CatalogTables.write(connection, snapshot.catalog)
                     }
                     if (schema != null && schema < POPULATION_SCHEMA_VERSION) CatalogTables.addPopulationDefinitions(connection)
+                    if (schema != null && schema < REPAIR_SCHEMA_VERSION) CatalogTables.addRepairDefinitions(connection)
                     val changes = RowChanges()
                     WorldTables.collect(changes, snapshot, SCHEMA_VERSION, CatalogTables.CONTENT_VERSION)
                     ColonyTables.collect(changes, snapshot.colony, snapshot.map.width)
@@ -168,7 +169,7 @@ class H2SaveRepository : SaveRepository {
                             val schema = row.getInt("schema_version")
                             val content = row.getInt("content_version")
                             verifyVersions(schema, content)
-                            val catalog = CatalogTables.read(connection, allowLegacyDefinitions = schema < POPULATION_SCHEMA_VERSION)
+                            val catalog = readCatalog(connection, schema)
                             val width = row.getInt("map_width")
                             val height = row.getInt("map_height")
                             val tick = row.getLong("world_tick")
@@ -193,6 +194,9 @@ class H2SaveRepository : SaveRepository {
                                         hasLoadingCrew = schema >= TRADE_CREW_SCHEMA_VERSION,
                                         hasTradePrecedents = schema >= TRADE_PRECEDENTS_SCHEMA_VERSION,
                                         hasPopulation = schema >= POPULATION_SCHEMA_VERSION,
+                                        hasRepairWorkshops = schema >= REPAIR_SCHEMA_VERSION,
+                                        hasSchoolStaff = schema >= SCHOOL_STAFF_SCHEMA_VERSION,
+                                        hasRaidProximityDamage = schema >= RAID_DAMAGE_SCHEMA_VERSION,
                                     ),
                                     catalog,
                                     identifyStacks = false,
@@ -266,7 +270,10 @@ class H2SaveRepository : SaveRepository {
         private const val TRADE_CREW_SCHEMA_VERSION = 30
         private const val TRADE_PRECEDENTS_SCHEMA_VERSION = 31
         private const val POPULATION_SCHEMA_VERSION = 32
-        private const val SCHEMA_VERSION = POPULATION_SCHEMA_VERSION
+        private const val REPAIR_SCHEMA_VERSION = 33
+        private const val SCHOOL_STAFF_SCHEMA_VERSION = 34
+        private const val RAID_DAMAGE_SCHEMA_VERSION = 35
+        private const val SCHEMA_VERSION = RAID_DAMAGE_SCHEMA_VERSION
         private const val TRADE_PARTNERS_SCHEMA_VERSION = 26
         private const val VALLEY_INVENTORY_SCHEMA_VERSION = 25
         private const val OLDEST_SCHEMA_VERSION = 24
@@ -296,6 +303,12 @@ class H2SaveRepository : SaveRepository {
         }
 
         private fun realSavePath(file: Path): Path = validatePath(file.toRealPath())
+
+        private fun readCatalog(connection: Connection, schema: Int) = CatalogTables.read(
+            connection,
+            allowLegacyDefinitions = schema < POPULATION_SCHEMA_VERSION,
+            allowLegacyRepairs = schema < REPAIR_SCHEMA_VERSION,
+        )
 
         @Throws(SQLException::class)
         private fun committedSchema(connection: Connection): Int? {

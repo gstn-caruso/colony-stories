@@ -35,10 +35,15 @@ Central en la primera ejecución. Desde la raíz del proyecto:
    la madera y la comida en su interior. Pueden retirar madera para otra obra.
 6. En **Habitantes → Oficios**, usá **+** y **-** para abrir o cerrar
    puestos de Recolección (bayas), Tala, Agricultura (huerta, frutales y huevos),
-   Transporte y Construcción (obras y reparaciones). La cifra muestra cuántos
+   Transporte y Construcción. La cifra muestra cuántos
    puestos están ocupados del total abierto. Los colonos libres eligen entre las
    vacantes según sus preferencias y experiencia. Si hay empate, pesa la cercanía
    al trabajo. Conservan su oficio mientras tengan un puesto.
+7. En **Construir → Servicios**, colocá un **Taller de reparación**. Cuando
+   esté terminado, seleccionalo con **Inspección** y usá **+** y **-** para
+   elegir el cupo máximo. Los adultos libres que aceptan el oficio se postulan
+   según sus preferencias, experiencia y acceso al taller. El inspector muestra
+   cuántos puestos se ocuparon en ese taller.
 
 Cuando el gallinero esté terminado, hacé clic en una pared con **Inspección** y
 usá **Abrir puerta** o **Cerrar puerta**. Hacé clic en una gallina para ver su
@@ -157,6 +162,9 @@ se devuelve y los envíos en tránsito terminan su viaje.
 
 Los soldados entran por el borde del mapa un día después de la movilización.
 El agua, las paredes y las puertas cerradas pueden cortarles el paso. Cada
+edificio o pieza de estructura pierde un 10 % de su estado máximo la primera vez
+que una tropa enemiga llega a su casilla o a una casilla contigua por borde
+durante la incursión. Los golpes directos se suman a ese daño. Cada
 soldado adyacente al puesto golpea cada 12 ticks. El tercer despacho fija el
 daño en un 5 % del estado máximo del puesto. Cada despacho adicional aumenta
 el daño un punto porcentual, incluso durante una incursión, hasta el 10 %.
@@ -206,9 +214,20 @@ Seleccioná a un colono para ver su actividad, el motivo de su elección y sus
 necesidades en **Estado**. La pestaña **Oficio** muestra su osadía, sus
 preferencias y la experiencia que gana por trabajar. Sube un nivel cada 20 XP.
 
-El uso del edificio desgasta su estado. Por debajo del 75 %, una reparación
-requiere 2 unidades de madera. A la misma distancia se atienden primero las
-reparaciones que pueden avanzar.
+Al cambiar el día, las construcciones terminadas pierden un 1 % de su estado
+máximo. La ocupación de edificios y las pisadas sobre pisos agregan desgaste
+por uso. Por debajo del 75 %, una reparación de un edificio
+requiere 2 unidades de madera. Cuando hay un taller terminado, sus reparadores
+se encargan de esa tarea. En una colonia sin taller, la construcción también
+atiende edificios dañados.
+
+Los reparadores mantienen los senderos visibles de tierra o pasto cuando
+pierden intensidad. Los caminos de piso de madera o piedra se desgastan con
+las pisadas y se reparan por debajo del 75 % con el material del piso.
+En la barra superior, **Daños** muestra cuántas construcciones tienen desgaste,
+cuántas necesitan reparación y cuántas casillas de sendero requieren
+mantenimiento. La lista muestra el estado restante de menor a mayor. Usá
+**Ver** para centrar la cámara y abrir el inspector de esa construcción.
 
 Cada colono empieza con una ración en la pila del claro. Recolectar un arbusto
 da cuatro raciones y lo agota. Con hambre crítica, un colono reserva una ración
@@ -332,10 +351,13 @@ iniciar una gestación de nueve meses. Un adulto lleva las raciones del
 bebé durante su primer año. La **Crónica** registra las llegadas, los
 nacimientos y el paso a la adultez al cumplir 18 años.
 
-Construí una **Escuela** desde **Servicios** y abrí un cupo de **Docencia**
-en **Habitantes → Oficios**. Un docente puede atender a cinco estudiantes
-de 6 a 17 años de 08:00 a 17:00. Las clases aportan experiencia civil al
-alcanzar la adultez. **Habitantes** muestra el género de cada persona.
+Construí una **Escuela** desde **Servicios** y seleccionala con **Inspección**
+para elegir el cupo máximo de docentes con **+** y **-**. Los adultos libres se
+postulan según sus preferencias, experiencia y acceso a la escuela. Un docente
+por vez atiende hasta cinco estudiantes de 6 a 17 años de 08:00 a 17:00. Si el
+docente a cargo no está disponible, otro del mismo plantel puede reemplazarlo.
+Las clases aportan experiencia civil al alcanzar la adultez. **Habitantes**
+muestra el género de cada persona.
 En el inspector de colonos, **Decisiones** muestra los motivos familiares,
 escolares y militares en el aparato psíquico.
 

@@ -26,7 +26,7 @@ internal class ProfessionAssignments(
             // save.
             if (slots == occupiedSlots(role)) return false
             for (person in people.values) {
-                if (person.role != Role.FREE)
+                if (person.role != Role.FREE && !person.role.hasWorkplace)
                     limits.merge(
                         person.role,
                         1,
@@ -50,7 +50,7 @@ internal class ProfessionAssignments(
 
     private fun occupiedSlots(role: Role): Int = people.values.count { it.role == role }
 
-    private fun professionFit(person: Colonist, role: Role): Long {
+    fun professionFit(person: Colonist, role: Role): Long {
         val interest = person.professionInterests(seed).get(role)!!
         return interest.ordinal + person.levelIn(role).toLong()
     }

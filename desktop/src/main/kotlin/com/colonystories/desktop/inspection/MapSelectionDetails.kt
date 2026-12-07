@@ -80,22 +80,29 @@ internal class MapSelectionDetails {
                 site.workNeeded() +
                 status)
         }
-        if (site.type.isFloor) return "Piso terminado" + storageText(selected, resources)
-        if (site.type == BuildingType.BED) return bedText(site, queries, colony) + status
-        if (site.type == BuildingType.WALL) return "Pared terminada" + status
-        if (site.type == BuildingType.DOOR) return door.trimStart() + status
+        val condition = "\nEstado · ${site.condition / 100} %" + if (site.needsRepair()) {
+            "\nReparación · ${site.progress} / ${site.workNeeded()}" +
+                "\nMaterial entregado · ${site.delivered} / ${site.cost()} de ${site.material().label}"
+        } else ""
+        if (site.type.isFloor) return "Piso terminado" + storageText(selected, resources) + condition + status
+        if (site.type == BuildingType.BED) return bedText(site, queries, colony) + condition + status
+        if (site.type == BuildingType.WALL) return "Pared terminada" + condition + status
+        if (site.type == BuildingType.DOOR) return door.trimStart() + condition + status
         val inside = site.layout().inside
         val use: String
         if (site.type == BuildingType.TRADE_POST) {
             use = tradeStatus + storageText(selected, resources)
         } else if (site.type == BuildingType.COOP) {
             use = coopText(site, colony, resources)
+        } else if (site.type == BuildingType.REPAIR_WORKSHOP) {
+            use = workplaceStaff(site, colony, "Reparadores")
         } else if (site.type == BuildingType.SCHOOL) {
             val group = colony.colonists.filter { it.job.buildingId == site.id && it.position == it.job.destination }
             val teacher = group.firstOrNull { it.job.reason == ColonySnapshot.JobReason.TEACHING }
             val students = group.count { it.job.reason == ColonySnapshot.JobReason.STUDYING }
             val staff = teacher?.let { "Docencia · ${it.name}" } ?: "Sin docente en el aula"
-            use = "Clases de 08:00 a 17:00\n$staff\nEstudiantes en clase · $students / 5"
+            use = workplaceStaff(site, colony, "Docentes") +
+                "\nClases de 08:00 a 17:00\n$staff\nEstudiantes en clase · $students / 5"
         } else if (site.type == BuildingType.FAMILY_HOME) {
             val family = colony.population.households.values.firstOrNull { it.homeId == site.id }
             val names = family?.adults?.joinToString(" y ") { id -> colony.colonists.first { it.id == id }.name }
@@ -115,22 +122,13 @@ internal class MapSelectionDetails {
                     rations +
                     " raciones"
         }
-        return (use +
-            "\nEstado: " +
-            site.condition / 100 +
-            " %" +
-            (if (site.needsRepair())
-                ("\nReparación: " +
-                    site.progress +
-                    " / " +
-                    ColonySnapshot.REPAIR_WORK +
-                    "\nMadera entregada: " +
-                    site.delivered +
-                    " / " +
-                    ColonySnapshot.REPAIR_WOOD)
-            else "") +
-            door +
-            status)
+        return use + condition + door + status
+    }
+
+    private fun workplaceStaff(site: Building, colony: ColonySnapshot, label: String): String {
+        val people = colony.colonists.filter { it.workplaceId == site.id }
+        val roster = people.joinToString(", ") { it.name }
+        return "$label · ${people.size} / ${site.workplaceSlots}" + if (roster.isEmpty()) "" else "\n$roster"
     }
 
     fun cell(cell: Cell, queries: ColonyQueries, snapshot: WorldSnapshot, resources: ReadEconomy.View): String {

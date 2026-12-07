@@ -15,6 +15,7 @@ import com.colonystories.simulation.colony.ColonySnapshot.DoorState
 import com.colonystories.simulation.colony.ColonySnapshot.Job
 import com.colonystories.simulation.colony.ColonySnapshot.JobReason
 import com.colonystories.simulation.colony.ColonySnapshot.PendingReturn
+import com.colonystories.simulation.colony.ColonySnapshot.ProfessionInterest
 import com.colonystories.simulation.colony.ColonySnapshot.Role
 import com.colonystories.simulation.colony.army.Army
 import com.colonystories.simulation.colony.army.ColonyArmy
@@ -276,16 +277,70 @@ internal constructor(
 
     fun assign(id: Long, role: Role): Boolean {
         val person = people.get(id)
-        if (professions.usesQuotas || person == null || person.role == role || !canWork(id)) return false
+        if (role.hasWorkplace || professions.usesQuotas || person == null || person.role == role || !canWork(id)) return false
         people.put(id, updateJob(person, person.changeRole(role)))
         return true
     }
 
     fun setProfessionSlots(role: Role, slots: Int): Boolean =
-        professions.setSlots(role, slots, ::distanceToWork)
+        !role.hasWorkplace && professions.setSlots(role, slots, ::distanceToWork)
+
+    fun setWorkplaceSlots(buildingId: Long, slots: Int): Boolean {
+        require(slots >= 0) { "Cupo de puestos inválido" }
+        val site = buildings[buildingId] ?: return false
+        if (site.workplaceRole == null || !site.complete || buildings.isDismantling(site) || slots == site.workplaceSlots) return false
+        buildings.update(site.copy(workplaceSlots = slots))
+        if (slots < site.workplaceSlots) releaseWorkplaceStaff(site, slots)
+        if (slots == 0 && site.type == BuildingType.SCHOOL) {
+            cancelJobs { job -> job.buildingId == buildingId && job.reason == JobReason.STUDYING }
+        }
+        recruitWorkplaceStaff()
+        return true
+    }
+
+    private fun isRepairWorkshop(site: Building): Boolean =
+        site.type == BuildingType.REPAIR_WORKSHOP && site.complete
+
+    private fun releaseWorkplaceStaff(site: Building, slots: Int) {
+        val role = checkNotNull(site.workplaceRole)
+        people.values.filter { it.workplaceId == site.id }
+            .sortedByDescending { professions.professionFit(it, role) }.drop(slots)
+            .forEach { applyJob(it, it.changeRole(Role.FREE)) }
+    }
+
+    private data class WorkplaceApplication(val person: Colonist, val site: Building, val fit: Long, val distance: Int)
+
+    private fun recruitWorkplaceStaff() {
+        val staffedSites = buildings.all.filter { it.workplaceSlots > 0 && !buildings.isDismantling(it) }
+        if (staffedSites.isEmpty()) return
+        val occupied = people.values.filter { it.workplaceId != 0L }.groupingBy(Colonist::workplaceId).eachCount()
+        val vacancies = staffedSites.associateWith { it.workplaceSlots - occupied.getOrDefault(it.id, 0) }
+            .filterValues { it > 0 }.toMutableMap()
+        if (vacancies.isEmpty()) return
+
+        val applicants = mutableListOf<WorkplaceApplication>()
+        for (person in people.values) {
+            if (person.role != Role.FREE || !canWork(person.id)) continue
+            val interests = person.professionInterests(seed)
+            for (site in vacancies.keys) {
+                val role = checkNotNull(site.workplaceRole)
+                if (interests.getValue(role) == ProfessionInterest.DISLIKES) continue
+                val layout = buildings.layout(site.id)
+                val workplace = if (role == Role.TEACH) layout.inside.first() else layout.approach
+                val distance = navigation.routesFrom(person.position).distance(workplace)
+                if (distance >= 0) applicants.add(WorkplaceApplication(person, site, professions.professionFit(person, role), distance))
+            }
+        }
+        applicants.sortWith(compareByDescending(WorkplaceApplication::fit).thenBy(WorkplaceApplication::distance))
+        for ((person, site) in applicants) {
+            val remaining = vacancies.getValue(site)
+            if (remaining == 0 || people.getValue(person.id).role != Role.FREE) continue
+            people[person.id] = person.takeWorkplace(site)
+            vacancies[site] = remaining - 1
+        }
+    }
 
     private fun distanceToWork(person: Colonist, profession: Role): Int {
-        if (profession == Role.TEACH) return schools.distanceToClassroom(person)
         val access = navigation.routesFrom(person.position)
         val work = availableWork(person, profession, access)
         return if (work == null) Int.MAX_VALUE else access.distance(work.nextGoal())
@@ -720,6 +775,7 @@ internal constructor(
             if (pact.arrivalTick == null) cancelTrade(id)
         }
         buildings.setDismantlingProgress(id, 0)
+        if (site.workplaceRole != null) releaseWorkplaceStaff(site, 0)
         if (site.type == BuildingType.FAMILY_HOME) population.releaseHome(id)
         val layout: BuildingType.Layout = buildings.layout(id)
         val nest: Cell? = if (site.type == BuildingType.COOP) layout.inside.first() else null
@@ -739,6 +795,7 @@ internal constructor(
     fun cancelDismantling(id: Long): Boolean {
         if (!buildings.cancelDismantling(id)) return false
         cancelJobs({ job: Job -> job.action == Action.DISMANTLE && job.buildingId == id })
+        if (buildings.requireSite(id).workplaceRole != null) recruitWorkplaceStaff()
         return true
     }
 
@@ -773,8 +830,10 @@ internal constructor(
         }
         val terrain = map.terrainAt(next.x, next.y)
         val arrived = navigator.walk(catalog.terrain.getValue(terrain)) ?: return person
+        val floor = floorAt(arrived)
+        if (floor != null && floor.complete && floor.condition > 0) buildings.update(floor.wear(1))
         if (terrain.canWear() && !economy.hasPlot(arrived) && !economy.hasBush(arrived) &&
-            buildingAt(arrived)?.complete != true && floorAt(arrived)?.complete != true
+            buildingAt(arrived)?.complete != true && floor?.complete != true
         ) {
             map.recordFootstep(arrived)
         }
@@ -842,6 +901,8 @@ internal constructor(
         )
             return "Espera que los ocupantes salgan"
         if (construction.hasOtherLayerWork(site)) return "Hay otra obra activa en la misma casilla"
+        if (site.needsRepair() && (site.type.isFloor || buildings.all.any(::isRepairWorkshop)) &&
+            people.values.none { it.role == Role.REPAIR }) return "Espera un reparador"
         if (site.delivered < site.cost()) {
             val reserved =
                 (site.cost() -
@@ -936,6 +997,11 @@ internal constructor(
     }
 
     fun finishDay(day: Day) {
+        for (site in buildings.all) {
+            if (site.complete && site.condition > 0 && !buildings.isDismantling(site)) {
+                buildings.update(site.wear(ColonySnapshot.DAILY_BUILDING_WEAR))
+            }
+        }
         flock.finishDay(day)
         trade.finishDay()
         economy.finishDay(
@@ -964,6 +1030,7 @@ internal constructor(
         }
         seekInfantCare(tick)
         army.plan(tick, trade.relations.conflict.raid, ::applyJob)
+        recruitWorkplaceStaff()
         schools.plan(tick, ::applyJob)
         for (role in Role.PROFESSIONS) claimWork(role, tick)
         claimWork(Role.FREE, tick)
@@ -1455,7 +1522,8 @@ internal constructor(
         reaction: TradePolitics.Reaction.Kind? = null,
     ): Job? {
         if (profession == Role.TEACH) return null
-        if (person.cargo > 0 && profession != Role.HAUL && profession != Role.BUILD) return null
+        if (profession == Role.REPAIR && person.role != Role.REPAIR) return null
+        if (person.cargo > 0 && profession != Role.HAUL && profession != Role.BUILD && profession != Role.REPAIR) return null
         var best =
             when (profession) {
                 Role.GATHER ->
@@ -1496,8 +1564,10 @@ internal constructor(
 
                 Role.BUILD,
                 Role.TEACH,
+                Role.REPAIR,
                 Role.FREE -> null
             }
+        val legacyRepair = profession == Role.BUILD && buildings.all.none(::isRepairWorkshop)
         var siteWork: Job? = null
         var repairWork: Job? = null
         for (site in buildings.all) {
@@ -1507,15 +1577,23 @@ internal constructor(
                 continue
             }
             if (site.complete && (!site.needsRepair() || construction.hasOtherLayerWork(site))) continue
+            if (site.complete && site.type.isFloor && profession != Role.REPAIR) continue
+            if (profession == Role.REPAIR && !site.complete) continue
             var candidate: Job? = null
             if (!site.complete && person.cargo == 0 && profession != Role.BUILD) {
                 candidate = clearanceJob(person, access, site, profession)
             }
-            if (profession == Role.HAUL || profession == Role.BUILD) {
-                candidate = preferWork(candidate, siteJob(person, access, site, profession), access, reaction)
+            if (profession == Role.HAUL || (profession == Role.BUILD && (!site.complete || legacyRepair))) {
+                candidate = preferWork(candidate, siteJob(person, access, site, hauling = profession == Role.HAUL), access, reaction)
+            } else if (profession == Role.REPAIR) {
+                candidate = siteJob(person, access, site, hauling = false)
+                    ?: siteJob(person, access, site, hauling = true)
             }
             if (site.complete) repairWork = preferWork(repairWork, candidate, access, reaction)
             else siteWork = preferWork(siteWork, candidate, access, reaction)
+        }
+        if (profession == Role.REPAIR && person.cargo == 0) {
+            repairWork = preferWork(repairWork, trailRepairJob(person, access), access, reaction)
         }
         siteWork = preferWork(repairWork, siteWork, access, reaction)
         best = preferWork(siteWork, best, access, reaction)
@@ -1524,6 +1602,21 @@ internal constructor(
             if (site != 0L) return economy.chopJob(person, access::distance, site)
         }
         return best
+    }
+
+    private fun trailRepairJob(person: Colonist, access: Routes): Job? {
+        var nearest: Cell? = null
+        var nearestDistance = Int.MAX_VALUE
+        for (cell in map.markedTrails()) {
+            if (!map.needsTrailRepair(cell) || economy.reservedStand(person, cell)) continue
+            val distance = access.distance(cell)
+            if (distance < 0) continue
+            if (distance < nearestDistance || (distance == nearestDistance && cell < checkNotNull(nearest))) {
+                nearest = cell
+                nearestDistance = distance
+            }
+        }
+        return nearest?.let { Job(Action.REPAIR_TRAIL, 0, null, it, 0) }
     }
 
     private fun preferWork(
@@ -1671,10 +1764,10 @@ internal constructor(
         return best
     }
 
-    private fun siteJob(person: Colonist, access: Routes, site: Building, profession: Role): Job? {
+    private fun siteJob(person: Colonist, access: Routes, site: Building, hauling: Boolean): Job? {
         val stand = constructionStand(person, access, buildings.layout(site.id))
         if (stand == null) return null
-        if (profession == Role.HAUL) {
+        if (hauling) {
             return economy.transferJob(
                 person,
                 access::distance,
@@ -1685,7 +1778,7 @@ internal constructor(
                 Economy.DEPOT_RANK + 1,
             )
         }
-        val ready =
+        val ready = person.cargo == 0 &&
             site.progress < site.suppliedWork() &&
                 (site.progress + 1 < site.workNeeded() || !siteNeedsClearing(site.id))
         return if (ready) Job(Action.WORK, site.id, null, stand, 0) else null
@@ -1790,6 +1883,11 @@ internal constructor(
     private fun execute(person: Colonist, tick: Long): Colonist {
         var person = person
         val job = person.job
+        if (job.action == Action.REPAIR_TRAIL && !canRepairTrail(person, job)) return person.assign(Job.IDLE)
+        if (job.action == Action.WORK) {
+            val site = buildings.requireSite(job.buildingId)
+            if (site.complete && !canRepairBuilding(person, site)) return person.assign(Job.IDLE)
+        }
         val emergency = job.reason.isEmergencyHarvest()
         val sharedRation = job.reason == JobReason.EMERGENCY_HARVEST
         if (emergency && !canContinueEmergencyHarvest(person, job)) {
@@ -1966,6 +2064,10 @@ internal constructor(
             }
 
             Action.WORK -> work(person, tick)
+            Action.REPAIR_TRAIL -> {
+                map.repairTrail(job.destinationCell)
+                person.assign(Job.IDLE).gainExperience(Role.REPAIR, 1).learnFrom(job, seed, 1)
+            }
             Action.DISMANTLE -> dismantle(person)
             Action.MOVE -> if (job.reason == JobReason.MILITARY_DEFENSE) person else person.assign(Job.IDLE)
             Action.IDLE -> person.assign(Job.IDLE)
@@ -2100,6 +2202,7 @@ internal constructor(
 
             Action.WORK ->
                 site != null &&
+                    (!site.complete || canRepairBuilding(person, site)) &&
                     !buildings.isDismantling(site) &&
                     !construction.hasOtherLayerWork(site) &&
                     site.progress < site.suppliedWork() &&
@@ -2107,6 +2210,8 @@ internal constructor(
                         person,
                         job.destinationCell,
                     )
+
+            Action.REPAIR_TRAIL -> canRepairTrail(person, job) && !economy.reservedStand(person, job.destinationCell)
 
             Action.DISMANTLE ->
                 site != null &&
@@ -2129,6 +2234,12 @@ internal constructor(
             Action.REST -> false
         }
     }
+
+    private fun canRepairTrail(person: Colonist, job: Job): Boolean =
+        person.role == Role.REPAIR && map.needsTrailRepair(job.destinationCell)
+
+    private fun canRepairBuilding(person: Colonist, site: Building): Boolean =
+        person.role == Role.REPAIR || (!site.type.isFloor && buildings.all.none(::isRepairWorkshop))
 
     private fun canContinueEmergencyHarvest(person: Colonist, job: Job): Boolean {
         if (job.reason == JobReason.EMERGENCY_HARVEST &&
@@ -2198,7 +2309,8 @@ internal constructor(
                 flock.house(site.id, layout, reserveIds)
             }
         }
-        val experienced = person.gainExperience(Role.BUILD, 1)
+        val profession = if (site.complete && person.role == Role.REPAIR) Role.REPAIR else Role.BUILD
+        val experienced = person.gainExperience(profession, 1)
         return if (next.progress >= next.suppliedWork())
             experienced.assign(Job.IDLE).learnFrom(person.job, seed, 1)
         else experienced
@@ -2281,6 +2393,7 @@ internal constructor(
                 Action.EAT -> "Yendo a comer"
                 Action.REST -> if (person.inBed()) "Durmiendo" else "Yendo a dormir"
                 Action.WORK -> (if (site!!.complete) "Reparando " else "Construyendo ") + target
+                Action.REPAIR_TRAIL -> "Manteniendo el sendero"
                 Action.DISMANTLE -> "Desmontando " + target
                 Action.MOVE -> "Despejando la obra"
                 Action.SHELTER -> when (job.reason) {
@@ -2320,6 +2433,7 @@ internal constructor(
                 Action.DELIVER -> "transportar"
                 Action.WORK ->
                     if (buildings.requireSite(job.buildingId).complete) "reparar" else "construir"
+                Action.REPAIR_TRAIL -> "mantener el sendero"
                 Action.DISMANTLE -> "desmontar"
                 else -> ""
             }

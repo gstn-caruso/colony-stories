@@ -35,9 +35,10 @@ internal class ColonyIntentionsTest {
     fun matchingInterestsAndOpportunitiesCanProduceDifferentIntentions() {
         val alba: Colonist = colonist(1, ColonySnapshot.Role.LUMBER)
         val bruno: Colonist = colonist(2, ColonySnapshot.Role.LUMBER)
+        val competingProfessions = setOf(Role.GATHER, Role.LUMBER, Role.FARM, Role.HAUL, Role.BUILD)
         assertEquals(
-            alba.professionInterests(BOLDNESS_TEST_SEED) - Role.TEACH,
-            bruno.professionInterests(BOLDNESS_TEST_SEED) - Role.TEACH,
+            alba.professionInterests(BOLDNESS_TEST_SEED).filterKeys { it in competingProfessions },
+            bruno.professionInterests(BOLDNESS_TEST_SEED).filterKeys { it in competingProfessions },
         )
         assertEquals(1, alba.boldness(BOLDNESS_TEST_SEED))
         assertEquals(3, bruno.boldness(BOLDNESS_TEST_SEED))

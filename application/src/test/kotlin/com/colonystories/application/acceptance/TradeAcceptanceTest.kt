@@ -556,7 +556,8 @@ internal class TradeAcceptanceTest {
         assertExpiresAt(world, embargo.reopensAt, outcome)
         verifyContinuation(world, afterOutcome, 1)
         assertTrue(offer(world, VALLE_DEL_SAUCE).canVote)
-        assertEquals(14, importedWood(world))
+        assertEquals(14 - ColonySnapshot.REPAIR_WOOD, importedWood(world))
+        assertTrue(world.colony().snapshot().colonists.any { it.experienceIn(Role.BUILD) > 0 })
         val reopened = checkNotNull(world.colony().snapshot().tradeRelations.embargo)
         assertEquals(embargo.copy(outcome = outcome, reopened = true), reopened)
         assertTrue(checkNotNull(vote(world, 4, reserve = 6, PASO_DEL_JUNCO)).approved)
@@ -632,7 +633,8 @@ internal class TradeAcceptanceTest {
         )
         assertTrue(checkNotNull(world.colony().snapshot().tradePact).received)
         assertEquals(1L, world.colony().snapshot().tradeRelations.routes.getValue(4).completedShipments)
-        assertEquals(14, importedWood(world))
+        assertEquals(14 - ColonySnapshot.REPAIR_WOOD, importedWood(world))
+        assertTrue(world.colony().snapshot().colonists.any { it.experienceIn(Role.BUILD) > 0 })
         assertTrue(offer(world, VALLE_DEL_SAUCE).canVote)
     }
 
@@ -1148,6 +1150,7 @@ internal class TradeAcceptanceTest {
         saves.save(file, world.snapshot())
         DriverManager.getConnection("jdbc:h2:file:$base", "sa", "").use { connection ->
             connection.createStatement().use { sql ->
+                sql.execute("DROP TABLE raid_proximity_damage")
                 sql.execute("DROP TABLE army_recruits, resident_dates, households, settlement_population, colony_milestones")
                 sql.execute("ALTER TABLE colonists DROP COLUMN gender_name")
                 sql.execute("DELETE FROM catalog_buildings WHERE id IN ('FAMILY_HOME', 'SCHOOL')")

@@ -40,6 +40,8 @@ object Blueprints {
 
     data class DoorRequest(val world: WorldState, val buildingId: Long, val open: Boolean)
 
+    data class WorkplaceSlots(val world: WorldState, val buildingId: Long, val slots: Int)
+
     data class DismantlingRequest(
         val world: WorldState,
         val buildingId: Long,
@@ -58,6 +60,7 @@ object Blueprints {
     val PLACE_TRACE = UseCases.Command<TraceRequest, List<Long>>("construction.placeTrace")
     val SET_DOOR_OPEN = UseCases.Command<DoorRequest, Boolean>("construction.setDoorOpen")
     val SET_DISMANTLING = UseCases.Command<DismantlingRequest, Boolean>("construction.setDismantling")
+    val SET_WORKPLACE_SLOTS = UseCases.Command<WorkplaceSlots, Boolean>("construction.setWorkplaceSlots")
     val BLOCKAGE = UseCases.Key<ClearanceRequest, String>("construction.blockage")
     val SALVAGE = UseCases.Key<SalvageRequest, Map<Resource, Int>>("construction.salvage")
 
@@ -81,6 +84,7 @@ object Blueprints {
             it.world.colony().placeTrace(it.type, it.from, it.to, it.shape)
         }
         useCases.register(SET_DOOR_OPEN) { it.world.colony().setDoorOpen(it.buildingId, it.open) }
+        useCases.register(SET_WORKPLACE_SLOTS) { it.world.colony().setWorkplaceSlots(it.buildingId, it.slots) }
         useCases.register(SET_DISMANTLING) {
             val colony = it.world.colony()
             if (it.designated) colony.designateDismantling(it.buildingId)

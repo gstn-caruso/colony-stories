@@ -10,6 +10,7 @@ import com.colonystories.simulation.economy.StockPriority
 import com.colonystories.simulation.economy.Stockpile
 import com.colonystories.simulation.economy.production.Tree
 import com.colonystories.simulation.map.Cell
+import com.colonystories.simulation.map.GroundWear
 import com.colonystories.simulation.map.MapSnapshot
 import com.colonystories.simulation.map.Terrain
 import com.colonystories.simulation.world.ScheduledCommand
@@ -22,6 +23,8 @@ import java.util.TreeMap
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.function.Executable
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.EnumSource
 
 internal class ColonyWorkTest {
     @Test
@@ -493,6 +496,84 @@ internal class ColonyWorkTest {
         )
     }
 
+    @ParameterizedTest
+    @EnumSource(value = BuildingType::class, names = ["REPAIR_WORKSHOP", "SCHOOL"])
+    fun onlyWillingAdultsTakePostsAndEachWorkplaceEnforcesItsOwnLimit(type: BuildingType) {
+        val site = Building(30, type, Cell(7, 6), 0, true, 0, 0, ColonySnapshot.FULL_CONDITION)
+        val role = checkNotNull(site.workplaceRole)
+        val candidates = (1L..24L).map { person(it, Role.FREE).move(Cell(it.toInt() % 16 + 1, 2)) }
+        val unwilling = candidates.first { it.professionInterests(42).getValue(role) == ProfessionInterest.DISLIKES }
+        val volunteers = candidates.filter { it.professionInterests(42).getValue(role) != ProfessionInterest.DISLIKES }.take(2)
+        val otherSite = site.copy(id = 31, origin = Cell(12, 6))
+        val world = flat(listOf(site, otherSite), emptyMap(), listOf(unwilling) + volunteers)
+        val colony = world.colony()
+
+        assertFalse(colony.setProfessionSlots(role, 3))
+        assertFalse(colony.assign(unwilling.id, role))
+        assertTrue(colony.setWorkplaceSlots(site.id, 1))
+        assertEquals(1, colony.snapshot().occupiedSlots(role))
+        assertTrue(colony.setWorkplaceSlots(site.id, 3))
+        assertEquals(2, colony.snapshot().occupiedSlots(role))
+        assertEquals(3, colony.snapshot().slots(role))
+        assertEquals(Role.FREE, colony.snapshot().colonists.first { it.id == unwilling.id }.role)
+        assertTrue(colony.setWorkplaceSlots(site.id, 1))
+        assertEquals(1, colony.snapshot().occupiedSlots(role))
+        assertTrue(colony.setWorkplaceSlots(otherSite.id, 1))
+        assertEquals(setOf(site.id, otherSite.id), colony.snapshot().colonists
+            .filter { it.role == role }.map(Colonist::workplaceId).toSet())
+        assertTrue(colony.designateDismantling(site.id))
+        assertEquals(1, colony.snapshot().occupiedSlots(role))
+        assertEquals(1, colony.snapshot().slots(role))
+        assertTrue(colony.cancelDismantling(site.id))
+        assertEquals(2, colony.snapshot().occupiedSlots(role))
+    }
+
+    @Test
+    fun aRepairerUsesTheExistingMaterialsAndMaintainsOnlyEstablishedPaths() {
+        val workshop = Building(3, BuildingType.REPAIR_WORKSHOP, Cell(7, 6), 0, true, 0, 0, ColonySnapshot.FULL_CONDITION)
+        val post = Building(4, BuildingType.TRADE_POST, Cell(8, 4), 0, true, 0, 0, 7_400)
+        val path = Building(5, BuildingType.STONE_FLOOR, Cell(5, 3), 0, true, 1, 0, 7_400)
+        val trail = Cell(4, 1)
+        val footprints = Cell(4, 2)
+        val world = flat(
+            listOf(workshop, post, path),
+            mapOf(OUTDOOR to ColonySnapshot.REPAIR_WOOD),
+            listOf(person(1, Role.FREE), person(2, Role.FREE)),
+            trails = mapOf(trail to GroundWear(16, 0), footprints to GroundWear(8, 0)),
+        )
+        val colony = world.colony()
+        world.advanceTicks(5)
+        assertTrue(colony.buildingAt(post.origin)!!.needsRepair())
+        assertEquals(16, world.snapshot().map.groundWear.getValue(trail).wear)
+
+        assertTrue(colony.setWorkplaceSlots(workshop.id, 1))
+        world.advanceTicks(60)
+
+        assertFalse(colony.buildingAt(post.origin)!!.needsRepair())
+        assertFalse(colony.floorAt(path.origin)!!.needsRepair())
+        assertEquals(0, colony.floorAt(path.origin)!!.delivered)
+        assertEquals(24, world.snapshot().map.groundWear.getValue(trail).wear)
+        assertEquals(8, world.snapshot().map.groundWear.getValue(footprints).wear)
+        assertTrue(colony.snapshot().colonists.single { it.role == Role.REPAIR }.experienceIn(Role.REPAIR) > 0)
+    }
+
+    @Test
+    fun dailyWearCreatesARepairJobEvenWhenTheBuildingIsUnused() {
+        val workshop = Building(3, BuildingType.REPAIR_WORKSHOP, Cell(7, 6), 0, true, 0, 0, ColonySnapshot.FULL_CONDITION)
+        val wall = Building(4, BuildingType.WALL, Cell(7, 3), 0, true, 0, 0, 7_500)
+        val world = flat(listOf(workshop, wall), mapOf(OUTDOOR to 2), listOf(person(1, Role.FREE), person(2, Role.FREE)))
+        val colony = world.colony()
+        assertTrue(colony.setWorkplaceSlots(workshop.id, 1))
+
+        world.advanceTicks(79)
+        assertEquals(7_500, colony.buildingAt(wall.origin)?.condition)
+        world.advanceTicks(1)
+        assertEquals(7_400, colony.buildingAt(wall.origin)?.condition)
+        world.advanceTicks(55)
+        assertEquals(ColonySnapshot.FULL_CONDITION, colony.buildingAt(wall.origin)?.condition)
+        assertTrue(colony.snapshot().colonists.single { it.role == Role.REPAIR }.experienceIn(Role.REPAIR) > 0)
+    }
+
     @Test
     fun previewIdentifiesTheWaterAtTheEntranceBeforeAnyPlanOrIdIsCommitted() {
         val world =
@@ -638,6 +719,7 @@ internal class ColonyWorkTest {
             piles: Map<Cell, Int>,
             settlers: List<Colonist>,
             trees: Map<Cell, Tree> = emptyMap(),
+            trails: Map<Cell, GroundWear> = emptyMap(),
         ): WorldState {
             val colony =
                 ColonySnapshot(
@@ -648,12 +730,12 @@ internal class ColonyWorkTest {
                     buildings,
                     settlers,
                 )
-            val terrain = MapSnapshot(18, 14, List(18 * 14) { Terrain.GRASS })
+            val terrain = MapSnapshot(18, 14, List(18 * 14) { Terrain.GRASS }, trails)
             return restore(
                 WorldSnapshot(
                     "Prueba",
                     0,
-                    5,
+                    maxOf(5, (buildings.map(Building::id) + settlers.map(Colonist::id)).max() + 1),
                     42,
                     42,
                     1,

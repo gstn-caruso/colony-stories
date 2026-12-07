@@ -28,15 +28,15 @@ internal class ColonySchools(
         if (students.isEmpty() && people.values.none { it.job.reason == JobReason.STUDYING || it.job.reason == JobReason.TEACHING }) return
         val clock = WorldCalendar.time(tick).hour
         val schools = if (students.isNotEmpty() && clock in 8 until 17) buildings.all.filter(::open) else emptyList()
-        val teachers = people.values.filter { it.role == Role.TEACH }
+        val teachersBySchool = people.values.filter { it.role == Role.TEACH && available(it) }.groupBy(Colonist::workplaceId)
         val assigned = mutableMapOf<Long, Long>()
-        for (teacher in teachers) {
-            if (!available(teacher)) continue
-            val access = navigation.routesFrom(teacher.position)
-            val availableSchools = schools.filter { it.id !in assigned && access.distance(desk(it)) >= 0 }
-            val preferred = availableSchools.firstOrNull { it.id == teacher.job.buildingId }
-            val school = preferred ?: availableSchools.minByOrNull { access.distance(desk(it)) } ?: continue
+        for (school in schools) {
             val destination = desk(school)
+            val teacher = teachersBySchool[school.id].orEmpty()
+                .map { it to navigation.routesFrom(it.position).distance(destination) }
+                .filter { (_, distance) -> distance >= 0 }
+                .minWithOrNull(compareBy<Pair<Colonist, Int>> { it.first.job.reason != JobReason.TEACHING }.thenBy { it.second })
+                ?.first ?: continue
             assigned[school.id] = teacher.id
             val job = Job(Action.SHELTER, school.id, null, destination, 0, reason = JobReason.TEACHING)
             val outcome = if (teacher.position == destination) "Da clase en la escuela." else "Se dirige a la escuela para dar clase."
@@ -83,12 +83,6 @@ internal class ColonySchools(
                 update(person, person.clearPausedJob())
             }
         }
-    }
-
-    fun distanceToClassroom(person: Colonist): Int {
-        val routes = navigation.routesFrom(person.position)
-        return buildings.all.asSequence().filter(::open).map { routes.distance(desk(it)) }
-            .filter { it >= 0 }.minOrNull() ?: Int.MAX_VALUE
     }
 
     private fun desk(school: Building): Cell = buildings.layout(school.id).inside.first()

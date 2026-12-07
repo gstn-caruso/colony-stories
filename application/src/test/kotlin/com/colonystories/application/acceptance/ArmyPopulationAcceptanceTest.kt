@@ -32,6 +32,7 @@ import com.colonystories.simulation.world.WorldSnapshot
 import com.colonystories.simulation.world.WorldState
 import com.colonystories.usecases.UseCases
 import com.colonystories.usecases.colonists.Colonists
+import com.colonystories.usecases.construction.Blueprints
 import com.colonystories.usecases.economy.Trade
 import com.colonystories.usecases.inspection.Inspection
 import java.nio.file.Path
@@ -49,7 +50,7 @@ internal class ArmyPopulationAcceptanceTest {
     @TempDir lateinit var directory: Path
 
     private val repository = H2SaveRepository()
-    private val operations = UseCases().also(Trade::register).also(Colonists::register).also(Inspection::register)
+    private val operations = UseCases().also(Trade::register).also(Colonists::register).also(Inspection::register).also(Blueprints::register)
     private val day = WorldCalendar.TICKS_PER_DAY.toLong()
     private val yard = Cell(11, 7)
     private val junco = Cell(17, 6)
@@ -181,7 +182,10 @@ internal class ArmyPopulationAcceptanceTest {
 
         val schoolAge = firstTick(due.plusYears(6))
         val schoolWorld = prepareAt(nearBirth, schoolAge - 1)
-        assertTrue(schoolWorld.colony().assign(2, Role.TEACH))
+        val school = state(schoolWorld).buildings.single { it.type == BuildingType.SCHOOL }
+        assertTrue(operations.execute(Blueprints.SET_WORKPLACE_SLOTS, Blueprints.WorkplaceSlots(schoolWorld, school.id, 2)))
+        val teachers = state(schoolWorld).colonists.filter { it.role == Role.TEACH && it.workplaceId == school.id }
+        assertEquals(2, teachers.size)
         until(schoolWorld) { state(schoolWorld).population.residents.getValue(infantId).lessonTicks > 0 }
         val schoolSave = reload(schoolWorld, "clase en curso")
         until(schoolWorld, schoolSave, limit = 7_000) { state(schoolWorld).population.residents.getValue(infantId).lessonTicks >= day }
@@ -190,6 +194,18 @@ internal class ArmyPopulationAcceptanceTest {
         assertEquals(Role.FREE, student.role)
         assertEquals(JobReason.STUDYING, student.job.reason)
         assertTrue(checkNotNull(student.mind.school).outcome.contains("Aprende"))
+
+        val teaching = state(schoolWorld).colonists.single { it.job.reason == JobReason.TEACHING }
+        val substitute = teachers.single { it.id != teaching.id }
+        val lessonTicks = state(schoolWorld).population.residents.getValue(infantId).lessonTicks
+        assertTrue(schoolWorld.colony().enlist(teaching.id))
+        until(schoolWorld) {
+            state(schoolWorld).colonists.any { it.id == substitute.id && it.job.reason == JobReason.TEACHING } &&
+                state(schoolWorld).population.residents.getValue(infantId).lessonTicks > lessonTicks
+        }
+        assertTrue(schoolWorld.colony().setWorkplaceSlots(school.id, 0))
+        assertEquals(0, state(schoolWorld).occupiedSlots(Role.TEACH))
+        assertTrue(state(schoolWorld).colonists.none { it.job.reason == JobReason.TEACHING || it.job.reason == JobReason.STUDYING })
 
         val majority = firstTick(due.plusYears(18))
         val nearlyAdult = prepareAt(schoolWorld, majority - 1)

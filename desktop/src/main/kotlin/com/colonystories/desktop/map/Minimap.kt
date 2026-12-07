@@ -108,7 +108,7 @@ internal class Minimap(private val camera: MapPainter, private val pixel: Textur
                         BuildingType.SCHOOL -> DEPOT
                         BuildingType.DEPOT -> DEPOT
                         BuildingType.COOP -> COOP
-                        BuildingType.TRADE_POST -> TRADE_POST
+                        BuildingType.TRADE_POST, BuildingType.REPAIR_WORKSHOP -> TRADE_POST
                         BuildingType.WALL,
                         BuildingType.DOOR,
                         BuildingType.BED,
