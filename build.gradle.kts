@@ -5,9 +5,29 @@ plugins {
     kotlin("jvm") version "2.5.0" apply false
 }
 
+val baselineVersion = providers.fileContents(layout.projectDirectory.file("VERSION")).asText.get().trim()
+val stableVersion = Regex("v(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)")
+val appVersion = if (layout.projectDirectory.file(".git").asFile.exists()) {
+    val versionTag = providers.exec {
+        commandLine(
+            "git", "describe", "--tags", "--first-parent", "--long", "--match", "v[0-9]*.[0-9]*.[0-9]*",
+            "--exclude", "*-*", "--exclude", "*+*",
+        )
+        isIgnoreExitValue = true
+    }.standardOutput.asText.get().trim()
+    val tag = versionTag.substringBefore('-')
+    when {
+        !stableVersion.matches(tag) -> "$baselineVersion-SNAPSHOT"
+        versionTag.startsWith("$tag-0-") -> tag.removePrefix("v")
+        else -> "${tag.removePrefix("v")}-SNAPSHOT"
+    }
+} else {
+    "$baselineVersion-SNAPSHOT"
+}
+
 allprojects {
     group = "com.colonystories"
-    version = "0.1.0-SNAPSHOT"
+    version = appVersion
 }
 
 subprojects {

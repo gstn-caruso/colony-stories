@@ -493,10 +493,11 @@ bibliotecas nativas de libGDX y necesita un JDK 25. En Linux ejecutá
 `bin/desktop`. En Windows x64 ejecutá `bin\desktop.bat`.
 
 Se verificó el paquete instalado en Linux x86-64 y con Temurin x64 para Windows
-bajo Wine 10.0. En Windows x64 nativo, GitHub Actions ejecuta `desktop.bat` con
-Temurin 25 y Mesa llvmpipe. Una segunda instancia comprueba el aviso de bloqueo
-y, tras cerrar la primera con `WM_CLOSE`, recupera la colonia en pausa en el
-último tick alcanzado, antes del siguiente autoguardado por intervalo.
+bajo Wine 10.0. En una ejecución de GitHub Actions sobre Windows x64 nativo, se
+usó `desktop.bat` con Temurin 25 y Mesa llvmpipe. Una segunda instancia comprobó
+el aviso de bloqueo y, tras cerrar la primera con `WM_CLOSE`, recuperó la
+colonia en pausa en el último tick alcanzado, antes del siguiente autoguardado
+por intervalo.
 [Ejecución de Windows](https://github.com/gstn-caruso/colony-stories/actions/runs/47678669560/job/146174316909)
 
 ## Arte local y derechos de autor
@@ -536,6 +537,27 @@ carpeta `assets-local/cute-fantasy/` en el directorio de ejecución.
 ./gradlew check
 ./gradlew :application:runHeadless
 ```
+
+### Versionado de la aplicación
+
+Usá Conventional Commits en los commits y en el título del PR. El título tiene
+que expresar el cambio de mayor impacto para conservarlo al hacer squash.
+[Conventional Commits](https://www.conventionalcommits.org/es/v1.0.0/).
+
+| Cambio de mayor impacto | Incremento | Ejemplo desde `1.2.3` |
+| --- | --- | --- |
+| `!` en el encabezado o `BREAKING CHANGE` al pie | Mayor | `1.2.3` → `2.0.0` |
+| `feat: …` | Menor | `1.2.3` → `1.3.0` |
+| `fix: …`, `docs: …`, `ci: …` y demás cambios compatibles | Parche | `1.2.3` → `1.2.4` |
+
+Si un commit expresa un cambio incompatible al pie, usá `!` en el título del PR.
+Cada merge a `main` genera un tag `vX.Y.Z`. Gradle usa la versión del tag en las
+distribuciones de ese commit. Los demás commits usan la última versión disponible
+en Git con el sufijo `-SNAPSHOT`. El archivo `VERSION` fija la base inicial `0.1.0`.
+Si falta el tag de un merge anterior, volvé a ejecutar su workflow **App version**
+antes de reintentar el siguiente. [Semantic Versioning](https://semver.org/lang/es/).
+
+### Módulos
 
 - **application** conecta H2, los casos de uso y los puntos de entrada para
   escritorio y consola.

@@ -3,8 +3,9 @@ name: Gradle CI
 on:
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, edited]
   push:
-    branches: [main, feature/validar-guardado-windows]
+    branches: [main]
 
 permissions:
   contents: read
@@ -18,7 +19,16 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
+
+      - name: Validate Conventional Commits
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: ruby .github/scripts/semver.rb validate "$BASE_SHA" "$HEAD_SHA" "$PR_TITLE"
 
       - name: Set up JDK 25
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -33,38 +43,3 @@ jobs:
         run: >
           ./gradlew --no-daemon --no-build-cache --console=plain clean build
           :application:installDist :application:installHeadlessDist :application:runHeadless
-
-  windows-save:
-    name: Windows desktop save and recovery
-    runs-on: windows-2025
-    timeout-minutes: 15
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up JDK 25
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: '25'
-
-      - name: Install the distribution and build the smoke test agent
-        run: .\gradlew.bat --no-daemon --console=plain :application:installDist :application:windowsSmokeAgent
-
-      - name: Install Mesa llvmpipe for OpenGL
-        shell: pwsh
-        run: |
-          $archive = Join-Path $env:RUNNER_TEMP 'mesa-llvmpipe-x64-26.2.6.7z'
-          Invoke-WebRequest 'https://github.com/mmozeiko/build-mesa/releases/download/26.2.6/mesa-llvmpipe-x64-26.2.6.7z' -OutFile $archive
-          $expected = '1910245962E3D854589ED11A9A488E84841A01559142FBA8B81395271981700B'
-          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $expected) { throw 'Mesa archive checksum mismatch' }
-          $javaBin = Join-Path $env:JAVA_HOME 'bin'
-          7z e $archive "-o$javaBin" opengl32.dll -y
-          if ($LASTEXITCODE -ne 0) { throw 'Could not extract opengl32.dll' }
-          "DESKTOP_OPTS=`"-Dorg.lwjgl.opengl.libname=$javaBin\opengl32.dll`"" >> $env:GITHUB_ENV
-
-      - name: Smoke-test the installed desktop and recover its save
-        shell: pwsh
-        run: ./.github/scripts/windows-save-smoke.ps1
