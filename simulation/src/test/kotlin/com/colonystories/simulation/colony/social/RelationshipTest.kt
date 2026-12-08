@@ -95,6 +95,24 @@ internal class RelationshipTest {
     }
 
     @Test
+    fun colonistsPreferChattingWithSomeoneTheyTrustAndAvoidMutualDistrust() {
+        val carla = Colonist(3, "Carla", ALBA_START.plus(0, 1), Role.FREE, 0, Job.IDLE)
+        val friendly = world(
+            others = listOf(carla),
+            relationships = mapOf(Direction(1, 3) to Relationship(2)),
+        )
+        val tense = world(
+            relationships = mapOf(ALBA_TO_BRUNO to Relationship(-2), BRUNO_TO_ALBA to Relationship(-2)),
+        )
+
+        friendly.advanceTicks(1)
+        tense.advanceTicks(1)
+
+        assertEquals(3L, checkNotNull(view(friendly).lastConversation).listenerId)
+        assertNull(view(tense).lastConversation)
+    }
+
+    @Test
     fun aClosedDoorBlocksConversationUntilOpenedAndAWallBlocksTheSamePath() {
         val door = world(buildings = listOf(building(BuildingType.DOOR, BETWEEN)), door = DoorState.CLOSED)
         door.advanceTicks(1)
@@ -107,6 +125,24 @@ internal class RelationshipTest {
         val wall = world(buildings = listOf(building(BuildingType.WALL, BETWEEN)))
         wall.advanceTicks(1)
         assertNull(view(wall).lastConversation)
+    }
+
+    @Test
+    fun colonistsCanBuildTrustWhileWorkingNextToEachOther() {
+        val colony = world(
+            alba = colonist(1, sharing = 2, role = Role.LUMBER),
+            bruno = colonist(2, sharing = 2, role = Role.LUMBER),
+            trees = mapOf(
+                ALBA_START.plus(0, 1) to Tree(true, 0),
+                BRUNO_START.plus(0, 1) to Tree(true, 0),
+            ),
+        )
+        colony.advanceTicks(1)
+
+        val state = view(colony)
+        assertTrue(state.colonists.all { it.job.action == Action.CHOP })
+        assertEquals(1, state.relationship(1, 2).trust)
+        assertEquals(1, state.relationship(2, 1).trust)
     }
 
     @Test
@@ -340,9 +376,10 @@ internal class RelationshipTest {
             relationships: Map<Direction, Relationship> = emptyMap(),
             lastConversation: Conversation? = null,
             chronicle: List<ChronicleEntry> = emptyList(),
+            others: List<Colonist> = emptyList(),
         ): WorldState {
             val colony = ColonySnapshot(
-                trees, emptyMap(), piles, emptyMap(), buildings, listOf(alba, bruno),
+                trees, emptyMap(), piles, emptyMap(), buildings, listOf(alba, bruno) + others,
                 doors = buildings.filter { it.layout().door != null }
                     .associate { it.id to (door ?: DoorState.HELD_OPEN) },
                 relationships = relationships, lastConversation = lastConversation,
@@ -350,7 +387,7 @@ internal class RelationshipTest {
             )
             val map = MapSnapshot(8, 8, List(64) { Terrain.GRASS })
             return WorldState.restore(
-                WorldSnapshot("Vínculos", lastConversation?.tick ?: 0, 4, SEED, SEED, 1, map, emptyList(), colony)
+                WorldSnapshot("Vínculos", lastConversation?.tick ?: 0, 4L + others.size, SEED, SEED, 1, map, emptyList(), colony)
             )
         }
     }

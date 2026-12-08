@@ -79,10 +79,13 @@ internal data class DecisionStory(val headline: String, val explanation: String 
                 if (foodPressure.containsMatchIn(score)) add("Tenía hambre y no encontraba comida lista para comer.")
                 if ("retorno de lo reprimido" in score) add("Le pesó la falta de comida y las ganas de guardar algo para sí.")
                 if ("por el trueque" in score && trace.preconscious.isNotBlank()) add(trace.preconscious)
+                if ("compañía de confianza" in score) add("Le atrajo la posibilidad de trabajar con alguien de confianza.")
+                if ("compañía tensa" in score) add("Le pesó la posibilidad de trabajar con alguien en quien desconfía.")
                 if (duty.containsMatchIn(score)) add("Quería cumplir con su oficio.")
                 if (interest.containsMatchIn(score)) add("Era una tarea que le gustaba.")
             }
-            return DecisionStory(headline, reasons.take(2).joinToString(" "))
+            val learned = trace.outcome.substringAfterLast('\n').takeIf { it.endsWith("su osadía.") }.orEmpty()
+            return DecisionStory(headline, sentenceGroup(reasons.take(2).joinToString(" "), learned))
         }
 
         private fun rest(trace: Trace): DecisionStory {
@@ -107,7 +110,12 @@ internal data class DecisionStory(val headline: String, val explanation: String 
                 "Terminó el trabajo. Se reforzó el ideal de cumplir con su oficio." -> "Terminó el trabajo y quedó con más ganas de cumplir con su oficio."
                 else -> ""
             }
-            return story.copy(explanation = sentenceGroup(story.explanation, latest))
+            val company = when {
+                "\nCompañía de confianza" in trace.calculation -> "Había compañía de confianza en el refugio."
+                "\nCompañía tensa" in trace.calculation -> "Compartía el refugio con alguien en quien desconfía."
+                else -> ""
+            }
+            return story.copy(explanation = sentenceGroup(story.explanation, company, latest))
         }
 
         private fun sentenceGroup(vararg sentences: String): String =

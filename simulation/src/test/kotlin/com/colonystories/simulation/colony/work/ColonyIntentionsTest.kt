@@ -2,6 +2,8 @@ package com.colonystories.simulation.colony.work
 
 import com.colonystories.simulation.colony.ColonySnapshot
 import com.colonystories.simulation.colony.ColonySnapshot.*
+import com.colonystories.simulation.colony.social.Relationship
+import com.colonystories.simulation.colony.social.Relationship.Direction
 import com.colonystories.simulation.construction.BuildingType
 import com.colonystories.simulation.economy.Economy
 import com.colonystories.simulation.economy.ItemStack
@@ -172,6 +174,40 @@ internal class ColonyIntentionsTest {
             ColonySnapshot.Action.HARVEST,
             firstChoice(colonist(1, ColonySnapshot.Role.FREE), CROP.plus(1, -1)),
         )
+    }
+
+    @Test
+    fun trustCanMakeAColonistChooseOrAvoidWorkingNearTheSamePerson() {
+        val neighbor = colonist(2, Role.FREE).move(CROP.plus(0, -1))
+        fun choose(trust: Int, farmExperience: Int = 0, other: Colonist = neighbor): Colonist {
+            val worker = colonist(1, Role.FREE).gainExperience(Role.FARM, farmExperience)
+            val world = world(
+                listOf(worker, other),
+                emptyMap(),
+                mapOf(SOURCE to ItemStack(Resource.WOOD, 4)),
+                mapOf(STORAGE to Stockpile.WOOD),
+                readyCrop(),
+                relationships = mapOf(Direction(worker.id, other.id) to Relationship(trust)),
+            )
+            world.advanceTicks(1)
+            return first(world)
+        }
+
+        assertEquals(Action.PICK_UP, choose(0).job.action)
+        val trusting = choose(1)
+        assertEquals(Action.HARVEST, trusting.job.action)
+        assertTrue(checkNotNull(trusting.mind.work).calculation.contains("+ compañía de confianza 1"))
+
+        assertEquals(Action.HARVEST, choose(0, farmExperience = 1).job.action)
+        val wary = choose(-1, farmExperience = 1)
+        assertEquals(Action.PICK_UP, wary.job.action)
+        assertTrue(checkNotNull(wary.mind.work).calculation.contains("− compañía tensa 1"))
+
+        val farAway = Cell(11, 7)
+        val errand = Job(Action.MOVE, 0, null, Cell(10, 7), 0)
+        val colleague = neighbor.takeProfession(Role.FARM).move(farAway).assign(errand)
+        assertEquals(Action.PICK_UP, choose(0, other = colleague).job.action)
+        assertEquals(Action.HARVEST, choose(1, other = colleague).job.action)
     }
 
     @Test
@@ -396,6 +432,7 @@ internal class ColonyIntentionsTest {
             plots: Map<Cell, FoodPlot>,
             seed: Long = MATCHING_INTERESTS_SEED,
             tick: Long = 0,
+            relationships: Map<Direction, Relationship> = emptyMap(),
         ): WorldState {
             val colony =
                 ColonySnapshot(
@@ -415,6 +452,7 @@ internal class ColonyIntentionsTest {
                             ColonySnapshot.Role.LUMBER to 2,
                         )
                     else emptyMap(),
+                    relationships = relationships,
                 )
             return world(colony, seed, tick, 3)
         }

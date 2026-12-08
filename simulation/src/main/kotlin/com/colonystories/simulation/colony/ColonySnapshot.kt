@@ -996,6 +996,9 @@ private constructor(
             return (initialBoldness(seed) + boldnessAdjustment).coerceIn(0, 4)
         }
 
+        private fun adjustedBoldness(seed: Long, change: Int): Int =
+            (boldness(seed) + change).coerceIn(0, 4) - initialBoldness(seed)
+
         fun sharingPredisposition(seed: Long): Int {
             return 1 + StatefulRandom(seed xor id xor -0x5f89e29b87429bd1L).nextInt(2)
         }
@@ -1033,7 +1036,11 @@ private constructor(
                 mind.dynamics.identificationFigure == 0L && memory.sharesReceived.get(giver)!! >= 2
             ) {
                 memory = memory.withGenerosityAdjustment(adjustedGenerosity(seed, 1))
-                return withScarcity(memory).withMind(mind.withIdentification(giver, tick))
+                return copy(
+                    scarcity = memory,
+                    boldnessAdjustment = adjustedBoldness(seed, 1),
+                    mind = mind.withIdentification(giver, tick),
+                )
             }
             return withScarcity(memory)
         }
@@ -1049,8 +1056,14 @@ private constructor(
                     )
             }
             if (!intention.reason.outsideProfession()) return withMind(updatedMind)
-            val initial = initialBoldness(seed)
-            val next = (boldness(seed) + change).coerceIn(0, 4) - initial
+            val next = adjustedBoldness(seed, change)
+            if (next != boldnessAdjustment) {
+                val experience = if (change > 0)
+                    "Ganar experiencia fuera de su oficio aumentó su osadía."
+                else
+                    "Perder la ruta a un trabajo fuera de su oficio redujo su osadía."
+                updatedMind = updatedMind.note(MindState.Decision.WORK, experience)
+            }
             if (next == boldnessAdjustment) return withMind(updatedMind)
             return copy(boldnessAdjustment = next, mind = updatedMind)
         }
@@ -1103,13 +1116,16 @@ private constructor(
             if (nextHunger == MAX_HUNGER) nextHealth = max(0, health - 1)
             else if (nextHunger < HUNGER_CRITICAL) nextHealth = min(MAX_HEALTH, health + 1)
             if (nextHunger == hunger && nextHealth == health) return this
-            val memory =
-                if (hunger < MAX_HUNGER && nextHunger == MAX_HUNGER)
-                    scarcity
-                        .rememberHunger(tick)
-                        .withGenerosityAdjustment(adjustedGenerosity(seed, -1))
-                else scarcity
-            return copy(hunger = nextHunger, health = nextHealth, scarcity = memory)
+            if (hunger < MAX_HUNGER && nextHunger == MAX_HUNGER) {
+                return copy(
+                    hunger = nextHunger,
+                    health = nextHealth,
+                    boldnessAdjustment = adjustedBoldness(seed, -1),
+                    scarcity = scarcity.rememberHunger(tick)
+                        .withGenerosityAdjustment(adjustedGenerosity(seed, -1)),
+                )
+            }
+            return copy(hunger = nextHunger, health = nextHealth)
         }
 
         fun inBed(): Boolean {

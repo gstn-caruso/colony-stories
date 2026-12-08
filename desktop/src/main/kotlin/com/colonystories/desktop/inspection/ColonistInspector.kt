@@ -50,7 +50,7 @@ internal class ColonistInspector(
     private val task: Label
     private val reason: Label
     private val warning: Label
-    private val boldness: Label
+    private val personality: Label
     private val cargo: Label
     private val reasonRow: Cell<Label?>
     private val warningRow: Cell<Label?>
@@ -107,6 +107,11 @@ internal class ColonistInspector(
         cargoRow = body.add<Label?>(cargo)
         cargoRow.row()
 
+        body.add<Table?>(ui.panel(Theme.LINE)).height(1f).padTop(12f).padBottom(9f).row()
+        body.add(ui.label("Personalidad", ui.hudTitle, Theme.WHITE)).row()
+        personality = wrapped(ui, ui.small, Theme.SOFT, textWidth)
+        body.add(personality).padTop(4f).row()
+
         for (other in others) {
             val card = ui.panel(Theme.ROW).pad(8f, 10f, 8f, 10f)
             val heading = Table()
@@ -123,8 +128,6 @@ internal class ColonistInspector(
 
         professionRole = ui.label("", ui.hudTitle, Theme.WHITE)
         professionBody.add(professionRole).row()
-        boldness = wrapped(ui, ui.small, Theme.SOFT, textWidth)
-        professionBody.add(boldness).padTop(4f).row()
         professionBody.add(ui.panel(Theme.LINE)).height(1f).padTop(12f).padBottom(9f).row()
         professionBody.add(ui.label("Preferencias y experiencia", ui.small, Theme.SOFT)).padBottom(5f).row()
         professionBody.add(professions(ui, person.professionInterests(seed), textWidth)).row()
@@ -200,6 +203,17 @@ internal class ColonistInspector(
             person.fatigue.toString() + " / " + ColonySnapshot.MAX_FATIGUE,
             person.fatigue >= ColonySnapshot.FATIGUE_REST_THRESHOLD,
         )
+        val boldness = person.boldness(seed)
+        val workStyle = when (boldness) {
+            0, 1 -> "Prefiere tareas de su oficio."
+            2 -> "Considera tareas de otros oficios."
+            else -> "Se anima a probar tareas de otros oficios."
+        }
+        personality.setText(
+            "Osadía $boldness / 4 · $workStyle\n" +
+                "Ideal de compartir ${person.generosity(seed)} / 4\n" +
+                "Ideal de cumplir con su oficio ${person.duty(seed)} / 3",
+        )
         val carried = economy.cargo(person.id)
         optionalText(
             cargoRow,
@@ -221,7 +235,6 @@ internal class ColonistInspector(
 
     fun updateProfession(person: Colonist) {
         professionRole.setText(person.role.label)
-        boldness.setText("Osadía ${person.boldness(seed)} / 4")
         experience.forEach { (profession, label) ->
             label.setText(
                 "Nv. " +

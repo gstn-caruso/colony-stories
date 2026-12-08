@@ -96,7 +96,7 @@ internal constructor(
     private val navigation = ColonyNavigation(
         map.width, map.height, ::colonistEntryCost, buildings::isBedFoot, map::trailDistances, { minimumEntryCost },
     )
-    private val social = ColonySocial(state, seed, ::withinTwoWalkableSteps)
+    private val social = ColonySocial(state, seed, people, ::withinTwoWalkableSteps)
     private val trade: ColonyTrade
     private val workSelection: WorkSelection
 
@@ -121,7 +121,7 @@ internal constructor(
         schools = ColonySchools(people, buildings, navigation, economy, population::schoolAge, population::recordLesson)
         val raid = ColonyRaid(map.width, map.height, ::walkable, buildings)
         trade = ColonyTrade(state, buildings, economy, navigation, reservations, raid, catalog.items.getValue(Resource.WOOD).stackLimit)
-        workSelection = WorkSelection(seed, economy, trade)
+        workSelection = WorkSelection(seed, economy, trade, social::workCompany)
         construction = ConstructionPlanning(map, catalog, buildings, economy, people.values, ::anyoneCanReach)
         for (person in state.colonists) {
             people.put(person.id, person)
@@ -1101,7 +1101,7 @@ internal constructor(
             }) {
             battlePost?.let { recordMilestone(tick, Milestone.Kind.MILITARY_VICTORY, it) }
         }
-        social.converse(tick, people) { !population.infant(it) }
+        social.converse(tick) { !population.infant(it) }
     }
 
     private fun henClosingCells(site: Building): List<Cell> {
@@ -1424,7 +1424,7 @@ internal constructor(
                 person.job.action.interruptsWork()
         )
             return person
-        val rest = restJob(person)
+        val rest = restChoice(person)
         val emergency = person.job.reason.isEmergencyHarvest()
         val current = person.job
         val dutyWork =
@@ -1447,8 +1447,13 @@ internal constructor(
                     else ""))
         if (rest == null) choices += "\nDescansar · sin cama libre y accesible"
         else {
-            val destination = rest.destinationCell
+            val destination = rest.job.destinationCell
             choices += "\nDescansar en ${destination.x}, ${destination.y}"
+            choices += when {
+                rest.company > 0 -> "\nCompañía de confianza · equivale a un tick menos de viaje"
+                rest.company < 0 -> "\nCompañía tensa · equivale a un tick más de viaje"
+                else -> ""
+            }
         }
         val outcome =
             if (canRest) "Reservó una plaza para descansar."
@@ -1471,12 +1476,15 @@ internal constructor(
             )
         if (rest != null && dutyWork) mind = mind.postpone(current)
         person = person.withMind(mind)
-        return if (canRest) person.pauseFor(rest) else person
+        return if (canRest) person.pauseFor(rest.job) else person
     }
 
-    private fun restJob(person: Colonist): Job? {
+    private data class RestChoice(val job: Job, val company: Int)
+
+    private fun restChoice(person: Colonist): RestChoice? {
         val access = navigation.routesFrom(person.position)
-        var best: Job? = null
+        var best: RestChoice? = null
+        var bestScore = Int.MAX_VALUE
         var nearest = Int.MAX_VALUE
         var preferred = false
         for (site in buildings.all) {
@@ -1499,8 +1507,13 @@ internal constructor(
                 if (entrance != null)
                     distance = access.distance(entrance) + walkingCost(bed)
             }
-            if (distance >= 0 && ((owned && !preferred) || distance < nearest)) {
-                best = Job(Action.REST, site.id, null, bed, 0)
+            if (distance < 0) continue
+            val company =
+                if (site.type == BuildingType.BED) 0 else social.restingCompany(person.id, site.id, layout.inside)
+            val score = distance - company * COLONIST_POINTS_PER_TICK
+            if ((owned && !preferred) || score < bestScore || (score == bestScore && distance < nearest)) {
+                best = RestChoice(Job(Action.REST, site.id, null, bed, 0), company)
+                bestScore = score
                 nearest = distance
                 preferred = owned
             }
@@ -2407,7 +2420,7 @@ internal constructor(
         } else null
         val lacksFood = needsMeal(person) && !job.reason.isEmergencyHarvest()
         val lacksBed = person.fatigue >= ColonySnapshot.FATIGUE_REST_THRESHOLD &&
-            !job.action.interruptsWork() && restJob(person) == null
+            !job.action.interruptsWork() && restChoice(person) == null
         val crop = if (job.action == Action.HARVEST) economy.plotAt(job.destination)?.kind else null
         return ActivityState(buildings[job.buildingId], crop, idleAge, awaitingMaterials, lacksFood, lacksBed)
     }
