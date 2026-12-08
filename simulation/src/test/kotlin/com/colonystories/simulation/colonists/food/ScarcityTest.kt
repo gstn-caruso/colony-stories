@@ -61,6 +61,7 @@ internal class ScarcityTest {
         val memory: ScarcityMemory = person(starving, 1).scarcity
         assertEquals(listOf(1L), memory.maximumHungerTicks)
         assertEquals(1, person(starving, 1).generosity(42))
+        assertEquals(alba.boldness(42) - 1, person(starving, 1).boldness(42))
 
         val recovered: Colonist = person(1, ColonySnapshot.HUNGER_CRITICAL - 1, memory)
         val lifetime = (12 * WorldCalendar.TICKS_PER_DAY).toLong()

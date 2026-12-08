@@ -184,7 +184,10 @@ resultado de la asamblea, el voto de cada colono y sus motivos.
 
 Cada colono elige entre los trabajos disponibles que puede alcanzar. A su
 interés por una tarea se suma la exigencia de cumplir con su oficio y la urgencia
-de recolectar comida cuando tiene hambre y no encuentra una ración. Si dos
+de recolectar comida cuando tiene hambre y no encuentra una ración. La
+confianza suma un punto si alguien de confianza ejerce ese oficio o está
+a dos pasos transitables o menos de la tarea. La desconfianza resta uno en las mismas
+condiciones. Los dos efectos se compensan si coinciden. Si dos
 opciones empatan, desempata por experiencia, tiempo de viaje y el orden
 Recolección, Tala, Agricultura, Transporte y Construcción. Las condiciones de
 cada trabajo, como la madurez de un cultivo, determinan cuándo está disponible.
@@ -207,12 +210,14 @@ Mientras tenga trabajo de su oficio, el puntaje de otro trabajo debe superarlo
 por 3 puntos si su osadía es 0 o 1, por 2 si es 2 y por 1 si es 3 o 4. Cuando
 se queda sin trabajo de su oficio, puede ayudar en otro y conserva su puesto.
 Completar un trabajo fuera de su oficio suma 1 de osadía. Abandonarlo por perder
-la ruta resta 1. Recoger y entregar una carga cuenta como un solo trabajo. Comer
-y cancelar una designación conservan la osadía.
+la ruta resta 1. Llegar al hambre máxima también resta 1, una vez por episodio.
+Identificarse con quien le cedió comida aumenta la osadía en 1. Recoger y
+entregar una carga cuenta como un solo trabajo.
 
 Seleccioná a un colono para ver su actividad, el motivo de su elección y sus
-necesidades en **Estado**. La pestaña **Oficio** muestra su osadía, sus
-preferencias y la experiencia que gana por trabajar. Sube un nivel cada 20 XP.
+necesidades en **Estado**. En **Personalidad** se ven su osadía, su ideal de
+compartir y su ideal de cumplir con el oficio. La pestaña **Oficio** muestra
+sus preferencias y la experiencia que gana por trabajar. Sube un nivel cada 20 XP.
 
 Al cambiar el día, las construcciones terminadas pierden un 1 % de su estado
 máximo. La ocupación de edificios y las pisadas sobre pisos agregan desgaste
@@ -273,8 +278,9 @@ plaza desde 90. El ideal de cumplir con su oficio puede llevarlo a seguir trabaj
 hasta 105, y terminar la tarea tras postergar el descanso refuerza ese ideal. Dormir con
 el trabajo pendiente puede generar culpa. Una recolección de emergencia en
 curso puede postergar el descanso hasta 120. Da prioridad a su cama
-en un cuarto cerrado con puerta. Entre las camas compartidas y las plazas de
-cabaña, elige la más cercana por ruta. En cama recupera 6 puntos por tick
+en un cuarto cerrado con puerta. Entre las plazas de descanso libres pesa el
+tiempo de viaje. En un refugio compartido, la compañía de confianza equivale
+a un tick menos de viaje y la compañía tensa a uno más. En cama recupera 6 puntos por tick
 hasta llegar a cero. Si no encuentra una plaza alcanzable, sigue con su actividad. El hambre crítica
 interrumpe el descanso cuando hay una ración alcanzable. El colono conserva
 la carga y puede retomar la tarea original después de comer o dormir.
@@ -290,8 +296,11 @@ escasa, esa representación puede reaparecer indirectamente y favorecer la
 recolección para la colonia aunque el colono ya haya comido. Terminar la
 recolección da salida a ese conflicto.
 
-Cuando tienen un rato libre y están a dos pasos transitables o menos, los
-colonos conversan sobre compartir comida y cumplir con el oficio. En
+Los colonos conversan sobre compartir comida y cumplir con el oficio cuando
+están a dos pasos transitables o menos y ambos están libres o ya llegaron al
+lugar de su tarea. Entre varios interlocutores, prefieren el vínculo con más
+confianza entre ambos.
+Si los dos desconfían mucho el uno del otro, evitan conversar. En
 **Habitantes → Colonos** se puede leer el tema y la postura de cada participante.
 El inspector muestra en **Vínculos** la confianza hacia cada residente y el
 último recuerdo de una cesión consumida o de un agravio presenciado.

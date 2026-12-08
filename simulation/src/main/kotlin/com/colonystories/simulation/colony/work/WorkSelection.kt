@@ -23,6 +23,7 @@ internal class WorkSelection(
     private val seed: Long,
     private val economy: Economy,
     private val trade: ColonyTrade,
+    private val workCompany: (Long, Cell, Role) -> Int,
 ) {
     fun choose(
         person: Colonist,
@@ -104,6 +105,11 @@ internal class WorkSelection(
                     " + ${checkNotNull(reaction).label.lowercase()} por el trueque ${candidate.reactionPoints}"
                 else -> ""
             }
+            val companyScore = when {
+                candidate.company > 0 -> " + compañía de confianza 1"
+                candidate.company < 0 -> " − compañía tensa 1"
+                else -> ""
+            }
             scores.add(
                 (candidate.label() +
                     " · " +
@@ -118,6 +124,7 @@ internal class WorkSelection(
                         " + retorno de lo reprimido " + candidate.substitution
                     else "") +
                     reactionScore +
+                    companyScore +
                     " · " +
                     candidate.experience +
                     " XP · ruta " +
@@ -172,11 +179,12 @@ internal class WorkSelection(
         val hunger: Int,
         val substitution: Int,
         val reactionPoints: Int,
+        val company: Int,
         val experience: Int,
         val distance: Int,
     ) {
         fun score(): Int {
-            return interest + duty + hunger + substitution + reactionPoints
+            return interest + duty + hunger + substitution + reactionPoints + company
         }
 
         fun label(): String {
@@ -215,6 +223,7 @@ internal class WorkSelection(
             hunger,
             substitution,
             reactionPoints,
+            workCompany(person.id, job.destinationCell, profession),
             person.experienceIn(profession),
             access.distance(job.nextGoal()),
         )

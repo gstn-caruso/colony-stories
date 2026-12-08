@@ -2,6 +2,8 @@ package com.colonystories.simulation.colonists
 
 import com.colonystories.simulation.colony.ColonySnapshot
 import com.colonystories.simulation.colony.ColonySnapshot.*
+import com.colonystories.simulation.colony.social.Relationship
+import com.colonystories.simulation.colony.social.Relationship.Direction
 import com.colonystories.simulation.construction.BuildingType
 import com.colonystories.simulation.economy.ItemStack
 import com.colonystories.simulation.economy.Resource
@@ -76,6 +78,30 @@ internal class ColonyRestTest {
         assertEquals(2, awake.cargo)
         world.advanceTicks(10)
         assertEquals(2, world.colony().snapshot().unitsAt(STOCKPILE, Resource.WOOD))
+    }
+
+    @Test
+    fun aTiredColonistSeeksTrustedCompanyAndAvoidsTenseCompanyInSimilarCabins() {
+        val left = Building(3, BuildingType.CABIN, Cell(2, 4), 0, true, 0, 0, ColonySnapshot.FULL_CONDITION)
+        val right = Building(4, BuildingType.CABIN, Cell(6, 4), 0, true, 0, 0, ColonySnapshot.FULL_CONDITION)
+        val alba = carrier(DELIVERY, 0, ALMOST_TIRED).move(Cell(5, 3))
+
+        fun choose(company: Building, trust: Int): Colonist {
+            val bed = company.layout().inside.last()
+            val bruno = resident(90).move(bed).assign(Job(Action.REST, company.id, null, bed, 0))
+            val world = flat(
+                listOf(left, right), emptyMap(), alba, bruno,
+                relationships = mapOf(Direction(alba.id, bruno.id) to Relationship(trust)),
+            )
+            world.advanceTicks(1)
+            return first(world)
+        }
+
+        assertEquals(left.id, choose(right, 0).job.buildingId)
+        val trusting = choose(right, 1)
+        assertEquals(right.id, trusting.job.buildingId)
+        assertTrue(checkNotNull(trusting.mind.rest).calculation.contains("Compañía de confianza"))
+        assertEquals(right.id, choose(left, -1).job.buildingId)
     }
 
     @Test
@@ -356,6 +382,7 @@ internal class ColonyRestTest {
             piles: Map<Cell, ItemStack>,
             first: Colonist,
             second: Colonist,
+            relationships: Map<Direction, Relationship> = emptyMap(),
         ): WorldState {
             val map = MapSnapshot(16, 12, List(16 * 12) { Terrain.GRASS })
             val colony =
@@ -366,6 +393,7 @@ internal class ColonyRestTest {
                     mapOf(STOCKPILE to Stockpile.WOOD),
                     buildings,
                     listOf(first, second),
+                    relationships = relationships,
                 )
             return restore(
                 WorldSnapshot(

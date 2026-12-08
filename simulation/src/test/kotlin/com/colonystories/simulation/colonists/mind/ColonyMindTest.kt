@@ -235,6 +235,9 @@ internal class ColonyMindTest {
         assertEquals(2, identified.scarcity.sharesReceived.get(1L))
         assertEquals(1, identified.mind.dynamics.identificationFigure)
         assertEquals(2, identified.generosity(SEED))
+        assertEquals(recipient.boldness(SEED) + 1, identified.boldness(SEED))
+        val helpedAgain = identified.receiveShare(1, SEED, nextShare.snapshot().tick + 1)
+        assertEquals(identified.boldness(SEED), helpedAgain.boldness(SEED))
     }
 
     @Test
@@ -423,7 +426,7 @@ internal class ColonyMindTest {
                 ColonySnapshot.MAX_HEALTH,
                 Job.IDLE,
                 emptyMap(),
-                0,
+                person.boldnessAdjustment,
                 0,
                 person.scarcity,
                 person.mind,

@@ -3,6 +3,7 @@ package com.colonystories.simulation.colony.social
 import com.colonystories.simulation.colony.ColonySnapshot
 import com.colonystories.simulation.colony.ColonySnapshot.Action
 import com.colonystories.simulation.colony.ColonySnapshot.Colonist
+import com.colonystories.simulation.colony.ColonySnapshot.Role
 import com.colonystories.simulation.colony.social.Relationship.Direction
 import com.colonystories.simulation.colony.social.Relationship.FoodGesture
 import com.colonystories.simulation.map.Cell
@@ -12,6 +13,7 @@ import java.util.NavigableMap
 internal class ColonySocial(
     state: ColonySnapshot,
     private val seed: Long,
+    private val people: NavigableMap<Long, Colonist>,
     private val withinTwoWalkableSteps: (Cell, Cell) -> Boolean,
 ) {
     private val relationships = state.relationships.toMutableMap()
@@ -25,14 +27,47 @@ internal class ColonySocial(
 
     fun trust(fromId: Long, toId: Long): Int = relationships[Direction(fromId, toId)]?.trust ?: 0
 
-    fun converse(tick: Long, people: NavigableMap<Long, Colonist>, canTalk: (Long) -> Boolean) {
+    fun workCompany(personId: Long, destination: Cell, profession: Role): Int =
+        company(personId) { it.role == profession || withinTwoWalkableSteps(destination, it.position) }
+
+    fun restingCompany(personId: Long, siteId: Long, inside: List<Cell>): Int =
+        company(personId) {
+            (it.job.action == Action.REST && it.job.buildingId == siteId) || it.position in inside
+        }
+
+    private fun company(personId: Long, nearby: (Colonist) -> Boolean): Int {
+        var trusted = false
+        var distrusted = false
+        for (other in people.values) {
+            if (other.id == personId) continue
+            val trust = trust(personId, other.id)
+            if (trust == 0 || !nearby(other)) continue
+            if (trust > 0) trusted = true else distrusted = true
+            if (trusted && distrusted) return 0
+        }
+        return when {
+            trusted -> 1
+            distrusted -> -1
+            else -> 0
+        }
+    }
+
+    fun converse(tick: Long, canTalk: (Long) -> Boolean) {
         val previous = lastConversation
         if (previous != null && tick - previous.tick < CONVERSATION_INTERVAL) return
         for (first in people.values) {
-            if (!canTalk(first.id) || !availableToTalk(first)) continue
-            val second = people.tailMap(first.id, false).values.firstOrNull {
-                canTalk(it.id) && availableToTalk(it) && withinTwoWalkableSteps(first.position, it.position)
-            } ?: continue
+            if (!canTalk(first.id)) continue
+            val idle = idleForConversation(first)
+            val working = workingOnSite(first)
+            if (!idle && !working) continue
+            val second = people.tailMap(first.id, false).values.asSequence()
+                .filter {
+                    canTalk(it.id) &&
+                        ((idle && idleForConversation(it)) || (working && workingOnSite(it))) &&
+                        (trust(first.id, it.id) > -STRONG_TRUST || trust(it.id, first.id) > -STRONG_TRUST) &&
+                        withinTwoWalkableSteps(first.position, it.position)
+                }
+                .maxByOrNull { trust(first.id, it.id) + trust(it.id, first.id) } ?: continue
             recordConversation(first, second, tick, previous)
             return
         }
@@ -91,11 +126,14 @@ internal class ColonySocial(
         )
     }
 
-    private fun availableToTalk(person: Colonist): Boolean {
+    private fun idleForConversation(person: Colonist): Boolean {
         val job = person.job
         return job.action == Action.IDLE ||
             (job.action == Action.SHELTER && job.destination == person.position)
     }
+
+    private fun workingOnSite(person: Colonist): Boolean =
+        person.job.reason.chosenWork() && person.position == person.job.nextGoal()
 
     fun recordFoodGesture(fromId: Long, toId: Long, tick: Long, kind: FoodGesture.Kind) {
         val direction = Direction(fromId, toId)
@@ -117,5 +155,6 @@ internal class ColonySocial(
 
     private companion object {
         const val CONVERSATION_INTERVAL = 120
+        const val STRONG_TRUST = 2
     }
 }
